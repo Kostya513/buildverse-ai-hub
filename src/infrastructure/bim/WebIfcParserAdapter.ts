@@ -66,6 +66,8 @@ export interface WebIfcApi {
 export interface WebIfcParserOptions {
   api: WebIfcApi;
   batchSize?: number;
+  /** Maximum number of elements whose property/material relations are read concurrently. */
+  propertyConcurrency?: number;
 }
 
 const SPATIAL_TYPES = new Set([
@@ -164,10 +166,12 @@ const safeProgress = (
 export class WebIfcParserAdapter implements IfcParser {
   private readonly api: WebIfcApi;
   private readonly batchSize: number;
+  private readonly propertyConcurrency: number;
 
   constructor(options: WebIfcParserOptions) {
     this.api = options.api;
     this.batchSize = Math.max(1, Math.floor(options.batchSize ?? 500));
+    this.propertyConcurrency = Math.max(1, Math.min(32, Math.floor(options.propertyConcurrency ?? 8)));
   }
 
   async parse(input: IfcParseInput): Promise<IfcParseResult> {
@@ -227,30 +231,34 @@ export class WebIfcParserAdapter implements IfcParser {
         }
       }
 
-      for (let index = 0; index < elements.length; index += 1) {
+      for (let startIndex = 0; startIndex < elements.length; startIndex += this.propertyConcurrency) {
         if (input.signal?.aborted) throw new DOMException("IFC import was cancelled", "AbortError");
-        const element = elements[index];
-        const expressId = expressIdByGlobalId.get(element.globalId);
-        if (expressId === undefined) continue;
-        const [instanceSets, typeSets, instanceMaterials, typeMaterials] = await Promise.all([
-          this.api.properties.getPropertySets(modelId, expressId, true, false),
-          this.api.properties.getPropertySets(modelId, expressId, true, true),
-          this.api.properties.getMaterialsProperties(modelId, expressId, true, false),
-          this.api.properties.getMaterialsProperties(modelId, expressId, true, true),
-        ]);
-        const normalized = normalizeSets(
-          [...instanceSets, ...typeSets],
-          (typeCode) => this.api.GetNameFromTypeCode(typeCode),
-        );
-        element.propertySets = normalized.propertySets;
-        element.quantities = normalized.quantities;
-        element.materialNames = [...instanceMaterials, ...typeMaterials]
-          .map(recordOf)
-          .map((material) => material ? stringValue(material.Name) : null)
-          .filter((name): name is string => Boolean(name));
-        if (index % this.batchSize === 0 || index === elements.length - 1) {
-          input.onProgress?.({ phase: "web-ifc-read-properties", completed: index + 1, total: elements.length });
-        }
+        const batch = elements.slice(startIndex, startIndex + this.propertyConcurrency);
+        await Promise.all(batch.map(async (element) => {
+          const expressId = expressIdByGlobalId.get(element.globalId);
+          if (expressId === undefined) return;
+          const [instanceSets, typeSets, instanceMaterials, typeMaterials] = await Promise.all([
+            this.api.properties.getPropertySets(modelId, expressId, true, false),
+            this.api.properties.getPropertySets(modelId, expressId, true, true),
+            this.api.properties.getMaterialsProperties(modelId, expressId, true, false),
+            this.api.properties.getMaterialsProperties(modelId, expressId, true, true),
+          ]);
+          const normalized = normalizeSets(
+            [...instanceSets, ...typeSets],
+            (typeCode) => this.api.GetNameFromTypeCode(typeCode),
+          );
+          element.propertySets = normalized.propertySets;
+          element.quantities = normalized.quantities;
+          element.materialNames = [...instanceMaterials, ...typeMaterials]
+            .map(recordOf)
+            .map((material) => material ? stringValue(material.Name) : null)
+            .filter((name): name is string => Boolean(name));
+        }));
+        input.onProgress?.({
+          phase: "web-ifc-read-properties",
+          completed: Math.min(startIndex + batch.length, elements.length),
+          total: elements.length,
+        });
       }
 
       if (elements.length === 0) {

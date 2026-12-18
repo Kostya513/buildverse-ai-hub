@@ -83,7 +83,7 @@ describe("WebIfcParserAdapter", () => {
       expressID: 1, type: "IFCBUILDINGSTOREY",
       children: [{ expressID: 2, type: "IFCWALL", children: [] }],
     });
-    const parsed = await new WebIfcParserAdapter({ api }).parse({
+    const parsed = await new WebIfcParserAdapter({ api, propertyConcurrency: 2 }).parse({
       bytes: new Uint8Array([1]), modelRevisionId: "revision-1",
     });
     const wall = parsed.elements.find((element) => element.ifcType === "IfcWall");
