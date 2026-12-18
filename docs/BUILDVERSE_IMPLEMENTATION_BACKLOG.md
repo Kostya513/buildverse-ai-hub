@@ -83,3 +83,13 @@
 
 ## Current verified position
 The active slice is IFC ingestion foundations plus market matching, trusted catalogue snapshots, approved BIM assignments and guarded RFQ draft preparation. RFQ persistence and external dispatch remain outstanding. The next proof is a real IFC file imported, persisted, rendered and selected by GlobalId, then linked to a real catalogue item with traceable technical evidence and a defensible estimate. CI success verifies configured checks for a commit, not production readiness.
+
+
+## Production-first delivery standard (mandatory)
+- BUILDVERSE is developed as a real commercial product, not as an MVP/prototype that will later be rewritten.
+- Demonstrations, fixtures, mocks and simulated suppliers/prices are permitted only in an isolated test/demo environment and must never leak into production data or workflows.
+- Local adapters are test/development adapters only unless explicitly reviewed and approved for a narrowly defined production use; production capabilities require durable server-side persistence, authorization, concurrency control, auditability, backup/recovery and operational monitoring.
+- Store listings, supplier offers, prices, availability, technical evidence and service providers must be real, attributable and freshness-aware before being exposed as production data.
+- AI model connection is not a substitute for application authorization, deterministic business rules, provenance, tool permissions, human approvals or audit logs.
+- Real order intake and supplier publication require validated order lifecycle, idempotency, inventory/price confirmation, customer and supplier identity, legal terms, payment/tax/shipping handling where applicable, support and security review.
+- No production-readiness claim until the relevant end-to-end acceptance tests pass against real integrations and production-grade infrastructure.
