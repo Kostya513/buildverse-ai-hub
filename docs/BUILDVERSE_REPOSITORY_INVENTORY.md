@@ -1,3 +1,5 @@
+> **Inventory update (18.12.2026):** this inventory was originally created while the repository still contained Supabase. The current branch has since removed its SDK, client, generated types, configuration, migrations and environment files. The app is being migrated to local-demo adapters; absence of a remote backend is intentional at this stage.
+
 # BUILDVERSE — repository inventory and evidence register
 
 **Review date:** 2026-12-18  
@@ -8,7 +10,7 @@
 ## 1. Repository baseline
 
 - Primary static audit recorded 143 repository tree objects.
-- Application is a Vite/React/TypeScript frontend with Supabase integration.
+- Application is a Vite/React/TypeScript frontend. Supabase has been removed from the current branch; local-demo adapters are being introduced.
 - Package scripts: `dev`, `build`, `build:dev`, `lint`, `test`, `test:watch`.
 - npm lockfile is present; a Bun lockfile is also present. The Bun lockfile is binary and was not decoded in this review.
 - CI workflow exists in the working branch and has been triggered by the latest documentation commit. At the time of this register, the run was still in progress; no pass/fail conclusion is recorded.
@@ -17,7 +19,7 @@
 
 | Path | Evidence observed | Status / next inspection |
 |---|---|---|
-| `package.json` | React 18, Vite, TypeScript, Router, Zustand, TanStack Query, Supabase JS, Three.js/R3F, Vitest/Testing Library | Inspect tsconfig, Vite, ESLint, test setup and lockfile consistency |
+| `package.json` | React 18, Vite, TypeScript, Router, Zustand, TanStack Query, Three.js/R3F, Vitest/Testing Library | npm is the sole package manager; no Supabase SDK dependency |
 | `README.md` | Replaced with BUILDVERSE-specific developer setup, verified limitations, CI commands and branch/database safety guidance | Current developer guide; continue updating as runtime evidence changes |
 | `src/App.tsx` | QueryClientProvider, AuthProvider, session restore bridge, router, toast providers | Trace auth/session lifecycle and route guards |
 | `src/main.tsx` | React root bootstrap and global stylesheet | Check error boundary, telemetry and startup failure UX |
@@ -25,7 +27,7 @@
 | `src/components/buildverse/Viewer3D.tsx` | Three.js house primitives, hardcoded object list, layer/section controls, export modal entry point | Replace data source with imported model only after IFC pipeline and canonical element schema |
 | `src/test/example.test.ts` | Placeholder `expect(true).toBe(true)` | Remove/replace with behavior and security tests |
 | `package-lock.json` | npm lockfile v3, root package manifest corresponds to package.json | Confirm clean npm ci and CI |
-| `supabase/config.toml` | Project ID is configured | Do not expose credentials; confirm environment mapping with owner before remote operations |
+| Backend configuration | No vendor backend config is included | Production provider remains undecided |
 
 ## 3. Additional findings recorded in primary audit
 
@@ -36,7 +38,7 @@ The following were inspected during the earlier primary static audit and summari
 - `src/components/buildverse/ExportModelModal.tsx`: mock JSON payload; not verified IFC/RVT/DWG exchange.
 - `src/hooks/useAuth` and session restore: auth exists; async profile/session error and race handling require tests.
 - `src/hooks/useChats`: persistence exists; complete transaction between user message, agent run, tools, result, retries and failure handling is not verified.
-- Supabase migrations: RLS exists for multiple tables; complete USING/WITH CHECK and tenant ownership review remains open.
+- Legacy SQL migrations were removed with the Supabase integration. Server-side authorization and tenant ownership must be designed for the future backend.
 - Storage migration: public `uploads` bucket/read behavior observed; upload/download callers and object path ownership need full trace.
 - Public form insert policies: anti-spam, rate limits and abuse protection require review.
 - Tracked `.env`: contents were not opened. Owner must determine whether real secrets were ever committed and rotate them if so.
@@ -81,11 +83,11 @@ Status vocabulary:
 - Record role-based visibility separately from server authorization.
 
 ### Batch B — data and persistence
-- Inspect every Supabase migration in chronological order.
+- Design and test authorization policies for the future backend before production data is introduced.
 - Build a table inventory: columns, constraints, indexes, foreign keys, RLS policies.
 - Map each frontend query/mutation to table, edge function or external API.
 - Identify mock fixtures, local-only state and unused schema.
-- Review generated database types for drift against migrations.
+- Keep domain/application types provider-neutral; generate provider-specific types only inside an isolated adapter if ever required.
 
 ### Batch C — security
 - Review every RLS policy for SELECT/INSERT/UPDATE/DELETE.
@@ -110,7 +112,7 @@ Status vocabulary:
 - A download with an extension does not prove a valid exchange format.
 - A passing unit test proves only the tested behavior.
 - A successful build does not prove secure or correct runtime behavior.
-- A migration committed to Git is not applied to a remote database.
+- The current branch contains no backend migrations; future migrations require a selected backend, tests and rollback plan.
 - A feature is marked **verified** only with source evidence plus relevant automated or staging evidence.
 
 ## 7. Update log
@@ -120,7 +122,7 @@ Status vocabulary:
 
 ## 8. Follow-up review additions (2026-12-18)
 
-- `docs/BUILDVERSE_SUPABASE_SECURITY_REVIEW.md` records migration-level findings for public Storage access, upload path ownership, public catalogue reads, anonymous inserts and incomplete update checks. No remote database was changed.
+- Historical Supabase security-review notes were removed when the provider was removed; those findings are not a current security assessment.
 - README was replaced with repository-specific setup and an explicit prototype/not-production-ready status.
-- `.env.example` was added with placeholder values for the three frontend Supabase variables. The tracked `.env` file remains in the repository and must be handled separately.
+- Tracked `.env` and `.env.example` files were removed from the current branch tree. Git history still requires separate credential review/rotation.
 - Initial lint remediation changed catch handling and unsafe prop types in selected files and replaced CommonJS `require` in Tailwind config. CI verification of the final branch head is pending.
