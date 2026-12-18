@@ -88,8 +88,21 @@ export class IndexedDbDocumentStorage implements DocumentStorage {
   }
 
   async delete(ownerId: string, projectId: string, storageKey: string): Promise<void> {
-    const record = await this.run<StoredRecord | undefined>("readonly", (store) => store.get(storageKey));
-    if (!record || record.ownerId !== ownerId || record.projectId !== projectId) return;
-    await this.run("readwrite", (store) => store.delete(storageKey));
+    const database = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, "readwrite");
+      const store = transaction.objectStore(STORE_NAME);
+      const request = store.get(storageKey);
+      request.onsuccess = () => {
+        const record = request.result as StoredRecord | undefined;
+        if (record && record.ownerId === ownerId && record.projectId === projectId) {
+          store.delete(storageKey);
+        }
+      };
+      request.onerror = () => reject(request.error ?? new Error("Document storage lookup failed"));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error("Document storage delete failed"));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Document storage delete aborted"));
+    });
   }
 }
