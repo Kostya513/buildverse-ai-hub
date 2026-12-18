@@ -55,6 +55,8 @@
 
 ## Epic 2. Project core — P1
 
+**Implementation note (2026-12-18):** a first local-demo slice is now implemented: provider-neutral Project model, ProjectRepository port, LocalProjectRepository, project workspace UI and project-linked chat creation. CI is green on commit `b8eb051`. This does not complete this epic: organization/tenant memberships, server authorization, audit events, shared persistence and production CRUD remain open.
+
 ### BV-PRJ-001. Организации и участники
 **Scope:** организация как tenant; memberships, роли, приглашения, проектные участники и статусы.  
 **Приёмка:** пользователь может состоять в нескольких организациях; доступ к проекту определяется membership и permission на сервере.
