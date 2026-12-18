@@ -82,3 +82,13 @@
 - Added `LocalConversationRepository` with browser-local persistence and an in-memory fallback, owner scoping, conversation/message CRUD, search, archive and clone operations.
 - Added unit tests for persistence across adapter instances, owner isolation, search, archive, clone and deletion.
 - This is an isolated foundation: the existing `useChats` hook has not yet been switched to the adapter, and the app has not yet been verified to boot without Supabase environment variables. No Supabase credentials, remote services, or migrations were used.
+
+
+## 2026-12-18 — Supabase removal approved
+
+- Product direction changed: remove Supabase entirely; do not connect to a remote Supabase project or preserve it as an assumed future provider.
+- Removed the tracked `.env` and `.env.example` from the current branch tree without displaying their contents. This does not erase historical Git blobs. If the file ever contained active credentials, rotate them; history cleanup requires a separate coordinated operation.
+- Removed the Supabase-specific security review document because its migration/RLS recommendations no longer define the target architecture.
+- Rewrote README and backend-independence decision to establish vendor-neutral application ports and a clearly labelled local-demo runtime.
+- Runtime removal is NOT complete: auth/session, chat, profile, settings, partner, privacy and storage modules still contain direct Supabase dependencies and must be migrated before deleting the SDK/client and migrations.
+- Latest verified CI before this removal work: run 50339657150 on commit f56f627 completed successfully. New commits require fresh CI validation.
