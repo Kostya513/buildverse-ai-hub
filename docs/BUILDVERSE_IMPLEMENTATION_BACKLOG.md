@@ -13,3 +13,6 @@
 
 
 **BV-BIM-IFC-006 import-boundary hardening:** exposed opt-in geometry extraction through the application use case and added validation for asset-to-element identity, unique keys, mesh handles, 4x4 finite transforms, vertex/index buffer shape and index bounds, and element-to-asset references. Geometry remains optional and is never silently requested for metadata-only imports.
+
+
+**BV-BIM-IFC-007 viewer geometry bridge:** added a Three.js conversion boundary for imported IFC mesh pieces. It separates web-ifc interleaved position/normal tuples, applies the per-placement column-major transform, computes bounds, and retains GlobalId, asset key, express ID, IFC geometry type and source color in geometry metadata. Each piece remains independently disposable. This is a tested rendering adapter only; the demo Viewer3D is not yet wired to imported model state and real IFC fixture validation remains pending.
