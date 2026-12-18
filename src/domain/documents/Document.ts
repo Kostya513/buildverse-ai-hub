@@ -51,4 +51,5 @@ export interface AddDocumentRevisionInput {
   file?: DocumentFileMetadata | null;
   changeNote: string;
   createdBy: string;
+  revisionId?: string;
 }
