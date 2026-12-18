@@ -45,7 +45,7 @@ const assertValidAuditEvent = (event: BimProductAssignmentAuditEvent): void => {
   if (event.previousStatus !== "proposed" || event.resultingStatus !== event.decision) {
     throw new Error("Audit event transition is invalid");
   }
-  if (Number.isNaN(Date.parse(event.occurredAt)) || !/^\\d{4}-\\d{2}-\\d{2}T/.test(event.occurredAt)) {
+  if (Number.isNaN(Date.parse(event.occurredAt)) || !/^\d{4}-\d{2}-\d{2}T/.test(event.occurredAt)) {
     throw new Error("Audit event timestamp must be ISO");
   }
   if (event.decision === "rejected" && !event.reason?.trim()) {
