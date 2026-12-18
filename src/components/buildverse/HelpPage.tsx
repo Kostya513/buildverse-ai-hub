@@ -79,7 +79,7 @@ const HelpPage = () => {
     if (!topic || !message.trim()) { toast({ title: "Заполните тему и сообщение", variant: "destructive" }); return; }
     setLoading(true);
     try {
-      let fileUrls: string[] = [];
+      const fileUrls: string[] = [];
       if (files.length > 0 && user) {
         for (const file of files) {
           const ext = file.name.split(".").pop();
@@ -106,8 +106,8 @@ const HelpPage = () => {
       toast({ title: `Заявка #${data.ticket_number} принята`, description: "Ответим в течение 24 часов." });
       setShowForm(false);
       setTopic(""); setMessage(""); setFiles([]);
-    } catch (e: any) {
-      toast({ title: "Ошибка", description: e.message, variant: "destructive" });
+    } catch (error: unknown) {
+      toast({ title: "Ошибка", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
       setLoading(false);
     }
