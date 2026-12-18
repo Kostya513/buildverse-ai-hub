@@ -57,3 +57,12 @@
 - Пользователь A не может вставить сообщение с `user_id` пользователя B.
 - UPDATE профиля/чата/проекта не позволяет изменить `user_id` на чужой UUID.
 - Обычные операции создания/переименования/архивирования/удаления собственных чатов продолжают работать.
+
+
+## 2026-12-18 — CI baseline and first lint remediation
+
+- Inspected GitHub Actions run `50332858519` for commit `dac519d`: `npm ci` passed and `npx tsc -b` passed; ESLint failed with 45 errors and 10 warnings. Test and production-build steps were skipped because the workflow stops on the lint failure.
+- The dependency installation reported 31 audit findings: 1 low, 9 moderate, 17 high and 4 critical. The full advisory/dependency tree has not yet been reviewed; no automated force-upgrade was run.
+- Corrected low-risk lint findings in HelpPage, PartnersPage, PrivacyPage, shared Command/Textarea types and Tailwind's ESM plugin import. These changes do not claim to resolve the full lint backlog; the next CI run must verify the result.
+- The tracked `.env` file remains a P0 owner/security action. Its contents were not displayed or copied. Do not treat `.gitignore` as removal from Git history.
+- Repository inventory from the recursive Git tree contains 143 tree objects and includes frontend modules, Supabase migrations, generated types, tests and a tracked `.env`. Full behavioral and policy review remains in progress.
