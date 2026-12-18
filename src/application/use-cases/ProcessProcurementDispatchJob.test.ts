@@ -1,0 +1,113 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { processProcurementDispatchJob } from "./ProcessProcurementDispatchJob";
+import type {
+  ProcurementDeliveryProvider, ProcurementDispatchJob, ProcurementDispatchWorkerRepository,
+} from "@/application/ports/ProcurementDispatchWorker";
+
+const job: ProcurementDispatchJob = {
+  idempotencyKey: "rfq:1:dispatch:v1", dispatchId: "dispatch-1", ownerId: "owner-1",
+  projectId: "project-1", requestedBy: "buyer-1", requestedAt: "2026-12-19T10:00:00.000Z",
+  route: { supplierId: "supplier-1", routeId: "route-1", channel: "supplier_portal",
+    verifiedAt: "2026-12-18T10:00:00.000Z", validUntil: null, active: true },
+  rfqSnapshot: {
+    id: "rfq-1", ownerId: "owner-1", projectId: "project-1", supplierId: "supplier-1",
+    currency: "EUR", status: "draft", createdAt: "2026-12-19T09:00:00.000Z",
+    createdBy: "buyer-1", sentAt: null, notes: "", lines: [{
+      id: "line-1", requirementId: "req-1", elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK",
+      productId: "product-1", offerId: "offer-1", supplierId: "supplier-1",
+      quantity: 2, unit: "m3", unitPriceMinor: 10000, currency: "EUR",
+    }],
+  },
+  state: "queued", attempt: 1, availableAt: "2026-12-19T10:00:00.000Z",
+  leaseToken: null, leaseExpiresAt: null, providerMessageId: null,
+  deliveredAt: null, lastErrorCode: null,
+};
+const setup = (delivery: ProcurementDeliveryProvider["deliver"]) => {
+  const calls: string[] = [];
+  const repository: ProcurementDispatchWorkerRepository = {
+    async claimDue(input) {
+      calls.push("claim");
+      return { ...job, state: "processing", leaseToken: input.leaseToken, leaseExpiresAt: input.leaseExpiresAt };
+    },
+    async markDelivered(input) {
+      calls.push("delivered");
+      return { ...job, state: "delivered", providerMessageId: input.receipt.providerMessageId,
+        deliveredAt: input.processedAt, leaseToken: null, leaseExpiresAt: null };
+    },
+    async markFailed(input) {
+      calls.push(input.retryable ? "retryable_failed" : "permanent_failed");
+      return { ...job, state: input.retryable ? "retryable_failed" : "permanent_failed",
+        lastErrorCode: input.errorCode, leaseToken: null, leaseExpiresAt: null };
+    },
+  };
+  return {
+    calls, repository,
+    providers: [{ channel: "supplier_portal" as const, deliver }],
+  };
+};
+
+describe("processProcurementDispatchJob", () => {
+  it("delivers with stable idempotency and records the provider receipt", async () => {
+    const { calls, repository, providers } = setup(async (request) => {
+      expect(request.idempotencyKey).toBe(job.idempotencyKey);
+      expect(request.rfqSnapshot).toEqual(job.rfqSnapshot);
+      return { ok: true, receipt: {
+        providerMessageId: "provider-msg-9", acceptedAt: "2026-12-19T10:00:02.000Z",
+        channel: "supplier_portal",
+      } };
+    });
+    const result = await processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      nextRetryAt: () => "2026-12-19T10:01:00.000Z",
+    }, { jobs: repository, providers });
+    expect(result?.state).toBe("delivered");
+    expect(calls).toEqual(["claim", "delivered"]);
+  });
+
+  it("schedules retryable provider failures", async () => {
+    const { calls, repository, providers } = setup(async () => ({
+      ok: false, retryable: true, errorCode: "RATE_LIMITED",
+    }));
+    const result = await processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      nextRetryAt: () => "2026-12-19T10:01:00.000Z",
+    }, { jobs: repository, providers });
+    expect(result?.state).toBe("retryable_failed");
+    expect(calls).toEqual(["claim", "retryable_failed"]);
+  });
+
+  it("does not retry permanent provider failures", async () => {
+    const { calls, repository, providers } = setup(async () => ({
+      ok: false, retryable: false, errorCode: "SUPPLIER_REJECTED",
+    }));
+    const result = await processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      nextRetryAt: () => null,
+    }, { jobs: repository, providers });
+    expect(result?.state).toBe("permanent_failed");
+    expect(calls).toEqual(["claim", "permanent_failed"]);
+  });
+
+  it("fails closed on a malformed provider receipt", async () => {
+    const { calls, repository, providers } = setup(async () => ({
+      ok: true, receipt: { providerMessageId: "", acceptedAt: "invalid", channel: "supplier_portal" },
+    }));
+    const result = await processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      nextRetryAt: () => "2026-12-19T10:01:00.000Z",
+    }, { jobs: repository, providers });
+    expect(result?.state).toBe("permanent_failed");
+    expect(calls).toEqual(["claim", "permanent_failed"]);
+  });
+
+  it("requires a future retry schedule", async () => {
+    const { repository, providers } = setup(async () => ({
+      ok: false, retryable: true, errorCode: "TIMEOUT",
+    }));
+    await expect(processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      nextRetryAt: () => "2026-12-19T10:00:00.000Z",
+    }, { jobs: repository, providers })).rejects.toThrow("future retry timestamp");
+  });
+});

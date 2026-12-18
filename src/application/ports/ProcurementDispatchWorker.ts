@@ -1,0 +1,49 @@
+import type { ProcurementDispatchCommand, ProcurementDispatchChannel } from "./ProcurementDispatchRepository";
+
+export type ProcurementDispatchState = "queued" | "processing" | "delivered" | "retryable_failed" | "permanent_failed";
+
+export interface ProcurementDispatchJob extends ProcurementDispatchCommand {
+  state: ProcurementDispatchState;
+  attempt: number;
+  availableAt: string;
+  leaseToken: string | null;
+  leaseExpiresAt: string | null;
+  providerMessageId: string | null;
+  deliveredAt: string | null;
+  lastErrorCode: string | null;
+}
+
+export interface ProcurementDeliveryReceipt {
+  providerMessageId: string;
+  acceptedAt: string;
+  channel: ProcurementDispatchChannel;
+}
+
+export type ProcurementDeliveryResult =
+  | { ok: true; receipt: ProcurementDeliveryReceipt }
+  | { ok: false; retryable: boolean; errorCode: string };
+
+export interface ProcurementDispatchWorkerRepository {
+  /** Atomically claims one due job and assigns a unique, expiring lease. */
+  claimDue(input: { now: string; leaseToken: string; leaseExpiresAt: string }): Promise<ProcurementDispatchJob | null>;
+  /** Compare-and-set by dispatch ID + lease token; append immutable delivery audit. */
+  markDelivered(input: {
+    dispatchId: string; leaseToken: string; receipt: ProcurementDeliveryReceipt; processedAt: string;
+  }): Promise<ProcurementDispatchJob>;
+  /** Compare-and-set by dispatch ID + lease token; retryable failures must schedule a future attempt. */
+  markFailed(input: {
+    dispatchId: string; leaseToken: string; errorCode: string; retryable: boolean;
+    failedAt: string; nextAttemptAt: string | null;
+  }): Promise<ProcurementDispatchJob>;
+}
+
+export interface ProcurementDeliveryProvider {
+  readonly channel: ProcurementDispatchChannel;
+  deliver(input: {
+    dispatchId: string;
+    idempotencyKey: string;
+    routeId: string;
+    supplierId: string;
+    rfqSnapshot: ProcurementDispatchCommand["rfqSnapshot"];
+  }): Promise<ProcurementDeliveryResult>;
+}
