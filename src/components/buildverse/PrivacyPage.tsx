@@ -92,8 +92,8 @@ const PrivacyPage = () => {
       }
       setCookies(prefs);
       toast({ title: "Настройки cookies сохранены" });
-    } catch (e: any) {
-      toast({ title: "Ошибка", description: e.message, variant: "destructive" });
+    } catch (error: unknown) {
+      toast({ title: "Ошибка", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
       setCookiesLoading(false);
     }
