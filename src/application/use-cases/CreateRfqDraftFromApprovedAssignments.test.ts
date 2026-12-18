@@ -97,9 +97,10 @@ const now = () => "2026-12-19T10:00:00.000Z";
 
 describe("createRfqDraftFromApprovedAssignments", () => {
   it("creates an unsent RFQ from approved assignments and current exact market terms", async () => {
-    const draft = await createRfqDraftFromApprovedAssignments(input, { ...setup(), now });
+    const dependencies = setup();
+    const draft = await createRfqDraftFromApprovedAssignments(input, { ...dependencies, now });
     expect(draft).toMatchObject({ id: "rfq-1", status: "draft", sentAt: null, supplierId: supplier.id });
-    expect((await setup().requests.list("owner-1", "project-1"))).toHaveLength(0);
+    expect(await dependencies.requests.list("owner-1", "project-1")).toHaveLength(1);
     expect(draft.lines[0]).toMatchObject({
       requirementId: requirement.id, productId: product.id, offerId: offer.id,
       quantity: 24, unitPriceMinor: 1250, estimatedSubtotalMinor: 30000,

@@ -6,7 +6,7 @@ import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import { assertValidProductSpecificationSnapshot } from "@/domain/market/CatalogueSnapshot";
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
 import type { ConstructionProduct, MarketOffer } from "@/domain/market/ConstructionMarket";
-import { matchMarketOffer } from "@/domain/market/MarketMatching";
+import { matchMarketOffer, type MarketMatch } from "@/domain/market/MarketMatching";
 import { createRfqDraft } from "@/application/market/CreateRfqDraft";
 
 export interface CreateRfqFromApprovedAssignmentsInput {
@@ -106,7 +106,7 @@ export const createRfqDraftFromApprovedAssignments = async (
     input.ownerId, input.projectId, modelRevisionId
   );
   const suppliers = await dependencies.market.listSuppliers(input.region);
-  const selectedMatches = [];
+  const selectedMatches: MarketMatch[] = [];
 
   for (const assignment of approved) {
     const requirement = requirements.find((item) =>

@@ -75,9 +75,11 @@ export class LocalProcurementRequestRepository implements ProcurementRequestRepo
     if (!raw) return emptyState();
     try {
       const parsed: unknown = JSON.parse(raw);
-      return isRequestState(parsed) ? parsed : emptyState();
-    } catch {
-      return emptyState();
+      if (!isRequestState(parsed)) throw new Error("Stored RFQ state is invalid; refusing to overwrite it");
+      return parsed;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("refusing to overwrite")) throw error;
+      throw new Error("Stored RFQ state is unreadable; refusing to overwrite it");
     }
   }
 

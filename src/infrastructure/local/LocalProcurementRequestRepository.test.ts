@@ -42,6 +42,13 @@ describe("LocalProcurementRequestRepository", () => {
     })).rejects.toThrow("consistent");
   });
 
+  it("fails closed when stored state is corrupted", async () => {
+    const storage = new MemoryStorage();
+    storage.setItem("buildverse:local-procurement-requests:v1", "{invalid-json");
+    const repository = new LocalProcurementRequestRepository({ storage });
+    await expect(repository.createDraft(draft)).rejects.toThrow("refusing to overwrite");
+  });
+
   it("returns detached data so callers cannot mutate stored requests", async () => {
     const repository = new LocalProcurementRequestRepository({ storage: new MemoryStorage() });
     await repository.createDraft(draft);
