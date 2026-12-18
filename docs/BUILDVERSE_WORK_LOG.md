@@ -1,2 +1,3 @@
 
-- Added `importIfcModel` application boundary: bounded IFC header preflight, SHA-256 provenance, replaceable parser invocation, cancellation propagation, schema/provenance checks, revision consistency, unique GlobalIds and spatial-root referential integrity. Parser and checksum are injected ports; this does not yet include a concrete IFC parser or persistence adapter.
+
+- Hardened IFC import byte ownership: checksum and parser providers now receive independent byte copies, so injected implementations cannot mutate the caller's canonical IFC source buffer. Added a regression test with deliberately mutating providers.

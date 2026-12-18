@@ -25,7 +25,7 @@ const throwIfAborted = (signal?: AbortSignal): void => {
 
 /**
  * Validated application boundary for IFC parsing. The parser is replaceable;
- * the source bytes remain the caller's canonical artifact and are never mutated.
+ * the caller's source bytes are isolated from injected providers and never mutated.
  */
 export const importIfcModel = async (
   input: ImportIfcModelInput,
@@ -38,14 +38,15 @@ export const importIfcModel = async (
   assertSupportedIfcSchema(header);
   input.onProgress?.({ phase: "preflight", completed: 1, total: 3 });
 
-  const sourceChecksum = await dependencies.checksum(input.bytes);
+  // Injected providers are not trusted with the caller's canonical byte buffer.
+  const sourceChecksum = await dependencies.checksum(input.bytes.slice());
   if (!/^[a-f0-9]{64}$/i.test(sourceChecksum)) {
     throw new Error("Checksum provider must return a SHA-256 hex digest");
   }
   throwIfAborted(input.signal);
 
   const parsed = await dependencies.parser.parse({
-    bytes: input.bytes,
+    bytes: input.bytes.slice(),
     modelRevisionId: input.modelRevisionId,
     signal: input.signal,
     onProgress: (progress) => input.onProgress?.(progress),

@@ -38,6 +38,25 @@ describe("importIfcModel application boundary", () => {
     expect(progress.map((item) => item.phase)).toEqual(["preflight", "validated"]);
   });
 
+  it("isolates the caller's canonical source bytes from checksum and parser providers", async () => {
+    const source = bytes.slice();
+    const deps = setup();
+    deps.checksum.mockImplementation(async (copy) => {
+      copy.fill(0);
+      return "b".repeat(64);
+    });
+    deps.parse.mockImplementation(async ({ bytes: copy }) => {
+      copy.fill(0);
+      return result();
+    });
+
+    await importIfcModel({ bytes: source, modelRevisionId: "revision-1" }, deps);
+
+    expect(Array.from(source)).toEqual(Array.from(bytes));
+    expect(deps.checksum.mock.calls[0][0]).not.toBe(source);
+    expect(deps.parse.mock.calls[0][0].bytes).not.toBe(source);
+  });
+
   it("rejects unsupported schema before invoking the parser", async () => {
     const deps = setup();
     const unsupported = new TextEncoder().encode(
