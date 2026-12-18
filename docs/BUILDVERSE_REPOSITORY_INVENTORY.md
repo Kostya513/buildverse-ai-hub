@@ -59,3 +59,9 @@
 - `src/domain/bim/BimProductAssignment.ts`: versioned relation from model revision + IFC GlobalId to a real catalogue product, pinned catalogue version and technical specification snapshot reference. Multiple records may refer to one element to represent assemblies/layers.
 - `src/domain/bim/BimProductAssignment.test.ts`: tests identity, required catalogue references, positive quantities and approval/rejection invariants.
 - This is a domain contract only: no persistence adapter, product snapshot resolver, UI, approval workflow or automatic recalculation is implemented yet.
+
+
+## BIM-to-market assignment proposal (added 2026-12-18)
+- `src/domain/bim/BimProductAssignment.ts`: assignment factory accepts only a fully compatible `MarketMatch`; binds the BIM requirement/GlobalId to product, catalogue version, specification snapshot, supplier and offer IDs, and captures price/currency/tax/validity snapshot.
+- `src/domain/bim/BimProductAssignment.test.ts`: verifies successful proposal creation, rejection of review-required matches, requirement identity binding and commercial value validation.
+- Catalogue version and specification snapshot identifiers are currently explicit inputs; a trusted catalogue snapshot resolver and persistence/approval workflow are still required.

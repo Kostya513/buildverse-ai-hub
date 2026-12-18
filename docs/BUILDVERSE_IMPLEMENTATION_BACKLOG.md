@@ -101,3 +101,13 @@ A successful CI run verifies the configured automated checks for that commit; it
 - [x] Require explicit approver identity and timestamp for approval; require a reason for rejection.
 - [ ] Add repository persistence, catalogue snapshot resolution, role-based approval use cases and audit events.
 - [ ] Connect assignments to live BIM elements, market matching, quantity recalculation and estimate revisions.
+
+
+### BV-BIM-MKT — market-backed assignment proposal (2026-12-18)
+- [x] Create a proposed BIM product assignment only from a fully compatible market match.
+- [x] Bind the assignment to exact requirement, IFC element, catalogue product/version, specification snapshot, supplier and market offer IDs.
+- [x] Preserve observed offer timestamp, validity, unit price, currency and tax basis as an immutable commercial snapshot.
+- [x] Reject review-required/rejected matches, identity mismatches and invalid commercial snapshots.
+- [ ] Resolve catalogue versions and specification snapshot IDs from a versioned catalogue service rather than caller-supplied metadata.
+- [ ] Persist assignments and implement authorized approval/rejection use cases with audit events.
+- [ ] Reconcile offer expiry/price changes and require explicit re-approval before changing approved assignments.
