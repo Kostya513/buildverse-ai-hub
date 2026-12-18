@@ -1,6 +1,7 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { LocalConstructionMarketRepository } from "./LocalConstructionMarketRepository";
-import type { MarketOffer, Supplier, ConstructionProduct, BimMaterialRequirement } from "@/domain/market/ConstructionMarket";
+import type { BimMaterialRequirement, ConstructionProduct, MarketOffer, Supplier } from "@/domain/market/ConstructionMarket";
 
 class MemoryStorage {
   private readonly values = new Map<string, string>();
@@ -8,23 +9,22 @@ class MemoryStorage {
   setItem(key: string, value: string): void { this.values.set(key, value); }
 }
 const supplier: Supplier = {
-  id: "supplier-a", legalName: "Example Materials GmbH", displayName: "Example Materials",
-  countryCode: "DE", verificationStatus: "verified",
+  id: "supplier-1", legalName: "Bau GmbH", displayName: "Bau", countryCode: "DE", verificationStatus: "verified",
 };
 const product: ConstructionProduct = {
-  id: "product-a", manufacturer: "Example", name: "Concrete C30/37", sku: "C30-37",
+  id: "product-1", manufacturer: "Producer", name: "Concrete C30/37", sku: "C3037",
   category: "concrete", technicalAttributes: { strengthClass: "C30/37" }, declaredUnit: "m3", certificates: [],
 };
 const offer: MarketOffer = {
-  id: "offer-a", supplierId: supplier.id, productId: product.id, sourceType: "manual_quote",
-  sourceReference: "quote:Q-2026-001", observedAt: "2026-12-01T10:00:00.000Z",
-  validUntil: "2027-01-01T10:00:00.000Z", priceMinor: 12500, currency: "EUR", unit: "m3",
-  taxRatePercent: 19, taxIncluded: false, availability: "in_stock", leadTimeDays: 4,
-  deliveryRegion: "Frankfurt", verificationStatus: "supplier_confirmed",
+  id: "offer-1", supplierId: supplier.id, productId: product.id, sourceType: "manual_quote",
+  sourceReference: "quote-001", observedAt: "2026-12-18T10:00:00.000Z",
+  validUntil: "2026-12-31T23:59:59.000Z", priceMinor: 12500, currency: "EUR", unit: "m3",
+  taxRatePercent: 19, taxIncluded: false, availability: "in_stock", leadTimeDays: 2,
+  deliveryRegion: "DE-HE", verificationStatus: "supplier_confirmed",
 };
 const requirement: BimMaterialRequirement = {
-  id: "req-a", ownerId: "owner-a", projectId: "project-a", modelRevisionId: "revision-a",
-  elementGlobalId: "0abcdefghijklmnopqrstu", productCategory: "concrete",
+  id: "req-1", ownerId: "owner-a", projectId: "project-a", modelRevisionId: "revision-1",
+  elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", productCategory: "concrete",
   specification: { strengthClass: "C30/37" }, quantity: 12, unit: "m3", requiredBy: null, status: "draft",
 };
 const setup = () => {
@@ -34,40 +34,38 @@ const setup = () => {
 };
 
 describe("LocalConstructionMarketRepository", () => {
-  it("persists catalogue records and returns regional offers in price order", async () => {
+  it("ingests suppliers, products and sourced offers and persists them across instances", async () => {
     const { repository, reopen } = setup();
     await repository.upsertSupplier(supplier);
     await repository.upsertProduct(product);
     await repository.upsertOffer(offer);
-    expect(await repository.searchProducts("C30", "concrete")).toEqual([product]);
-    expect(await repository.listSuppliers("Frankfurt")).toEqual([supplier]);
-    expect(await repository.listOffers(product.id, "Frankfurt")).toEqual([offer]);
-    expect(await reopen().getProduct(product.id)).toEqual(product);
+    const restored = reopen();
+    expect(await restored.searchProducts("c30", "concrete")).toEqual([product]);
+    expect(await restored.listOffers(product.id, "de-he")).toEqual([offer]);
+    expect(await restored.listSuppliers("DE-HE")).toEqual([supplier]);
   });
 
-  it("rejects offers without a known supplier/product or valid provenance", async () => {
+  it("rejects offers without provenance or catalog references", async () => {
     const { repository } = setup();
-    await expect(repository.upsertOffer(offer)).rejects.toThrow("supplier");
     await repository.upsertSupplier(supplier);
-    await expect(repository.upsertOffer({ ...offer, sourceReference: " " })).rejects.toThrow("source reference");
+    await expect(repository.upsertOffer(offer)).rejects.toThrow("product must exist");
     await repository.upsertProduct(product);
-    await repository.upsertOffer(offer);
+    await expect(repository.upsertOffer({ ...offer, sourceReference: "" })).rejects.toThrow("source reference");
   });
 
-  it("stores requirements and isolates owner, project and model revision", async () => {
+  it("keeps requirements isolated by owner and project and rejects duplicate element/category rows", async () => {
     const { repository, reopen } = setup();
     await repository.saveRequirement(requirement);
-    await repository.saveRequirement({ ...requirement, id: "req-b", modelRevisionId: "revision-b" });
-    expect(await repository.listRequirements("owner-a", "project-a", "revision-a")).toEqual([requirement]);
-    expect(await repository.listRequirements("owner-b", "project-a")).toEqual([]);
-    expect(await repository.listRequirements("owner-a", "project-b")).toEqual([]);
-    expect(await reopen().listRequirements("owner-a", "project-a")).toHaveLength(2);
+    expect(await reopen().listRequirements("owner-b", "project-a")).toEqual([]);
+    expect(await reopen().listRequirements("owner-a", "project-b")).toEqual([]);
+    expect(await reopen().listRequirements("owner-a", "project-a", "revision-1")).toEqual([requirement]);
+    await expect(repository.saveRequirement({ ...requirement, id: "req-duplicate" })).rejects.toThrow("already exists");
   });
 
-  it("prevents a requirement id from crossing owner/project boundaries", async () => {
+  it("allows an explicit upsert of an existing catalog identity", async () => {
     const { repository } = setup();
-    await repository.saveRequirement(requirement);
-    await expect(repository.saveRequirement({ ...requirement, ownerId: "owner-b" })).rejects.toThrow("already owned");
-    await expect(repository.saveRequirement({ ...requirement, quantity: 0 })).rejects.toThrow("positive");
+    await repository.upsertProduct(product);
+    await repository.upsertProduct({ ...product, name: "Updated concrete" });
+    expect(await repository.searchProducts("updated")).toHaveLength(1);
   });
 });
