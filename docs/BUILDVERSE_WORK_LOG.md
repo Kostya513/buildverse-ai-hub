@@ -133,3 +133,12 @@
 - UI explicitly identifies this as a local CDE prototype. Binary file storage, downloads, malware scanning, electronic signature, legally binding approval and multi-user collaboration are not implemented.
 - GitHub Actions run 50349700312 on commit `0b92e0457f12ca10d5f2437d4a226d957bb547f2`: npm ci, TypeScript, ESLint, tests and production build all passed.
 - Next: add a storage port and IndexedDB-backed binary storage adapter with injected test adapter; validate file type/size/name, calculate checksum, connect each binary to a document revision, then add approval/audit and BIM element references.
+
+
+## 2026-12-18 — CDE Storage foundation (in progress)
+
+- Added `DocumentStorage` application port so binary storage is independent from the metadata repository and can later be backed by a different provider without changing document-domain contracts.
+- Added an IndexedDB local adapter with owner/project scoping checks on reads and deletes, revision-scoped storage keys, configurable size cap and SHA-256 checksum metadata.
+- Added file-name sanitization, empty/size validation and optional MIME allowlist policy helpers with unit tests.
+- This is a local browser-storage foundation, not production object storage. IndexedDB data remains on the current browser/device profile; it is not synchronized, backed up, encrypted by an application-managed key, malware-scanned or protected by server authorization.
+- Upload/download controls and linking a stored blob to a persisted document revision are the next implementation slice. CI for this change must be confirmed on the final branch head.
