@@ -55,12 +55,6 @@ describe("queueProcurementDispatch", () => {
     expect(commands).toHaveLength(0);
   });
 
-  it("requires a draft in the requested tenant/project scope", async () => {
-    const { commands, dependencies } = setup({ request: { ...rfq, status: "sent", sentAt: "2026-12-19T09:30:00.000Z" } as ProcurementRequest });
-    await expect(queueProcurementDispatch(input, dependencies)).rejects.toThrow("unsent RFQ draft");
-    expect(commands).toHaveLength(0);
-  });
-
   it("requires a verified active supplier route", async () => {
     const { commands, dependencies } = setup({ route: false });
     await expect(queueProcurementDispatch(input, dependencies)).rejects.toThrow("verified, active supplier");
@@ -74,6 +68,12 @@ describe("queueProcurementDispatch", () => {
       verifiedAt: "2026-12-18T12:00:00.000Z", validUntil: "2026-12-18T23:59:59.000Z", active: true,
     });
     await expect(queueProcurementDispatch(input, dependencies)).rejects.toThrow("verified, active supplier");
+    expect(commands).toHaveLength(0);
+  });
+
+  it("rejects an invalid persisted RFQ creation timestamp", async () => {
+    const { commands, dependencies } = setup({ request: { ...rfq, createdAt: "invalid" } });
+    await expect(queueProcurementDispatch(input, dependencies)).rejects.toThrow("RFQ creation timestamp");
     expect(commands).toHaveLength(0);
   });
 

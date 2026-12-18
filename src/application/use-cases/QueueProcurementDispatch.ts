@@ -60,6 +60,9 @@ export const queueProcurementDispatch = async (
   if (rfq.status !== "draft" || rfq.sentAt !== null) {
     throw new Error("Only an unsent RFQ draft can enter the dispatch outbox");
   }
+  if (!Number.isFinite(Date.parse(rfq.createdAt))) {
+    throw new Error("RFQ creation timestamp must be valid");
+  }
   if (Date.parse(input.requestedAt) < Date.parse(rfq.createdAt)) {
     throw new Error("RFQ cannot be dispatched before it was created");
   }
