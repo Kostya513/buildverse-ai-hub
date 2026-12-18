@@ -12,10 +12,7 @@ const createApi = (lines: Array<{ id: number; type: string; line: Record<string,
     CloseModel: vi.fn(),
     GetModelSchema: vi.fn(() => "IFC4"),
     GetVersion: vi.fn(() => "0.0.81"),
-    GetAllLines: vi.fn(() => ({
-      size: () => lines.length,
-      get: (index: number) => lines[index].id,
-    })),
+    GetAllLines: vi.fn(() => ({ size: () => lines.length, get: (index: number) => lines[index].id })),
     GetLine: vi.fn((_modelId, expressId) => byId.get(expressId)!.line),
     GetLineType: vi.fn((_modelId, expressId) => byId.get(expressId)!.id),
     GetNameFromTypeCode: vi.fn((typeCode) => byId.get(typeCode)!.type),
@@ -25,6 +22,14 @@ const createApi = (lines: Array<{ id: number; type: string; line: Record<string,
       getMaterialsProperties: vi.fn(async () => []),
       getSpatialStructure: vi.fn(async () => null),
     },
+    StreamAllMeshes: vi.fn(),
+    GetGeometry: vi.fn(() => ({
+      delete: vi.fn(),
+      GetVertexData: () => 10, GetVertexDataSize: () => 6,
+      GetIndexData: () => 20, GetIndexDataSize: () => 3,
+    })),
+    GetVertexArray: vi.fn(() => new Float32Array([0, 0, 0, 0, 1, 0])),
+    GetIndexArray: vi.fn(() => new Uint32Array([0, 1, 2])),
   };
   return api;
 };
@@ -88,6 +93,30 @@ describe("WebIfcParserAdapter", () => {
     expect(wall?.spatialParentGlobalId).toBe(guid);
   });
 
+  it("copies streamed geometry out of WebAssembly memory and links it to GlobalId", async () => {
+    const api = createApi([{ id: 2, type: "IfcWall", line: { GlobalId: { value: "1A1_b2C3d4E5f6G7h8I9jK" }, Name: { value: "Wall A" } } }]);
+    const vertices = new Float32Array([0, 0, 0, 0, 1, 0]);
+    const indices = new Uint32Array([0, 1, 2]);
+    vi.mocked(api.GetVertexArray).mockReturnValue(vertices);
+    vi.mocked(api.GetIndexArray).mockReturnValue(indices);
+    vi.mocked(api.StreamAllMeshes).mockImplementation((_modelId, callback) => {
+      callback({ expressID: 2, geometries: {
+        size: () => 1,
+        get: () => ({ geometryExpressID: 99, geomType: 0,
+          flatTransformation: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+          color: { x: 0.5, y: 0.6, z: 0.7, w: 1 }, hasColor: true }),
+      } }, 0, 1);
+    });
+    const parsed = await new WebIfcParserAdapter({ api }).parse({
+      bytes: new Uint8Array([1]), modelRevisionId: "revision-1", includeGeometry: true,
+    });
+    expect(parsed.geometryAssets).toHaveLength(1);
+    expect(parsed.geometryAssets?.[0].globalId).toBe("1A1_b2C3d4E5f6G7h8I9jK");
+    expect(parsed.geometryAssets?.[0].pieces[0].vertexData).toEqual(vertices);
+    expect(parsed.geometryAssets?.[0].pieces[0].indexData).toEqual(indices);
+    expect(parsed.elements[0].geometryAssetKey).toBe("revision-1:1A1_b2C3d4E5f6G7h8I9jK");
+    expect(api.GetGeometry).toHaveBeenCalledWith(7, 99);
+  });
   it("excludes elements without readable GlobalIds and reports validation issues", async () => {
     const api = createApi([{ id: 1, type: "IfcWall", line: { Name: { value: "Unidentified" } } }]);
     const parsed = await new WebIfcParserAdapter({ api }).parse({

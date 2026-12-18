@@ -4,3 +4,6 @@
 
 
 **BV-BIM-IFC-004 first data extraction slice:** the adapter now requests recursive IFC property/type-property sets and material associations per indexed element, normalizes supported single-value properties and common quantity value fields, and maps spatial hierarchy parents back to IFC GlobalIds. Quantities without explicit units remain unitless; no project-unit inference or conversion is performed. Real IFC fixture verification and pinned package wiring remain pending.
+
+
+**BV-BIM-IFC-005 geometry extraction slice:** added opt-in geometry streaming through `StreamAllMeshes`. Each placed geometry piece is copied out of WebAssembly memory into owned typed arrays before its native geometry handle is deleted and before the IFC model closes. Pieces retain source GlobalId, geometry express ID/type, color metadata and column-major placement transform. Geometry is opt-in (`includeGeometry`) because full mesh data can be memory intensive; it is not yet persisted or rendered in the application. Quantity-set normalization also resolves numeric IFC type codes through the parser API.

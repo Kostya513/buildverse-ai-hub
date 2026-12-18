@@ -1,5 +1,5 @@
 import type { BimElement, BimValidationIssue } from "@/domain/bim/BimModel";
-import type { IfcParser, IfcParseInput, IfcParseResult } from "@/application/ports/IfcParser";
+import type { IfcGeometryAsset, IfcParser, IfcParseInput, IfcParseResult } from "@/application/ports/IfcParser";
 
 interface WebIfcVector<T> {
   size(): number;
@@ -10,6 +10,27 @@ interface WebIfcPropertiesApi {
   getPropertySets(modelId: number, elementId: number, recursive?: boolean, includeTypeProperties?: boolean): Promise<unknown[]>;
   getMaterialsProperties(modelId: number, elementId: number, recursive?: boolean, includeTypeMaterials?: boolean): Promise<unknown[]>;
   getSpatialStructure(modelId: number, includeProperties?: boolean): Promise<unknown>;
+}
+
+interface WebIfcGeometry {
+  delete(): void;
+  GetVertexData(): number;
+  GetVertexDataSize(): number;
+  GetIndexData(): number;
+  GetIndexDataSize(): number;
+}
+
+interface WebIfcPlacedGeometry {
+  geometryExpressID: number;
+  geomType: number;
+  flatTransformation: number[];
+  color: { x: number; y: number; z: number; w: number };
+  hasColor: boolean;
+}
+
+interface WebIfcFlatMesh {
+  expressID: number;
+  geometries: WebIfcVector<WebIfcPlacedGeometry>;
 }
 
 interface WebIfcLine {
@@ -36,6 +57,10 @@ export interface WebIfcApi {
   GetNameFromTypeCode(typeCode: number): string;
   IsIfcElement(typeCode: number): boolean;
   properties: WebIfcPropertiesApi;
+  StreamAllMeshes(modelId: number, callback: (mesh: WebIfcFlatMesh, index: number, total: number) => void, applyLinearScalingFactor?: boolean): void;
+  GetGeometry(modelId: number, geometryExpressId: number): WebIfcGeometry;
+  GetVertexArray(pointer: number, size: number): Float32Array;
+  GetIndexArray(pointer: number, size: number): Uint32Array;
 }
 
 export interface WebIfcParserOptions {
@@ -80,13 +105,13 @@ const unitName = (value: unknown): string | undefined => {
   return name ? `${stringValue(unit.Prefix) ?? ""}${name}` : undefined;
 };
 
-const normalizeSets = (sets: unknown[]) => {
+const normalizeSets = (sets: unknown[], getTypeName: (typeCode: number) => string) => {
   const propertySets = [];
   const quantities = [];
   for (const raw of sets) {
     const set = recordOf(raw);
     if (!set) continue;
-    const setType = typeof set.type === "string" ? set.type : "IFCPROPERTYSET";
+    const setType = typeof set.type === "string" ? set.type : typeof set.type === "number" ? getTypeName(set.type) : "IFCPROPERTYSET";
     for (const rawQuantity of listOf(set.Quantities)) {
       const quantity = recordOf(rawQuantity);
       if (!quantity) continue;
@@ -212,7 +237,7 @@ export class WebIfcParserAdapter implements IfcParser {
           this.api.properties.getPropertySets(modelId, expressId, true, true),
           this.api.properties.getMaterialsProperties(modelId, expressId, true, true),
         ]);
-        const normalized = normalizeSets(rawSets);
+        const normalized = normalizeSets(rawSets, (typeCode) => this.api.GetNameFromTypeCode(typeCode));
         element.propertySets = normalized.propertySets;
         element.quantities = normalized.quantities;
         element.materialNames = rawMaterials
@@ -253,6 +278,47 @@ export class WebIfcParserAdapter implements IfcParser {
       };
       visitSpatial(spatialTree);
 
+      const geometryAssets: IfcGeometryAsset[] = [];
+      if (input.includeGeometry) {
+        const assetsByGlobalId = new Map<string, IfcGeometryAsset>();
+        this.api.StreamAllMeshes(modelId, (mesh, index, totalMeshes) => {
+          if (input.signal?.aborted) throw new DOMException("IFC import was cancelled", "AbortError");
+          const globalId = globalIdByExpressId.get(mesh.expressID);
+          if (!globalId) return;
+          let asset = assetsByGlobalId.get(globalId);
+          if (!asset) {
+            asset = { key: `${input.modelRevisionId}:${globalId}`, globalId, pieces: [] };
+            assetsByGlobalId.set(globalId, asset);
+          }
+          for (let pieceIndex = 0; pieceIndex < mesh.geometries.size(); pieceIndex += 1) {
+            const placed = mesh.geometries.get(pieceIndex);
+            const geometry = this.api.GetGeometry(modelId, placed.geometryExpressID);
+            try {
+              const vertexData = new Float32Array(this.api.GetVertexArray(geometry.GetVertexData(), geometry.GetVertexDataSize()));
+              const indexData = new Uint32Array(this.api.GetIndexArray(geometry.GetIndexData(), geometry.GetIndexDataSize()));
+              asset.pieces.push({
+                geometryExpressId: placed.geometryExpressID,
+                geometryType: placed.geomType,
+                vertexData,
+                indexData,
+                transform: Array.from(placed.flatTransformation),
+                color: { ...placed.color },
+                hasColor: placed.hasColor,
+              });
+            } finally {
+              geometry.delete();
+            }
+          }
+          if (index % this.batchSize === 0 || index === totalMeshes - 1) {
+            input.onProgress?.({ phase: "web-ifc-read-geometry", completed: index + 1, total: totalMeshes });
+          }
+        }, true);
+        for (const asset of assetsByGlobalId.values()) {
+          if (asset.pieces.length === 0) continue;
+          byGlobalId.get(asset.globalId)!.geometryAssetKey = asset.key;
+          geometryAssets.push(asset);
+        }
+      }
       return {
         schema,
         importer: "web-ifc",
@@ -260,6 +326,7 @@ export class WebIfcParserAdapter implements IfcParser {
         elements,
         validationIssues,
         spatialRootGlobalIds,
+        ...(input.includeGeometry ? { geometryAssets } : {}),
       };
     } finally {
       this.api.CloseModel(modelId);
