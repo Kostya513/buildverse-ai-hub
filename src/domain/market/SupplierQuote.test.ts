@@ -51,7 +51,7 @@ describe("supplier quote assessment", () => {
   it("rejects mismatched supplier, RFQ, currency and expired quotes", () => {
     const result = assessSupplierQuote({
       ...quote, supplierId: "other", rfqId: "other-rfq", currency: "USD",
-      validUntil: "2026-12-18T00:00:00.000Z",
+      validUntil: "2026-12-19T10:45:00.000Z",
     }, rfq, "2026-12-19T11:00:00.000Z");
     expect(result.status).toBe("rejected");
     expect(result.blockers).toHaveLength(4);
