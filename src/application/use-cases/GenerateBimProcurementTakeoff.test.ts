@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import type { ConstructionMarketRepository } from "@/application/ports/ConstructionMarketRepository";
+import type { BimMaterialRequirement } from "@/domain/market/ConstructionMarket";
 import type { BimElement } from "@/domain/bim/BimModel";
 import { generateBimProcurementTakeoff } from "./GenerateBimProcurementTakeoff";
 
@@ -27,7 +28,7 @@ const repository = (saveRequirement: ReturnType<typeof vi.fn>) => ({
 
 describe("generate BIM procurement takeoff use case", () => {
   it("persists extracted requirements as drafts without approving them", async () => {
-    const save = vi.fn(async (requirement) => requirement);
+    const save = vi.fn(async (requirement: BimMaterialRequirement) => requirement);
     const result = await generateBimProcurementTakeoff(input, repository(save));
     expect(save).toHaveBeenCalledTimes(1);
     expect(result.persistedRequirements).toHaveLength(1);
