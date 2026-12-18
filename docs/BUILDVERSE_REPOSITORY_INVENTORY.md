@@ -18,7 +18,7 @@
 | Path | Evidence observed | Status / next inspection |
 |---|---|---|
 | `package.json` | React 18, Vite, TypeScript, Router, Zustand, TanStack Query, Supabase JS, Three.js/R3F, Vitest/Testing Library | Inspect tsconfig, Vite, ESLint, test setup and lockfile consistency |
-| `README.md` | Generic Lovable template, placeholder project ID and generic deployment instructions | Replace with product/developer/operator documentation after runtime facts are verified |
+| `README.md` | Replaced with BUILDVERSE-specific developer setup, verified limitations, CI commands and branch/database safety guidance | Current developer guide; continue updating as runtime evidence changes |
 | `src/App.tsx` | QueryClientProvider, AuthProvider, session restore bridge, router, toast providers | Trace auth/session lifecycle and route guards |
 | `src/main.tsx` | React root bootstrap and global stylesheet | Check error boundary, telemetry and startup failure UX |
 | `src/components/buildverse/CenterZone.tsx` | Main section registry and AI chat UI; reviewed send path persists user message then returns fixed text through timeout | Trace all sections and data flows; replace simulated agent with server runtime only after contracts/security |
@@ -116,3 +116,11 @@ Status vocabulary:
 ## 7. Update log
 
 - 2026-12-18: initial register created from primary audit and direct reinspection of package manifest, README, app bootstrap, main AI chat path, 3D viewer, placeholder test and npm lockfile.
+
+
+## 8. Follow-up review additions (2026-12-18)
+
+- `docs/BUILDVERSE_SUPABASE_SECURITY_REVIEW.md` records migration-level findings for public Storage access, upload path ownership, public catalogue reads, anonymous inserts and incomplete update checks. No remote database was changed.
+- README was replaced with repository-specific setup and an explicit prototype/not-production-ready status.
+- `.env.example` was added with placeholder values for the three frontend Supabase variables. The tracked `.env` file remains in the repository and must be handled separately.
+- Initial lint remediation changed catch handling and unsafe prop types in selected files and replaced CommonJS `require` in Tailwind config. CI verification of the final branch head is pending.
