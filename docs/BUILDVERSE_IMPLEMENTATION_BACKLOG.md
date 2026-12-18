@@ -108,3 +108,11 @@ The active slice is IFC ingestion foundations plus market matching, trusted cata
 - [x] Leased RFQ outbox worker application boundary with provider channel selection, stable delivery idempotency, receipt validation and retry/permanent-failure classification.
 - [ ] Implement production worker repository with atomic claims, lease expiry recovery, compare-and-set receipts, durable audit and retry scheduling.
 - [ ] Integrate and certify real supplier portal/email/EDI providers; do not mark RFQ sent until trusted provider acceptance receipt is durably recorded.
+
+
+## Marketplace production integration gap (2026-12-19)
+
+- Audit result: the existing left-menu marketplace is the only marketplace UI and remains mounted through `CenterZone`.
+- The UI had an embedded static sample catalogue and simulated add-to-cart, order and supplier product submission. This was not a real commerce flow and did not use `ConstructionMarketRepository`.
+- The static catalogue and simulated commerce actions have been removed from the existing screen. Until a production catalogue source is connected, the UI must not display fabricated products, prices, inventory or completed transactions.
+- Remaining production work is explicit: production market gateway and durable storage, supplier identity/onboarding and verification, product/evidence ingestion, offer freshness and inventory confirmation, project-scoped cart/checkout/order lifecycle, payment/tax/shipping integrations, audit and permissions, then shared integration with BIM, estimate and СтройМакс. The local repository is not a production substitute.

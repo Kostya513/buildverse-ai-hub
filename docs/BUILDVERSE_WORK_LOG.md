@@ -38,3 +38,12 @@
 **BV-MKT RFQ dispatch boundary:** added an explicitly authorized application use case that loads an owner/project-scoped unsent RFQ draft, resolves a verified active supplier delivery route, and enqueues an immutable RFQ snapshot through a transactional-outbox port with an idempotency key. Queue acceptance is deliberately distinct from actual supplier delivery. Provider workers, receipts, retries, dead-letter handling and the persisted sent-RFQ transition are not yet implemented; no supplier was contacted by this change.
 
 **BV-MKT delivery worker boundary:** introduced leased outbox job contracts and a worker orchestration use case. It claims due work with a lease, selects a provider by the verified route channel, sends the immutable RFQ snapshot with a stable idempotency key, validates provider receipts, and records delivered/retryable/permanent outcomes through compare-and-set repository operations. A remote provider must honor idempotency because a worker can crash after remote acceptance. No concrete email/EDI/portal provider, durable worker repository or real supplier delivery is connected yet.
+
+
+## Marketplace integration audit — 2026-12-19
+
+- Confirmed the marketplace is the existing `market` section rendered by `CenterZone` and launched through the current left mini-app navigation; no second marketplace UI was introduced.
+- Found that the existing `MarketplaceContent` still used a hard-coded sample product array, local component-only cart state, and simulated supplier listing/order completion. These were not connected to the shared market repository port or supplier quote/procurement workflows.
+- Removed the simulated catalogue, fake prices, local-only cart/order completion and fake supplier product submission from the existing marketplace screen. The screen now states clearly that the production catalogue source is not connected and does not present sample commercial data as live offers.
+- Existing market domain models, validation, matching, BIM assignments and procurement use cases remain application/domain layers; they are not yet wired to a production catalogue API or persistence adapter. The localStorage market repository remains a test/development adapter only.
+- Next required work: define and implement the production market data gateway in the existing application composition, connect the existing marketplace screen to it, and use the same service from BIM/estimate/СтройМакс. No duplicate product store or second marketplace app is permitted.
