@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -209,119 +208,40 @@ const ProfileSection = () => {
   const update = (key: string, value: string) => setForm((p) => ({ ...p, [key]: value }));
 
   // Загрузка аватара
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!user || !e.target.files || !e.target.files[0]) return;
-    
-    const file = e.target.files[0];
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Размер файла не должен превышать 5 МБ");
-      return;
-    }
-
-    setAvatarUploading(true);
-    try {
-      const fileExt = file.name.split(".").pop();
-      const fileName = `${user.id}-${Date.now()}.${fileExt}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("профили")  // ← ИСПРАВЛЕНО: русское название bucket
-        .upload(fileName, file, { 
-          cacheControl: "3600",
-          upsert: false 
-        });
-
-      if (uploadError) {
-        console.error("Upload error:", uploadError);
-        throw uploadError;
-      }
-
-      const { data: { publicUrl } } = supabase.storage
-        .from("профили")  // ← ИСПРАВЛЕНО: русское название bucket
-        .getPublicUrl(fileName);
-
-      const { error: updateError } = await supabase
-        .from("profiles")
-        .update({ avatar_url: publicUrl })
-        .eq("user_id", user.id);
-
-      if (updateError) throw updateError;
-
-      await refreshProfile();
-      toast.success("Аватар обновлён");
-    } catch (error) {
-      console.error("Ошибка загрузки аватара:", error);
-      toast.error("Ошибка загрузки аватара");
-    } finally {
-      setAvatarUploading(false);
-    }
+  const handleAvatarUpload = async () => {
+    toast.error("Загрузка аватара станет доступна после подключения независимого файлового хранилища.");
   };
 
   // Удаление аватара
   const handleAvatarDelete = async () => {
-    if (!user) return;
-    try {
-      await supabase
-        .from("profiles")
-        .update({ avatar_url: null })
-        .eq("user_id", user.id);
-      
-      await refreshProfile();
-      toast.success("Аватар удалён");
-    } catch (error) {
-      toast.error("Ошибка удаления аватара");
-    }
+    await updateProfile({ avatar_url: null });
+    toast.success("Аватар удалён из локального демо-профиля");
   };
 
   // Смена роли
   const handleRoleChange = async (newRole: string) => {
-    if (!user) return;
-    try {
-      await supabase
-        .from("profiles")
-        .update({ role: newRole })
-        .eq("user_id", user.id);
-      
-      await refreshProfile();
-      toast.success("Роль изменена");
-    } catch (error) {
-      toast.error("Ошибка смены роли");
-    }
+    await updateProfile({ role: newRole });
+    toast.success("Роль обновлена только в локальном демо-профиле");
   };
 
   const handleSave = async () => {
-    if (!user) return;
     setSaving(true);
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        first_name: form.first_name || null,
-        last_name: form.last_name || null,
-        display_name: form.display_name || null,
-        phone: form.phone || null,
-        backup_email: form.backup_email || null,
-        bio: form.bio || null,
-        inn: form.inn || null,
-        ogrn: form.ogrn || null,
-        company_name: form.company_name || null,
-        kpp: form.kpp || null,
-        legal_address: form.legal_address || null,
-        actual_address: form.actual_address || null,
-        ceo_name: form.ceo_name || null,
-        bank_name: form.bank_name || null,
-        bik: form.bik || null,
-        bank_account: form.bank_account || null,
-        theme: form.theme,
-        accent_color: form.accent_color,
-        ui_density: form.ui_density,
+    try {
+      await updateProfile({
+        first_name: form.first_name || null, last_name: form.last_name || null,
+        display_name: form.display_name || null, phone: form.phone || null,
+        backup_email: form.backup_email || null, bio: form.bio || null,
+        inn: form.inn || null, ogrn: form.ogrn || null, company_name: form.company_name || null,
+        kpp: form.kpp || null, legal_address: form.legal_address || null,
+        actual_address: form.actual_address || null, ceo_name: form.ceo_name || null,
+        bank_name: form.bank_name || null, bik: form.bik || null, bank_account: form.bank_account || null,
+        theme: form.theme, accent_color: form.accent_color, ui_density: form.ui_density,
         profile_visibility: form.profile_visibility,
-      })
-      .eq("user_id", user.id);
-    if (error) toast.error("Ошибка сохранения");
-    else {
-      toast.success("Профиль обновлён");
-      await refreshProfile();
-    }
-    setSaving(false);
+      });
+      toast.success("Профиль сохранён локально на этом устройстве");
+    } catch {
+      toast.error("Не удалось сохранить локальный профиль");
+    } finally { setSaving(false); }
   };
 
   const isBusinessRole = profile?.role === "ip" || profile?.role === "ooo" || profile?.role === "supplier";
@@ -563,9 +483,7 @@ const SecuritySection = () => {
     if (newPw !== confirmPw) { toast.error("Пароли не совпадают"); return; }
     if (newPw.length < 8) { toast.error("Минимум 8 символов"); return; }
     setChanging(true);
-    const { error } = await supabase.auth.updateUser({ password: newPw });
-    if (error) toast.error(error.message);
-    else { toast.success("Пароль изменён"); setCurrentPw(""); setNewPw(""); setConfirmPw(""); }
+    toast.error("Смена пароля недоступна в локальном демо-режиме: серверная авторизация не подключена.");
     setChanging(false);
   };
 
@@ -720,38 +638,20 @@ const NotificationsSection = () => {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!user) return;
-    supabase
-      .from("notification_preferences")
-      .select("*")
-      .eq("user_id", user.id)
-      .single()
-      .then(({ data }) => {
-        if (data) {
-          setPrefs({
-            email_system: data.email_system ?? true,
-            email_security: data.email_security ?? true,
-            email_projects: data.email_projects ?? true,
-            email_finance: data.email_finance ?? true,
-            email_marketing: data.email_marketing ?? false,
-            push_enabled: data.push_enabled ?? false,
-            sms_security: data.sms_security ?? false,
-            digest_frequency: data.digest_frequency ?? "daily",
-          });
-        }
-        setLoaded(true);
-      });
-  }, [user]);
+    try {
+      const raw = localStorage.getItem("buildverse:local-notification-preferences:v1");
+      if (raw) setPrefs((current) => ({ ...current, ...JSON.parse(raw) }));
+    } catch { localStorage.removeItem("buildverse:local-notification-preferences:v1"); }
+    setLoaded(true);
+  }, []);
 
   const handleSave = async () => {
-    if (!user) return;
     setSaving(true);
-    const { error } = await supabase
-      .from("notification_preferences")
-      .upsert({ user_id: user.id, ...prefs }, { onConflict: "user_id" });
-    if (error) toast.error("Ошибка сохранения");
-    else toast.success("Настройки уведомлений сохранены");
-    setSaving(false);
+    try {
+      localStorage.setItem("buildverse:local-notification-preferences:v1", JSON.stringify(prefs));
+      toast.success("Настройки сохранены локально на этом устройстве");
+    } catch { toast.error("Не удалось сохранить настройки"); }
+    finally { setSaving(false); }
   };
 
   const toggle = (key: NotificationToggleKey) => setPrefs((p) => ({ ...p, [key]: !p[key] }));
