@@ -39,7 +39,7 @@ const PrivacyPage = () => {
   const [archiveLoading, setArchiveLoading] = useState(false);
   const [correctionText, setCorrectionText] = useState("");
   const [correctionLoading, setCorrectionLoading] = useState(false);
-  const [privacyRequests, setPrivacyRequests] = useState<any[]>([]);
+  const [privacyRequests, setPrivacyRequests] = useState<Array<{ id: string; request_type: string; status: string; created_at: string }>>([]);
 
   // Privacy settings from profile
   const [profileVisibility, setProfileVisibility] = useState(profile?.profile_visibility || "private");
@@ -109,8 +109,8 @@ const PrivacyPage = () => {
       toast({ title: "Запрос на экспорт принят", description: "Вы получите ссылку на скачивание на email. Ссылка действует 24 часа." });
       const { data } = await supabase.from("privacy_requests").select("*").eq("user_id", user.id).order("created_at", { ascending: false });
       if (data) setPrivacyRequests(data);
-    } catch (e: any) {
-      toast({ title: "Ошибка", description: e.message, variant: "destructive" });
+    } catch (error: unknown) {
+      toast({ title: "Ошибка", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
       setArchiveLoading(false);
     }
