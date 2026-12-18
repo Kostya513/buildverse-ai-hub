@@ -12,7 +12,6 @@ import { Switch } from "@/components/ui/switch";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 
 const documents = [
@@ -56,16 +55,13 @@ const PrivacyPage = () => {
   const [contactFile, setContactFile] = useState<File | null>(null);
 
   useEffect(() => {
-    if (!user) return;
-    // Load cookie prefs
-    supabase.from("cookie_preferences").select("*").eq("user_id", user.id).maybeSingle().then(({ data }) => {
-      if (data) setCookies({ analytics: data.analytics ?? false, functional: data.functional ?? false, marketing: data.marketing ?? false });
-    });
-    // Load privacy requests
-    supabase.from("privacy_requests").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).then(({ data }) => {
-      if (data) setPrivacyRequests(data);
-    });
-  }, [user]);
+    try {
+      const cookieRaw = localStorage.getItem("buildverse:local-cookie-preferences:v1");
+      if (cookieRaw) setCookies(JSON.parse(cookieRaw));
+      const requestsRaw = localStorage.getItem("buildverse:local-privacy-requests:v1");
+      if (requestsRaw) setPrivacyRequests(JSON.parse(requestsRaw));
+    } catch { /* Invalid local demo data is ignored. */ }
+  }, []);
 
   useEffect(() => {
     if (profile) setProfileVisibility(profile.profile_visibility || "private");
@@ -84,14 +80,9 @@ const PrivacyPage = () => {
   const saveCookies = async (prefs: typeof cookies) => {
     setCookiesLoading(true);
     try {
-      const { data: existing } = await supabase.from("cookie_preferences").select("id").eq("user_id", user.id).maybeSingle();
-      if (existing) {
-        await supabase.from("cookie_preferences").update(prefs).eq("user_id", user.id);
-      } else {
-        await supabase.from("cookie_preferences").insert({ user_id: user.id, ...prefs });
-      }
+      localStorage.setItem("buildverse:local-cookie-preferences:v1", JSON.stringify(prefs));
       setCookies(prefs);
-      toast({ title: "Настройки cookies сохранены" });
+      toast({ title: "Настройки cookies сохранены локально" });
     } catch (error: unknown) {
       toast({ title: "Ошибка", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
@@ -102,13 +93,7 @@ const PrivacyPage = () => {
   const requestArchive = async () => {
     setArchiveLoading(true);
     try {
-      const { error } = await supabase.from("privacy_requests").insert({
-        user_id: user.id, request_type: "archive", format: archiveFormat, status: "pending",
-      });
-      if (error) throw error;
-      toast({ title: "Запрос на экспорт принят", description: "Вы получите ссылку на скачивание на email. Ссылка действует 24 часа." });
-      const { data } = await supabase.from("privacy_requests").select("*").eq("user_id", user.id).order("created_at", { ascending: false });
-      if (data) setPrivacyRequests(data);
+      toast({ title: "Экспорт недоступен", description: "Локальный демо-режим не выполняет серверный экспорт персональных данных.", variant: "destructive" });
     } catch (error: unknown) {
       toast({ title: "Ошибка", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
@@ -118,12 +103,7 @@ const PrivacyPage = () => {
 
   const requestDeletion = async () => {
     try {
-      const { error } = await supabase.from("privacy_requests").insert({
-        user_id: user.id, request_type: deleteType === "full" ? "deletion" : "deactivation", status: "pending",
-        details: `Тип: ${deleteType === "full" ? "Полное удаление (7 дней)" : "Деактивация (30 дней)"}`,
-      });
-      if (error) throw error;
-      toast({ title: "Запрос принят", description: deleteType === "full" ? "Аккаунт будет удалён через 7 дней." : "Аккаунт деактивирован. Восстановление возможно в течение 30 дней." });
+      toast({ title: "Запрос не отправлен", description: "Удаление или деактивация аккаунта невозможны без серверного контура управления данными.", variant: "destructive" });
       setDeleteModal(false);
       setDeletePassword("");
     } catch (e: unknown) {
@@ -135,11 +115,7 @@ const PrivacyPage = () => {
     if (!correctionText.trim()) return;
     setCorrectionLoading(true);
     try {
-      const { error } = await supabase.from("privacy_requests").insert({
-        user_id: user.id, request_type: "correction", details: correctionText, status: "pending",
-      });
-      if (error) throw error;
-      toast({ title: "Запрос на исправление принят", description: "Мы рассмотрим запрос в течение 30 дней." });
+      toast({ title: "Запрос не отправлен", description: "Серверный канал обработки запросов пока не подключён.", variant: "destructive" });
       setCorrectionText("");
     } catch (e: unknown) {
       toast({ title: "Ошибка", description: e instanceof Error ? e.message : "Неизвестная ошибка", variant: "destructive" });
@@ -158,21 +134,7 @@ const PrivacyPage = () => {
     if (!contactTopic.trim() || !contactDesc.trim()) { toast({ title: "Заполните все поля", variant: "destructive" }); return; }
     setContactLoading(true);
     try {
-      let fileUrls: string[] = [];
-      if (contactFile) {
-        const ext = contactFile.name.split(".").pop();
-        const path = `${user.id}/privacy/${Date.now()}.${ext}`;
-        const { error: uploadErr } = await supabase.storage.from("uploads").upload(path, contactFile);
-        if (!uploadErr) {
-          const { data } = supabase.storage.from("uploads").getPublicUrl(path);
-          fileUrls = [data.publicUrl];
-        }
-      }
-      const { error } = await supabase.from("contact_messages").insert({
-        user_id: user.id, topic: contactTopic, message: contactDesc, email: user.email, source: "privacy", file_urls: fileUrls,
-      });
-      if (error) throw error;
-      toast({ title: "Обращение отправлено", description: "DPO рассмотрит ваш запрос." });
+      toast({ title: "Обращение не отправлено", description: "В демо-режиме обращения не передаются внешним получателям.", variant: "destructive" });
       setContactTopic(""); setContactDesc(""); setContactFile(null);
     } catch (e: unknown) {
       toast({ title: "Ошибка", description: e instanceof Error ? e.message : "Неизвестная ошибка", variant: "destructive" });
