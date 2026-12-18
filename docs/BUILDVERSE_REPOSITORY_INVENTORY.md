@@ -174,3 +174,11 @@ Status vocabulary:
 - `src/application/ports/IfcParser.ts`: parser application port; no concrete parser adapter yet.
 - `src/domain/bim/BimModel.test.ts`: GlobalId syntax and uniqueness tests.
 - IFC parser candidates researched: web-ifc and That Open Fragments. Dependency selection and compatibility remain unverified pending a browser/WASM spike against IFC 2x3, IFC 4 and IFC 4.3 fixtures.
+
+
+## 13. BIM-connected construction market domain (2026-12-18)
+
+- src/domain/market/ConstructionMarket.ts: supplier, product, sourced offer and BIM material requirement contracts; offer validation for provenance, timestamps, currency, minor-unit price, tax, availability, lead time and region; IFC GlobalId/quantity invariants.
+- src/application/ports/ConstructionMarketRepository.ts: provider-neutral application port for supplier/product/offer discovery and project/model-revision scoped requirements.
+- src/domain/market/ConstructionMarket.test.ts: behavior tests for offer provenance, expiry, currency/price validation and BIM element/quantity linkage.
+- Not implemented: live supplier feeds, verified catalog ingestion, matching engine, local persistence adapter, RFQ UI, procurement, payments, agent tools or marketplace transactions. This is domain foundation only.
