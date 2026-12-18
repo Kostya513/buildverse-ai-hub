@@ -47,6 +47,7 @@ export const runIfcImportPipeline = async (
     signal: options.signal,
   });
   options.onProgress?.({ stage: "calculating_checksum", completed: 1, total: 4 });
+  options.onProgress?.({ stage: "parsing_model", completed: 2, total: 4 });
 
   const model = await importIfcModel({
     bytes: prepared.bytes,

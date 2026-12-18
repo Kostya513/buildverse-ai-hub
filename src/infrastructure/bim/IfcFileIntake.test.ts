@@ -11,8 +11,16 @@ DATA;
 ENDSEC;
 END-ISO-10303-21;`;
 
-const fileOf = (name: string, content: string, type = "application/octet-stream") =>
-  new File([content], name, { type, lastModified: 1234 });
+const fileOf = (name: string, content: string, type = "application/octet-stream"): File => {
+  const bytes = new TextEncoder().encode(content);
+  return {
+    name,
+    type,
+    size: bytes.byteLength,
+    lastModified: 1234,
+    arrayBuffer: async () => bytes.slice().buffer,
+  } as File;
+};
 
 describe("prepareIfcUpload", () => {
   it("accepts a valid IFC4 file even when browser MIME type is generic", async () => {

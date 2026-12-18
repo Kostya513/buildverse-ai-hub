@@ -13,6 +13,14 @@ DATA;
 ENDSEC;
 END-ISO-10303-21;`;
 
+const fileOf = (name: string, content: string): File => {
+  const bytes = new TextEncoder().encode(content);
+  return {
+    name, type: "application/octet-stream", size: bytes.byteLength, lastModified: 1234,
+    arrayBuffer: async () => bytes.slice().buffer,
+  } as File;
+};
+
 const parsed: IfcParseResult = {
   schema: "IFC4", importer: "test-parser", importerVersion: "1.0",
   elements: [], validationIssues: [], spatialRootGlobalIds: [],
@@ -29,7 +37,7 @@ describe("runIfcImportPipeline", () => {
     };
     const progress: string[] = [];
     const result = await runIfcImportPipeline(
-      new File([source], "building.ifc"),
+      fileOf("building.ifc", source),
       {
         modelRevisionId: "revision-1",
         onProgress: (value) => progress.push(value.stage),
@@ -55,7 +63,7 @@ describe("runIfcImportPipeline", () => {
     const parser: IfcParser = { parse: vi.fn(async () => parsed) };
     const checksum = vi.fn(async () => "a".repeat(64));
     await expect(runIfcImportPipeline(
-      new File(["not IFC"], "invalid.ifc"),
+      fileOf("invalid.ifc", "not IFC"),
       { modelRevisionId: "revision-1" },
       { parser, checksum },
     )).rejects.toThrow("Missing ISO-10303-21");
@@ -67,7 +75,7 @@ describe("runIfcImportPipeline", () => {
     const parser: IfcParser = { parse: vi.fn(async () => parsed) };
     const controller = new AbortController();
     await runIfcImportPipeline(
-      new File([source], "building.ifc"),
+      fileOf("building.ifc", source),
       { modelRevisionId: "revision-2", signal: controller.signal, includeGeometry: false },
       { parser, checksum: async () => "b".repeat(64) },
     );
