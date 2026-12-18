@@ -74,3 +74,11 @@
 - Extended the application-owned profile shape in `useAuth.tsx` to cover fields already present in the checked-in Supabase database types; this is a code-only change and does not connect to Supabase or modify a remote database.
 - Replaced untyped caught errors in `PrivacyPage.tsx` with `unknown` and safe error-message narrowing.
 - Static source check: no `any` tokens remain in the two remediated page components. CI verification is still pending; TypeScript, tests, and production build must be confirmed by a completed workflow before these changes are considered validated.
+
+
+## 2026-12-18 — Conversation repository foundation
+
+- Added an application-owned `ConversationRepository` port. UI and application use-cases can depend on this contract without importing Supabase SDK types.
+- Added `LocalConversationRepository` with browser-local persistence and an in-memory fallback, owner scoping, conversation/message CRUD, search, archive and clone operations.
+- Added unit tests for persistence across adapter instances, owner isolation, search, archive, clone and deletion.
+- This is an isolated foundation: the existing `useChats` hook has not yet been switched to the adapter, and the app has not yet been verified to boot without Supabase environment variables. No Supabase credentials, remote services, or migrations were used.
