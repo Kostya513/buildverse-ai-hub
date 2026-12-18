@@ -6,6 +6,7 @@ export interface ImportIfcModelInput {
   bytes: Uint8Array;
   modelRevisionId: string;
   signal?: AbortSignal;
+  includeGeometry?: boolean;
   onProgress?: (progress: { phase: string; completed: number; total: number }) => void;
 }
 
@@ -49,6 +50,7 @@ export const importIfcModel = async (
     bytes: input.bytes.slice(),
     modelRevisionId: input.modelRevisionId,
     signal: input.signal,
+    includeGeometry: input.includeGeometry,
     onProgress: (progress) => input.onProgress?.(progress),
   });
   throwIfAborted(input.signal);
@@ -70,6 +72,48 @@ export const importIfcModel = async (
     if (!elementIds.has(rootId)) throw new Error(`Spatial root references an unknown IFC element: ${rootId}`);
     if (rootIds.has(rootId)) throw new Error(`Duplicate spatial root GlobalId: ${rootId}`);
     rootIds.add(rootId);
+  }
+
+
+  const geometryAssets = parsed.geometryAssets ?? [];
+  const geometryKeys = new Set<string>();
+  for (const asset of geometryAssets) {
+    if (!elementIds.has(asset.globalId)) {
+      throw new Error(`Geometry asset references an unknown IFC element: ${asset.globalId}`);
+    }
+    if (!asset.key.trim() || geometryKeys.has(asset.key)) {
+      throw new Error(`Geometry asset key is empty or duplicated: ${asset.key}`);
+    }
+    geometryKeys.add(asset.key);
+    if (!asset.pieces.length) throw new Error(`Geometry asset has no mesh pieces: ${asset.key}`);
+    for (const piece of asset.pieces) {
+      if (!Number.isSafeInteger(piece.geometryExpressId) || piece.geometryExpressId < 0) {
+        throw new Error(`Geometry asset has an invalid express ID: ${asset.key}`);
+      }
+      if (!Number.isInteger(piece.geometryType) || piece.geometryType < 0) {
+        throw new Error(`Geometry asset has an invalid geometry type: ${asset.key}`);
+      }
+      if (piece.transform.length !== 16 || piece.transform.some((value) => !Number.isFinite(value))) {
+        throw new Error(`Geometry asset has an invalid placement transform: ${asset.key}`);
+      }
+      if (piece.vertexData.length % 6 !== 0 || piece.vertexData.some((value) => !Number.isFinite(value))) {
+        throw new Error(`Geometry asset has invalid vertex data: ${asset.key}`);
+      }
+      const vertexCount = piece.vertexData.length / 6;
+      if (piece.indexData.some((value) => value >= vertexCount)) {
+        throw new Error(`Geometry asset contains an out-of-range mesh index: ${asset.key}`);
+      }
+      if ([piece.color.x, piece.color.y, piece.color.z, piece.color.w].some((value) => !Number.isFinite(value))) {
+        throw new Error(`Geometry asset has invalid color data: ${asset.key}`);
+      }
+    }
+  }
+  for (const element of parsed.elements) {
+    if (element.geometryAssetKey && !geometryAssets.some((asset) =>
+      asset.key === element.geometryAssetKey && asset.globalId === element.globalId
+    )) {
+      throw new Error(`Element references a missing or mismatched geometry asset: ${element.globalId}`);
+    }
   }
 
   input.onProgress?.({ phase: "validated", completed: 3, total: 3 });

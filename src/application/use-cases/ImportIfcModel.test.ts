@@ -102,6 +102,36 @@ describe("importIfcModel application boundary", () => {
       .rejects.toThrow("Duplicate spatial root");
   });
 
+
+  it("passes the explicit geometry option through to the parser", async () => {
+    const deps = setup();
+    await importIfcModel({ bytes, modelRevisionId: "revision-1", includeGeometry: true }, deps);
+    expect(deps.parse.mock.calls[0][0].includeGeometry).toBe(true);
+  });
+
+  it("rejects malformed or unlinked geometry assets", async () => {
+    const validPiece = {
+      geometryExpressId: 10, geometryType: 0,
+      vertexData: new Float32Array([0, 0, 0, 0, 1, 0]),
+      indexData: new Uint32Array([0]),
+      transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      color: { x: 1, y: 1, z: 1, w: 1 }, hasColor: true,
+    };
+    const asset = { key: "revision-1:element", globalId, pieces: [validPiece] };
+    const unknown = setup(result({ geometryAssets: [{ ...asset, globalId: "1B1_b2C3d4E5f6G7h8I9jK" }] }));
+    await expect(importIfcModel({ bytes, modelRevisionId: "revision-1" }, unknown))
+      .rejects.toThrow("unknown IFC element");
+    const invalid = setup(result({ geometryAssets: [{ ...asset, pieces: [{ ...validPiece, transform: [1, 2] }] }] }));
+    await expect(importIfcModel({ bytes, modelRevisionId: "revision-1" }, invalid))
+      .rejects.toThrow("placement transform");
+    const outOfRange = setup(result({ geometryAssets: [{ ...asset, pieces: [{ ...validPiece, indexData: new Uint32Array([2]) }] }] }));
+    await expect(importIfcModel({ bytes, modelRevisionId: "revision-1" }, outOfRange))
+      .rejects.toThrow("out-of-range");
+    const missing = setup(result({ elements: [{ ...element(), geometryAssetKey: "missing" }] }));
+    await expect(importIfcModel({ bytes, modelRevisionId: "revision-1" }, missing))
+      .rejects.toThrow("missing or mismatched geometry asset");
+  });
+
   it("honors cancellation before parsing and after parser completion", async () => {
     const deps = setup();
     const controller = new AbortController();

@@ -157,10 +157,9 @@ const safeProgress = (
 ) => callback?.({ phase: "web-ifc-read-lines", completed, total });
 
 /**
- * First production-facing web-ifc adapter slice:
- * reads actual IFC entity records and stable GlobalIds. Property-set,
- * quantity-set and geometry extraction are deliberately separate follow-up
- * slices; this adapter never fabricates those values.
+ * Extracts IFC entity metadata, property/quantity sets, material associations,
+ * spatial hierarchy and optionally streamed mesh geometry. Geometry buffers
+ * are copied out of WebAssembly memory and linked to source GlobalIds.
  */
 export class WebIfcParserAdapter implements IfcParser {
   private readonly api: WebIfcApi;

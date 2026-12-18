@@ -10,3 +10,6 @@
 
 
 **BV-BIM-IFC-004 correctness refinement:** web-ifc's helper returns either instance-level definitions or type-level definitions depending on the `includeTypeProperties` / `includeTypeMaterials` flag; it does not combine them in one call. The adapter now explicitly requests both sets and merges them, avoiding loss of instance properties/materials when type inheritance is enabled.
+
+
+**BV-BIM-IFC-006 import-boundary hardening:** exposed opt-in geometry extraction through the application use case and added validation for asset-to-element identity, unique keys, mesh handles, 4x4 finite transforms, vertex/index buffer shape and index bounds, and element-to-asset references. Geometry remains optional and is never silently requested for metadata-only imports.
