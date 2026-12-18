@@ -49,7 +49,8 @@
 - [ ] Enforce server-side role/organization/project permissions and independent-review policy.
 - [ ] Link approved assignments to BIM UI, assemblies, quantity recalculation and estimate revisions.
 - [x] Reconcile offer expiry/price changes at RFQ preparation; changed terms are blocked pending re-approval.
-- [ ] Persist RFQ drafts with idempotency keys and immutable line snapshots.
+- [x] Persist unsent RFQ drafts through a repository port with duplicate-ID protection and immutable line snapshots in the local prototype.
+- [ ] Replace local RFQ storage with production transactional persistence and idempotent request creation.
 
 ### BV-DESIGN — AI-assisted design
 - [ ] Structured design brief, evidence-backed alternatives and BIM-linked decisions.

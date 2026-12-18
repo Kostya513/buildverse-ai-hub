@@ -26,3 +26,6 @@
 
 
 **BV-BIM-MKT approved-assignment RFQ gate:** added an application use case that builds an unsent supplier RFQ only from approved BIM product assignments. At RFQ preparation it reloads the scoped BIM requirements, exact immutable catalogue snapshot, current verified technical datasheet, current product, exact offer and verified supplier; it rejects changed quantities/specifications, changed commercial terms, expired/out-of-stock offers, mixed model revisions and duplicate requirements. A changed offer requires a new proposal/review rather than silently repricing an approved assignment. This is still a draft-generation use case: RFQ persistence, supplier dispatch, order placement and transactional production authorization are not implemented.
+
+
+**BV-MKT RFQ draft persistence prototype:** introduced a provider-neutral procurement-request repository port and local adapter for immutable, unsent RFQ draft records. The adapter validates owner/project/supplier/currency scope, unique requirement and line identities, IFC element references, quantities and safe-integer prices; duplicate request IDs cannot overwrite existing drafts, and reads return detached copies. The approved-assignment RFQ use case now persists the validated draft through this port. This remains browser-local prototype storage, not production transactional persistence or supplier dispatch.

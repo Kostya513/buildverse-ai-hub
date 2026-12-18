@@ -31,7 +31,10 @@
 - `src/infrastructure/local/LocalConstructionMarketRepository.ts`: local market prototype; no live feeds.
 - `src/application/market/BimTakeoff.ts`, `src/application/use-cases/GenerateBimProcurementTakeoff.ts`: takeoff to draft requirements.
 - `src/application/market/CreateRfqDraft.ts`: pure supplier-specific RFQ draft builder; no external dispatch.
-- `src/application/use-cases/CreateRfqDraftFromApprovedAssignments.ts`: gates RFQ draft creation on approved BIM assignments and revalidates exact catalogue snapshot/evidence, product, supplier and commercial offer state at draft time.
+- `src/application/use-cases/CreateRfqDraftFromApprovedAssignments.ts`: gates RFQ draft creation on approved BIM assignments, revalidates exact catalogue snapshot/evidence, product, supplier and commercial offer state, then persists through the procurement-request port.
+- `src/application/ports/ProcurementRequestRepository.ts`: provider-neutral repository contract for unsent RFQ drafts.
+- `src/infrastructure/local/LocalProcurementRequestRepository.ts`: local immutable draft persistence prototype with scope checks, validation and duplicate-ID protection.
+- `src/infrastructure/local/LocalProcurementRequestRepository.test.ts`: local persistence, scope, immutability and draft guardrail tests.
 - `src/application/use-cases/CreateRfqDraftFromApprovedAssignments.test.ts`: tests approval gating, requirement consistency, changed offer terms, stale evidence and missing supplier/product/offer.
 
 ## BIM-to-market assignment lifecycle

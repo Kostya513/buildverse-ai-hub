@@ -1,6 +1,7 @@
 import type { BimProductAssignmentRepository } from "@/application/ports/BimProductAssignmentRepository";
 import type { ConstructionMarketRepository } from "@/application/ports/ConstructionMarketRepository";
 import type { ProductCatalogueSnapshotRepository } from "@/application/ports/ProductCatalogueSnapshotRepository";
+import type { ProcurementRequestRepository } from "@/application/ports/ProcurementRequestRepository";
 import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import { assertValidProductSpecificationSnapshot } from "@/domain/market/CatalogueSnapshot";
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
@@ -25,6 +26,7 @@ export interface CreateRfqFromApprovedAssignmentsDependencies {
   assignments: BimProductAssignmentRepository;
   catalogue: ProductCatalogueSnapshotRepository;
   market: ConstructionMarketRepository;
+  requests: ProcurementRequestRepository;
   now?: () => string;
 }
 
@@ -174,7 +176,7 @@ export const createRfqDraftFromApprovedAssignments = async (
     selectedMatches.push(match);
   }
 
-  return createRfqDraft({
+  const draft = createRfqDraft({
     requirements: approved.map((assignment) =>
       requirements.find((item) => item.id === assignment.requirementId)!
     ),
@@ -186,4 +188,5 @@ export const createRfqDraftFromApprovedAssignments = async (
     notes: input.notes,
     createId: input.createLineId ?? (() => crypto.randomUUID()),
   });
+  return dependencies.requests.createDraft(draft);
 };

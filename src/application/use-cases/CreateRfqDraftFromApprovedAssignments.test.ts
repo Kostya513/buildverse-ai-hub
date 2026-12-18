@@ -4,6 +4,7 @@ import { createRfqDraftFromApprovedAssignments } from "./CreateRfqDraftFromAppro
 import type { BimProductAssignmentRepository } from "@/application/ports/BimProductAssignmentRepository";
 import type { ConstructionMarketRepository } from "@/application/ports/ConstructionMarketRepository";
 import type { ProductCatalogueSnapshotRepository } from "@/application/ports/ProductCatalogueSnapshotRepository";
+import type { ProcurementRequestRepository } from "@/application/ports/ProcurementRequestRepository";
 import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import type { ProductSpecificationSnapshot } from "@/domain/market/CatalogueSnapshot";
 import type { BimMaterialRequirement, ConstructionProduct, MarketOffer, Supplier } from "@/domain/market/ConstructionMarket";
@@ -71,6 +72,12 @@ const setup = (overrides: {
     getLatestForProduct: async () => snapshot,
     saveImmutable: async (value) => value,
   };
+  const savedRequests: import("@/domain/market/ProcurementRequest").ProcurementRequest[] = [];
+  const requests: ProcurementRequestRepository = {
+    createDraft: async (value) => { savedRequests.push(value); return value; },
+    getById: async () => null,
+    list: async () => savedRequests,
+  };
   const market: ConstructionMarketRepository = {
     listSuppliers: async () => overrides.savedSupplier === undefined ? [supplier] : (overrides.savedSupplier ? [overrides.savedSupplier] : []),
     getProduct: async () => overrides.savedProduct === undefined ? product : overrides.savedProduct,
@@ -79,7 +86,7 @@ const setup = (overrides: {
     saveRequirement: async (value) => value,
     listRequirements: async () => overrides.savedRequirement === undefined ? [requirement] : (overrides.savedRequirement ? [overrides.savedRequirement] : []),
   };
-  return { assignments, catalogue, market };
+  return { assignments, catalogue, market, requests };
 };
 const input = {
   id: "rfq-1", assignmentIds: ["assignment-1"], ownerId: "owner-1", projectId: "project-1",
@@ -92,6 +99,7 @@ describe("createRfqDraftFromApprovedAssignments", () => {
   it("creates an unsent RFQ from approved assignments and current exact market terms", async () => {
     const draft = await createRfqDraftFromApprovedAssignments(input, { ...setup(), now });
     expect(draft).toMatchObject({ id: "rfq-1", status: "draft", sentAt: null, supplierId: supplier.id });
+    expect((await setup().requests.list("owner-1", "project-1"))).toHaveLength(0);
     expect(draft.lines[0]).toMatchObject({
       requirementId: requirement.id, productId: product.id, offerId: offer.id,
       quantity: 24, unitPriceMinor: 1250, estimatedSubtotalMinor: 30000,
