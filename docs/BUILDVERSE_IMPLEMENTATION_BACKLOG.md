@@ -25,7 +25,10 @@
 - [x] Supplier, product, offer and BIM requirement contracts.
 - [x] Provenance validation and deterministic matching with blockers/review states.
 - [x] Local market prototype and supplier-specific RFQ drafts.
+- [x] Immutable product specification snapshot contract with provenance and evidence validation.
+- [x] Provider-neutral product catalogue snapshot repository port.
 - [ ] Production catalogue ingestion, supplier verification and versioned technical evidence.
+- [ ] Verify evidence documents and maintain expiry/revocation status.
 - [ ] Authorized supplier feeds, controlled quote uploads, pricing and availability freshness.
 - [ ] Procurement permissions, approvals, audit events and idempotent external actions.
 
@@ -37,7 +40,7 @@
 - [x] Review use case with injected authorization policy, approve/reject transitions and audit-event contract.
 - [x] Require a rejection reason and disallow re-review of a non-proposed assignment.
 - [x] Local single-document review persistence prototype with expected-status guard and audit append; cross-tab/database transaction guarantees remain outstanding.
-- [ ] Implement production transactional review persistence with database compare-and-set and durable audit append.
+- [ ] Production transactional review persistence with database compare-and-set and durable audit append.
 - [ ] Resolve catalogue versions and specification snapshots from a trusted catalogue service.
 - [ ] Enforce server-side role/organization/project permissions and independent-review policy.
 - [ ] Link approved assignments to BIM UI, assemblies, quantity recalculation and estimate revisions.

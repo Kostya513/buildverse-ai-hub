@@ -22,6 +22,8 @@
 
 ## Market and procurement
 - `src/domain/market/ConstructionMarket.ts`: supplier/product/offer/requirement contracts.
+- `src/domain/market/CatalogueSnapshot.ts`: immutable product specification snapshot, source provenance and evidence validation.
+- `src/application/ports/ProductCatalogueSnapshotRepository.ts`: immutable snapshot repository port; no persistence adapter yet.
 - `src/domain/market/MarketMatching.ts`: deterministic matching and explicit review/blocker states.
 - `src/infrastructure/local/LocalConstructionMarketRepository.ts`: local market prototype; no live feeds.
 - `src/application/market/BimTakeoff.ts`, `src/application/use-cases/GenerateBimProcurementTakeoff.ts`: takeoff to draft requirements.
