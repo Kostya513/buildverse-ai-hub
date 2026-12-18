@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { createDocumentChecksum, sanitizeDocumentFileName, validateDocumentBlob } from "@/application/ports/DocumentStorage";
 
