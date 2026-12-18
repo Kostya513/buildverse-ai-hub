@@ -24,6 +24,7 @@ import PricingPage from "./PricingPage";
 import EstimatePage from "./EstimatePage";
 import DigitalPassportPage from "./DigitalPassportPage";
 import ProjectsPage from "./ProjectsPage";
+import DocumentsPage from "./DocumentsPage";
 import NotificationsPage from "./NotificationsPage";
 import { useAuth } from "@/hooks/useAuth";
 import type { useChats } from "@/hooks/useChats";
@@ -51,6 +52,7 @@ interface CenterZoneProps {
 const sectionTitles: Record<string, string> = {
   geo: "Геоинтеллект",
   projects: "Мои проекты",
+  documents: "Документы проекта",
   stroynet: "Стройнет",
   invest: "Инвестиции",
   market: "Маркетплейс",
@@ -963,6 +965,7 @@ const CenterZone = ({ activeSection, onRequestAuth, onNavigate, userRole, chatHo
       case "chat": return <AIChatContent onNavigate={onNavigate} userRole={userRole} chatHook={chatHook} />;
       case "geo": return <GeoContent onNavigate={onNavigate} />;
       case "projects": return <ProjectsPage onNavigate={onNavigate} />;
+      case "documents": return <DocumentsPage onNavigate={onNavigate} />;
       case "stroynet": return <StroynetContent onRequestAuth={onRequestAuth} />;
       case "market": return <MarketplaceContent />;
       case "invest": return <InvestContent />;
