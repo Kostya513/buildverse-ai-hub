@@ -8,6 +8,7 @@ const createApi = (lines: Array<{ id: number; type: string; line: Record<string,
   const byId = new Map(lines.map((item) => [item.id, item]));
   const api: WebIfcApi = {
     Init: vi.fn(async () => undefined),
+    SetWasmPath: vi.fn(),
     OpenModel: vi.fn(() => 7),
     CloseModel: vi.fn(),
     GetModelSchema: vi.fn(() => "IFC4"),
@@ -35,6 +36,16 @@ const createApi = (lines: Array<{ id: number; type: string; line: Record<string,
 };
 
 describe("WebIfcParserAdapter", () => {
+  it("sets the bundled WASM asset path before initializing web-ifc", async () => {
+    const api = createApi([]);
+    await new WebIfcParserAdapter({ api, wasmPath: "/assets/web-ifc.wasm" }).parse({
+      bytes: new Uint8Array([1]), modelRevisionId: "revision-1",
+    });
+    expect(api.SetWasmPath).toHaveBeenCalledWith("/assets/web-ifc.wasm", true);
+    expect(vi.mocked(api.SetWasmPath).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(api.Init).mock.invocationCallOrder[0]);
+  });
+
   it("opens IFC, indexes element and spatial records, and always closes the model", async () => {
     const api = createApi([
       { id: 1, type: "IfcProject", line: { GlobalId: { value: guid }, Name: { value: "Project" } } },
