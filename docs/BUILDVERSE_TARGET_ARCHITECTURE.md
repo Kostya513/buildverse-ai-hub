@@ -1,3 +1,5 @@
+> **Актуальное архитектурное решение (18.12.2026):** этот документ актуализируется после полного удаления Supabase. Любые исторические упоминания конкретного backend-провайдера ниже не являются текущей рекомендацией. BUILDVERSE использует собственные application ports и local-demo adapter; production backend ещё предстоит выбрать и реализовать.
+
 # BUILDVERSE — целевая архитектура платформы
 
 Статус: архитектурный проект / draft для обсуждения  
@@ -53,7 +55,7 @@ Use cases и команды:
 Модули не должны напрямую изменять таблицы друг друга в обход доменных сервисов/команд. Междоменные связи реализуются через стабильные идентификаторы, API и события.
 
 ### D. Infrastructure / integration layer
-- Supabase/PostgreSQL как текущая платформа хранения и auth на переходном этапе.
+- Backend-neutral contracts and replaceable infrastructure adapters; no vendor backend is currently part of the repository.
 - Storage с приватными bucket и временными подписанными URL.
 - Edge/server functions для доверенной логики, AI-провайдеров и интеграций.
 - Queue/worker runtime для длительных и повторяемых задач.
@@ -236,7 +238,7 @@ src/
     lib/
     observability/
   integrations/
-    supabase/
+    infrastructure/adapters/
     llm/
     ifc/
     geo/
@@ -255,7 +257,7 @@ docs/
 
 ### Phase 0 — Security & baseline
 - Проверить .env и историю Git; перевыпустить реальные раскрытые секреты.
-- Проверить Supabase RLS/Storage и доступы.
+- Define and test server-side authorization, tenant boundaries and private object storage for the backend selected in a separate architecture decision.
 - Добиться воспроизводимого build/lint/test.
 - Добавить CI и базовые smoke tests.
 
