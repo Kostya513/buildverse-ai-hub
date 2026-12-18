@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  Bot, Globe, FolderOpen, MessageSquare, Building2, ShoppingCart,
+  Bot, Globe, FolderOpen, MessageSquare, Building2, ShoppingCart, FileText,
   HardHat, Calculator, Home, Bell,
 } from "lucide-react";
 
@@ -8,6 +8,7 @@ const tiles = [
   { icon: Bot, label: "Чат", id: "chat", desc: "AI-агент BUILDVERSE" },
   { icon: Globe, label: "Геоинтеллект", id: "geo", desc: "Анализ участка — климат, грунт, рельеф" },
   { icon: FolderOpen, label: "Мои проекты", id: "projects", desc: "Управление вашими проектами" },
+  { icon: FileText, label: "Документы", id: "documents", desc: "Реестр и версии проектной документации" },
   { icon: MessageSquare, label: "Стройнет", id: "stroynet", desc: "Профессиональное сообщество" },
   { icon: Calculator, label: "Смета", id: "estimate", desc: "Расчёт бюджета проекта" },
   { icon: Home, label: "Цифровой паспорт", id: "passport", desc: "Паспорт здания с IoT" },
