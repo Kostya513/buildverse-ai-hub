@@ -138,3 +138,15 @@ Status vocabulary:
 - `src/hooks/useChats.tsx`: new conversations inherit the currently selected project ID.
 - Verification: GitHub Actions run 50347674642 passed npm ci, TypeScript, ESLint, tests and production build.
 - Limitations: local owner scoping is not authorization; no tenant membership, server persistence, project audit events, document/BIM associations or production synchronization is implemented yet.
+
+
+## 10. Document Core implementation inventory (2026-12-18)
+
+- `src/domain/documents/Document.ts`: document categories/statuses, file metadata, revision and project-document domain types.
+- `src/application/ports/DocumentRepository.ts`: provider-neutral repository contract for list/get/create/revision/status/archive/search.
+- `src/infrastructure/local/LocalDocumentRepository.ts`: local browser persistence, owner/project scoping, validation, revision history, optimistic conflict checks and archive/search operations.
+- `src/infrastructure/local/LocalDocumentRepository.test.ts`: behavior tests for persistence, isolation, validation, revisions, stale updates, archive and search.
+- `src/components/buildverse/DocumentsPage.tsx`: project-linked document register, search, categories, statuses, revision history and archive UI.
+- Navigation integration: `LeftLauncher.tsx` and `CenterZone.tsx`.
+- Verification: GitHub Actions run 50349700312 on commit `0b92e0457f12ca10d5f2437d4a226d957bb547f2` passed npm ci, TypeScript, ESLint, tests and production build.
+- Limitations: this is metadata/revision management in local-demo mode. No binary file storage, upload/download, malware scanning, e-signature, legally binding approval, multi-user collaboration, server authorization or production audit service.
