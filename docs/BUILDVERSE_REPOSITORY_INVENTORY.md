@@ -161,3 +161,5 @@ Status vocabulary:
 - `src/domain/documents/Document.ts` and `LocalDocumentRepository.ts`: caller-assigned revision ID support to keep blob and metadata linked.
 - Local-only limitation: no cross-device synchronization, server-side authorization, backup, app-managed encryption, malware scanning, legally binding approval or e-signature.
 - Final-head CI run 50354447240 is queued; verification is pending.
+
+- Verification update: CI run 50355074791 on commit `411c9796f4b169d5e2a1c6503dc46089615ac7c7` passed TypeScript, ESLint, test suite and production build. Adapter-level IndexedDB integration tests remain outstanding.
