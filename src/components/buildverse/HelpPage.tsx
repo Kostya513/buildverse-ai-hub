@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import {
   HelpCircle, Search, MessageSquare, Mail, Clock, Phone, Upload,
   FileText, Loader2, ChevronRight, Check, X,
@@ -9,7 +9,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 
 const faqCategories = [
@@ -79,38 +78,25 @@ const HelpPage = () => {
     if (!topic || !message.trim()) { toast({ title: "Заполните тему и сообщение", variant: "destructive" }); return; }
     setLoading(true);
     try {
-      const fileUrls: string[] = [];
-      if (files.length > 0 && user) {
-        for (const file of files) {
-          const ext = file.name.split(".").pop();
-          const path = `${user.id}/support/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-          const { error: uploadErr } = await supabase.storage.from("uploads").upload(path, file);
-          if (!uploadErr) {
-            const { data } = supabase.storage.from("uploads").getPublicUrl(path);
-            fileUrls.push(data.publicUrl);
-          }
-        }
-      }
-
-      const { data, error } = await supabase.from("support_tickets").insert({
-        user_id: user?.id || null,
+      const existing = JSON.parse(localStorage.getItem("buildverse:local-support-drafts:v1") || "[]") as Array<Record<string, unknown>>;
+      const ticket = {
+        ticket_number: Date.now(),
         topic,
         message,
-        email: user?.email || "anonymous@buildverse.ai",
-        file_urls: fileUrls,
-      }).select("ticket_number").single();
-
-      if (error) throw error;
-
-      setCreatedTicket(data);
-      toast({ title: `Заявка #${data.ticket_number} принята`, description: "Ответим в течение 24 часов." });
+        email: user?.email ?? null,
+        created_at: new Date().toISOString(),
+        status: "local_draft",
+      };
+      localStorage.setItem("buildverse:local-support-drafts:v1", JSON.stringify([ticket, ...existing]));
+      setCreatedTicket({ ticket_number: ticket.ticket_number });
+      toast({ title: "Черновик сохранён локально", description: "Обращение не отправлено: канал поддержки ещё не подключён." });
       setShowForm(false);
-      setTopic(""); setMessage(""); setFiles([]);
-    } catch (error: unknown) {
-      toast({ title: "Ошибка", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
+      setTopic("");
+      setMessage("");
+      setFiles([]);
+    } catch {
+      toast({ title: "Не удалось сохранить черновик", variant: "destructive" });
+    } finally { setLoading(false); }
   };
 
   return (
@@ -153,7 +139,7 @@ const HelpPage = () => {
             <Check className="w-4 h-4" />
             <span className="text-sm font-semibold">Заявка #{createdTicket.ticket_number} принята</span>
           </div>
-          <p className="text-xs text-muted-foreground mt-1">Мы ответим на указанный email в течение 24 часов.</p>
+          <p className="text-xs text-muted-foreground mt-1">Обращение хранится только в этом браузере и не отправлено в поддержку.</p>
         </div>
       )}
 
