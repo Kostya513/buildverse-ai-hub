@@ -1,7 +1,7 @@
 # BUILDVERSE — Implementation Backlog
 
 **Working branch:** `buildverse/architecture-foundation`  
-**Updated:** 2026-12-18  
+**Updated:** 2026-12-19  
 **Rule:** status describes committed code only; target architecture is not delivery evidence.
 
 ## Delivery sequence
@@ -10,62 +10,62 @@
 - [x] Establish a modular, domain-oriented application foundation.
 - [x] Keep the working implementation isolated from `main`.
 - [ ] Complete production identity, organization tenancy, server-side authorization and audit infrastructure.
-- [ ] Select and implement the production persistence, object-storage and job-processing architecture. Supabase is excluded from the current solution.
+- [ ] Select and implement production persistence, object-storage and job-processing architecture. Supabase is excluded.
 
 ### BV-BIM — IFC/BIM core
 - [x] Define canonical BIM model, revision, element and GlobalId contracts.
-- [x] Add IFC header preflight and supported-schema classification.
-- [x] Add provider-neutral IFC parser port and import orchestration.
-- [x] Add injected web-ifc adapter slices for entity metadata, property/quantity sets, material associations, spatial links and opt-in geometry extraction.
-- [x] Add geometry-buffer validation and a Three.js conversion bridge.
-- [ ] Pin and install a verified web-ifc version with reproducible lockfile changes.
-- [ ] Build a licensed IFC fixture corpus covering IFC2X3, IFC4 and IFC4.3; test real-world exporter variations and unsupported constructs.
-- [ ] Persist immutable source IFC bytes, checksums, model revisions, import reports and derived geometry assets.
-- [ ] Connect imported model state and geometry to Viewer3D; implement GlobalId selection, properties, visibility, viewpoints and disposal.
-- [ ] Add model revision comparison, unit/classification handling and measurable large-model performance budgets.
+- [x] Add IFC header preflight and provider-neutral import orchestration.
+- [x] Add injected web-ifc adapter slices for metadata, properties, quantities, materials, spatial links and opt-in geometry.
+- [x] Add geometry-buffer validation and Three.js conversion bridge.
+- [ ] Pin/install a verified web-ifc version with reproducible lockfile changes.
+- [ ] Validate IFC2X3, IFC4 and IFC4.3 against licensed real-world fixtures.
+- [ ] Persist immutable source IFC bytes, checksums, revisions, import reports and derived geometry.
+- [ ] Connect imported IFC geometry to Viewer3D with GlobalId selection and property inspection.
+- [ ] Add revision comparison, unit/classification handling and large-model performance budgets.
 
 ### BV-MKT — Construction Store and supplier market
-- [x] Define supplier, product, offer and BIM material-requirement domain contracts.
-- [x] Validate offer provenance, price/currency/unit, validity window, region and availability fields.
-- [x] Implement deterministic requirement-to-product/offer matching with explicit blockers and review states.
-- [x] Add a local prototype repository and supplier-specific RFQ draft generation.
-- [ ] Implement production catalogue ingestion, supplier identity verification, catalogue versioning and technical-document evidence.
-- [ ] Integrate authorized supplier/manufacturer feeds and controlled quote uploads; never assume every supplier has an API.
-- [ ] Implement price/availability freshness, regional delivery, tax basis, lead time and quote lifecycle.
+- [x] Define supplier, product, offer and BIM requirement contracts.
+- [x] Validate offer provenance and commercial data.
+- [x] Implement deterministic matching with explicit blockers/review states.
+- [x] Add local prototype repository and supplier-specific RFQ drafts.
+- [ ] Implement production catalogue ingestion, supplier verification and versioned technical evidence.
+- [ ] Integrate authorized feeds and controlled quote uploads.
+- [ ] Implement quote freshness, regional delivery, tax, lead-time and lifecycle handling.
 - [ ] Implement procurement permissions, approvals, audit events and idempotent external actions.
 
 ### BV-BIM-MKT — BIM-to-market relationship
-- [x] Generate procurement takeoff from approved BIM material requirements and compatible offers.
-- [x] Generate draft RFQs without sending them.
-- [ ] Create versioned element-to-product/assembly assignments with proposed/approved/rejected states.
-- [ ] Support multiple product assignments per BIM element for layered assemblies and component breakdowns.
-- [ ] Preserve the exact catalogue/specification snapshot used by an approved design and estimate.
-- [ ] Recalculate quantities, cost and affected engineering checks when a proposed product changes.
-- [ ] Require authorized human approval for changes to approved model specifications; never silently substitute products.
+- [x] Generate procurement takeoff from approved BIM requirements and compatible offers.
+- [x] Generate RFQ drafts without dispatch.
+- [x] Define versioned element-to-product assignments with commercial offer snapshots.
+- [x] Add owner/project/model-revision scoped local assignment persistence; reject duplicate IDs and silent overwrites.
+- [ ] Add trusted catalogue/specification snapshot resolution.
+- [ ] Add authorized approval/rejection use cases and append-only audit events.
+- [ ] Support layered assemblies, quantity recalculation and estimate revisions.
+- [ ] Reconcile offer expiry/price changes and require re-approval before changing approved assignments.
 
 ### BV-DESIGN — AI-assisted design-to-BIM
-- [ ] Define a structured design brief: purpose, site, dimensions, budget, climate, style, performance targets, constraints and user preferences.
-- [ ] Generate traceable design options with assumptions, evidence, uncertainty and unresolved decisions.
+- [ ] Define structured design briefs covering site, dimensions, budget, climate, style, performance and constraints.
+- [ ] Generate traceable design options with assumptions, evidence and unresolved decisions.
 - [ ] Connect design decisions to BIM objects, assemblies, requirements and approved catalogue items.
-- [ ] Support residential, interior, commercial, industrial and high-rise project profiles without claiming automated engineering sign-off.
-- [ ] Provide interactive model review, comparison and a clear approval workflow.
+- [ ] Support residential, interior, commercial, industrial and high-rise profiles without claiming automated engineering sign-off.
+- [ ] Provide interactive model review and explicit approvals.
 
 ### BV-COST — Quantity, estimate and cost intelligence
 - [x] Define BIM quantity takeoff and procurement requirement flow.
-- [ ] Add explicit unit conversion rules, rounding, waste factors and quantity provenance.
-- [ ] Separate indicative reference prices, current supplier offers, approved commitments and actual transactions.
-- [ ] Produce a revisioned estimate with line-level source, timestamp, currency, tax, region, delivery and validity.
-- [ ] Reconcile purchase orders, invoices, deliveries and actual costs against the approved estimate.
+- [ ] Add explicit unit conversion, rounding, waste factors and quantity provenance.
+- [ ] Separate indicative prices, current offers, approved commitments and actual transactions.
+- [ ] Produce revisioned estimates with line-level source, timestamp, currency, tax, region, delivery and validity.
+- [ ] Reconcile purchase orders, invoices, deliveries and actual costs.
 
 ### BV-KNOWLEDGE — Evidence-based knowledge engine
-- [ ] Store source, author/publisher, publication date, retrieval date, region, version, license and confidence for each evidence item.
-- [ ] Maintain versioned knowledge packages and review/expiry workflows; do not allow uncontrolled self-modification of model weights or rules.
-- [ ] Track standards and regulatory applicability by jurisdiction and project date.
-- [ ] Distinguish verified facts, supplier claims, user inputs, estimates and AI-generated hypotheses.
-- [ ] Expose citations and uncertainty to the agent and user.
+- [ ] Store source, publisher, publication/retrieval dates, region, version, license and confidence.
+- [ ] Maintain versioned knowledge packages and review/expiry workflows; no uncontrolled model self-modification.
+- [ ] Track standards/regulatory applicability by jurisdiction and project date.
+- [ ] Distinguish verified facts, supplier claims, user inputs, estimates and AI hypotheses.
+- [ ] Expose citations and uncertainty to agents and users.
 
 ### BV-AGENT — СтройМакс and agent orchestration
-- [ ] Implement provider-neutral LLM and tool interfaces, persisted agent runs and bounded planning.
+- [ ] Implement provider-neutral LLM/tool interfaces, persisted runs and bounded planning.
 - [ ] Build specialist capabilities for design, BIM, engineering review, cost, market search and procurement preparation.
 - [ ] Enforce tenant/project scope, tool allowlists, budgets, rate limits and permission checks.
 - [ ] Require explicit confirmation for RFQ dispatch, orders, contract awards and approved-model changes.
@@ -88,26 +88,19 @@
 - [ ] Establish support, billing, subscriptions, marketplace commissions and release operations.
 
 ## Current verified position
+The active engineering slice is IFC ingestion and a geometry bridge, with early construction-market and BIM-to-market domain foundations. The next critical proof is a real IFC file imported, persisted, rendered and selectable by GlobalId, then linked to a real catalogue product with traceable technical evidence and a defensible estimate.
 
-The active engineering slice is **BV-BIM: IFC ingestion and geometry bridge**, with early **BV-MKT / BV-BIM-MKT** domain foundations. The next critical proof is a real IFC file imported, persisted, rendered and selectable by GlobalId, then linked to a real catalogue product with traceable technical evidence and a defensible estimate.
-
-A successful CI run verifies the configured automated checks for that commit; it does not prove production readiness or real-world IFC interoperability.
-
-
-### BV-BIM-MKT — first versioned assignment contract (2026-12-18)
-- [x] Add a domain contract linking an IFC element GlobalId to a catalogue product ID, catalogue version and immutable specification snapshot reference.
-- [x] Allow multiple assignments per element (the model is a relation, not a single material field).
-- [x] Validate positive quantities, units, project/model ownership identifiers and proposed/approved/rejected state invariants.
-- [x] Require explicit approver identity and timestamp for approval; require a reason for rejection.
-- [ ] Add repository persistence, catalogue snapshot resolution, role-based approval use cases and audit events.
-- [ ] Connect assignments to live BIM elements, market matching, quantity recalculation and estimate revisions.
-
+A successful CI run verifies configured automated checks for that commit; it does not prove production readiness or real-world IFC interoperability.
 
 ### BV-BIM-MKT — market-backed assignment proposal (2026-12-18)
-- [x] Create a proposed BIM product assignment only from a fully compatible market match.
-- [x] Bind the assignment to exact requirement, IFC element, catalogue product/version, specification snapshot, supplier and market offer IDs.
-- [x] Preserve observed offer timestamp, validity, unit price, currency and tax basis as an immutable commercial snapshot.
-- [x] Reject review-required/rejected matches, identity mismatches and invalid commercial snapshots.
-- [ ] Resolve catalogue versions and specification snapshot IDs from a versioned catalogue service rather than caller-supplied metadata.
-- [ ] Persist assignments and implement authorized approval/rejection use cases with audit events.
-- [ ] Reconcile offer expiry/price changes and require explicit re-approval before changing approved assignments.
+- [x] Create a proposal only from a fully compatible market match.
+- [x] Bind requirement, IFC element, catalogue product/version, specification snapshot, supplier and offer IDs.
+- [x] Preserve observed offer timestamp, validity, price, currency and tax basis.
+- [ ] Resolve catalogue versions and specification snapshot IDs from a trusted catalogue service.
+
+### BV-BIM-MKT — local assignment persistence (2026-12-19)
+- [x] Add a provider-neutral assignment repository port.
+- [x] Add local prototype persistence with owner/project/model-revision scoped reads.
+- [x] Validate assignments at persistence boundary and reject duplicate IDs instead of silently replacing records.
+- [x] Return detached copies and support multiple product assignments for one BIM element.
+- [ ] Add server-side authorization, transactional storage, approval transitions and append-only audit events.
