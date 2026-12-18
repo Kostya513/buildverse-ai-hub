@@ -29,8 +29,10 @@ const sameProductSpecification = (
   left.name === right.name &&
   left.sku === right.sku &&
   left.category === right.category &&
+  left.description === right.description &&
   left.declaredUnit === right.declaredUnit &&
-  JSON.stringify(left.technicalAttributes) === JSON.stringify(right.technicalAttributes);
+  JSON.stringify(left.technicalAttributes) === JSON.stringify(right.technicalAttributes) &&
+  JSON.stringify(left.certificates) === JSON.stringify(right.certificates);
 
 const hasCurrentVerifiedTechnicalDatasheet = (
   snapshot: Awaited<ReturnType<ProductCatalogueSnapshotRepository["getLatestForProduct"]>>,
@@ -59,6 +61,9 @@ export const proposeBimProductAssignment = async (
 
   const snapshot = await dependencies.catalogue.getLatestForProduct(input.match.product.id);
   if (!snapshot) throw new Error("No trusted catalogue snapshot exists for the selected product");
+  if (Date.parse(snapshot.capturedAt) > Date.parse(now)) {
+    throw new Error("Catalogue snapshot cannot be from the future");
+  }
   if (!sameProductSpecification(input.match.product, snapshot.product)) {
     throw new Error("Market match product does not match the trusted catalogue snapshot");
   }
