@@ -27,7 +27,7 @@ describe("LocalDocumentRepository", () => {
     expect(updated.revisions.map((revision) => revision.revisionNumber)).toEqual([1, 2]);
     const linked = await repository.addRevision("owner-a", "project-a", created.id, { revisionId: "storage-revision-001", changeNote: "Файл прикреплён", createdBy: "owner-a" }, 2);
     expect(linked.revisions[2].id).toBe("storage-revision-001");
-    expect(await reopen().get("owner-a", "project-a", created.id)).toEqual(updated);
+    expect(await reopen().get("owner-a", "project-a", created.id)).toEqual(linked);
   });
 
   it("isolates both owner and project boundaries", async () => {
