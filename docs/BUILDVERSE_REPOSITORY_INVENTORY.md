@@ -126,3 +126,15 @@ Status vocabulary:
 - README was replaced with repository-specific setup and an explicit prototype/not-production-ready status.
 - Tracked `.env` and `.env.example` files were removed from the current branch tree. Git history still requires separate credential review/rotation.
 - Initial lint remediation changed catch handling and unsafe prop types in selected files and replaced CommonJS `require` in Tailwind config. CI verification of the final branch head is pending.
+
+
+## 9. Project Core implementation inventory (2026-12-18)
+
+- `src/domain/projects/Project.ts`: provider-neutral project entity, lifecycle/status/type vocabularies and create/update input types.
+- `src/application/ports/ProjectRepository.ts`: application-owned repository contract.
+- `src/infrastructure/local/LocalProjectRepository.ts`: browser-local/in-memory adapter with CRUD, search, archive, validation, owner scoping and revision checks.
+- `src/infrastructure/local/LocalProjectRepository.test.ts`: behavior tests for persistence, isolation, validation, revision conflict and lifecycle.
+- `src/components/buildverse/ProjectsPage.tsx`: repository-backed local demo workspace; replaces hard-coded project cards.
+- `src/hooks/useChats.tsx`: new conversations inherit the currently selected project ID.
+- Verification: GitHub Actions run 50347674642 passed npm ci, TypeScript, ESLint, tests and production build.
+- Limitations: local owner scoping is not authorization; no tenant membership, server persistence, project audit events, document/BIM associations or production synchronization is implemented yet.
