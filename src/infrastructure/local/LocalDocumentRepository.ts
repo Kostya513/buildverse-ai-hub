@@ -95,7 +95,7 @@ export class LocalDocumentRepository implements DocumentRepository {
     const timestamp = this.now();
     const nextNumber = current.currentRevision + 1;
     const revision = {
-      id: this.createId(), revisionNumber: nextNumber, file: input.file ?? null,
+      id: input.revisionId ?? this.createId(), revisionNumber: nextNumber, file: input.file ?? null,
       changeNote: input.changeNote.trim(), createdBy: input.createdBy, createdAt: timestamp,
     };
     const updated: ProjectDocument = {
