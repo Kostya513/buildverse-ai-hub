@@ -92,3 +92,12 @@
 The active engineering slice is **BV-BIM: IFC ingestion and geometry bridge**, with early **BV-MKT / BV-BIM-MKT** domain foundations. The next critical proof is a real IFC file imported, persisted, rendered and selectable by GlobalId, then linked to a real catalogue product with traceable technical evidence and a defensible estimate.
 
 A successful CI run verifies the configured automated checks for that commit; it does not prove production readiness or real-world IFC interoperability.
+
+
+### BV-BIM-MKT — first versioned assignment contract (2026-12-18)
+- [x] Add a domain contract linking an IFC element GlobalId to a catalogue product ID, catalogue version and immutable specification snapshot reference.
+- [x] Allow multiple assignments per element (the model is a relation, not a single material field).
+- [x] Validate positive quantities, units, project/model ownership identifiers and proposed/approved/rejected state invariants.
+- [x] Require explicit approver identity and timestamp for approval; require a reason for rejection.
+- [ ] Add repository persistence, catalogue snapshot resolution, role-based approval use cases and audit events.
+- [ ] Connect assignments to live BIM elements, market matching, quantity recalculation and estimate revisions.

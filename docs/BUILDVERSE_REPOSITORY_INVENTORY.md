@@ -53,3 +53,9 @@
 - Commit only through Git Data API and update only `buildverse/architecture-foundation` with an expected-head lease.
 - Verify `main` remains unchanged after each write.
 - Record CI as passed only when the corresponding run is completed with conclusion `success`.
+
+
+## BIM-to-catalogue assignment domain (added 2026-12-18)
+- `src/domain/bim/BimProductAssignment.ts`: versioned relation from model revision + IFC GlobalId to a real catalogue product, pinned catalogue version and technical specification snapshot reference. Multiple records may refer to one element to represent assemblies/layers.
+- `src/domain/bim/BimProductAssignment.test.ts`: tests identity, required catalogue references, positive quantities and approval/rejection invariants.
+- This is a domain contract only: no persistence adapter, product snapshot resolver, UI, approval workflow or automatic recalculation is implemented yet.
