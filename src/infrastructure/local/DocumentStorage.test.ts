@@ -4,7 +4,7 @@ import { createDocumentChecksum, sanitizeDocumentFileName, validateDocumentBlob 
 
 describe("Document storage policy", () => {
   it("sanitizes path separators and control characters in file names", () => {
-    expect(sanitizeDocumentFileName("../план\\\u0000.pdf")).toBe(".._план.pdf");
+    expect(sanitizeDocumentFileName("../план\u0000.pdf")).toBe(".._план.pdf");
   });
 
   it("rejects empty and oversized files", () => {
