@@ -43,7 +43,7 @@ const setup = (delivery: ProcurementDeliveryProvider["deliver"]) => {
   };
   return {
     calls, repository,
-    providers: [{ channel: "supplier_portal" as const, deliver }],
+    providers: [{ channel: "supplier_portal" as const, deliver: delivery }],
   };
 };
 
