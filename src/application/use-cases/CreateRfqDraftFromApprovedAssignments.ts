@@ -176,7 +176,7 @@ export const createRfqDraftFromApprovedAssignments = async (
     selectedMatches.push(match);
   }
 
-  const draft = createRfqDraft({
+  const generatedDraft = createRfqDraft({
     requirements: approved.map((assignment) =>
       requirements.find((item) => item.id === assignment.requirementId)!
     ),
@@ -188,5 +188,6 @@ export const createRfqDraftFromApprovedAssignments = async (
     notes: input.notes,
     createId: input.createLineId ?? (() => crypto.randomUUID()),
   });
+  const draft: ProcurementRequest = { ...generatedDraft, id: input.id };
   return dependencies.requests.createDraft(draft);
 };
