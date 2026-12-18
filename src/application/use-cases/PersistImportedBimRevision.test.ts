@@ -65,6 +65,16 @@ describe("persistImportedBimRevision", () => {
     expect(deps.captured()?.revision.status).toBe("ready_with_warnings");
   });
 
+  it("marks revisions with validation errors as failed, never ready", async () => {
+    const deps = setup();
+    await persistImportedBimRevision({
+      ...input(), imported: { ...imported, validationIssues: [{
+        code: "INVALID_SPATIAL_HIERARCHY", severity: "error", message: "Spatial hierarchy is invalid",
+      }] },
+    }, deps);
+    expect(deps.captured()?.revision.status).toBe("failed");
+  });
+
   it("isolates source bytes and nested parsed data from caller mutation", async () => {
     const deps = setup();
     const sourceBytes = new Uint8Array([8, 9]);

@@ -82,8 +82,11 @@ export const persistImportedBimRevision = async (
   }
 
   const issues = input.imported.validationIssues.map((issue) => ({ ...issue }));
-  const status: BimModelRevision["status"] = issues.some((issue) => issue.severity !== "info")
-    ? "ready_with_warnings" : "ready";
+  const status: BimModelRevision["status"] = issues.some((issue) => issue.severity === "error")
+    ? "failed"
+    : issues.some((issue) => issue.severity === "warning")
+      ? "ready_with_warnings"
+      : "ready";
   const revision: BimModelRevision = {
     id: input.revisionId,
     modelId: input.modelId,
