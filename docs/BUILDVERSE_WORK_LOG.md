@@ -171,3 +171,14 @@
 - Added an application-level IfcParser port so the domain does not depend on a specific parsing library.
 - Added IFC GlobalId syntax/uniqueness invariant tests.
 - No IFC parser dependency or real model importer has been installed yet. The next step is a controlled browser/WASM spike with pinned package version and IFC 2x3/4/4.3 fixtures; only after passing it should the parser be integrated.
+
+
+## 2026-12-18 — BIM ↔ construction market domain foundation
+
+- Added provider-neutral market domain contracts for suppliers, construction products, sourced market offers and BIM-linked material requirements.
+- Market offers carry source type/reference, observation timestamp, validity window, integer minor-unit price, ISO currency, unit, tax basis, availability, lead time, delivery region/terms and verification status.
+- Added validation that rejects missing provenance, malformed timestamps/currency, unsafe prices, expired offers and invalid lead-time/tax values.
+- Added BIM material-requirement invariants linking quantity takeoff to project, model revision and a valid IFC GlobalId.
+- Added an application-owned ConstructionMarketRepository port; no supplier API, live price feed, procurement action, AI agent or marketplace UI is claimed as implemented.
+- Automated tests cover offer provenance/freshness and BIM requirement identity/quantity invariants. CI on the resulting branch head is pending.
+- Next: add deterministic product/offer matching with explicit unit and specification compatibility, then a local test adapter and reviewable RFQ draft workflow. External purchasing and approved-model changes must remain human-authorized.
