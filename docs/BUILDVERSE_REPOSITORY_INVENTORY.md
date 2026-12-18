@@ -182,3 +182,10 @@ Status vocabulary:
 - src/application/ports/ConstructionMarketRepository.ts: provider-neutral application port for supplier/product/offer discovery and project/model-revision scoped requirements.
 - src/domain/market/ConstructionMarket.test.ts: behavior tests for offer provenance, expiry, currency/price validation and BIM element/quantity linkage.
 - Not implemented: live supplier feeds, verified catalog ingestion, matching engine, local persistence adapter, RFQ UI, procurement, payments, agent tools or marketplace transactions. This is domain foundation only.
+
+
+## 14. Explainable BIM-to-market matching (2026-12-18)
+
+- `src/domain/market/MarketMatching.ts`: deterministic candidate evaluation and ranking; compatibility status, score, reasons, blockers and missing technical attributes.
+- `src/domain/market/MarketMatching.test.ts`: tests for exact compatibility, missing evidence, unit/currency/region/specification mismatch, expired/unverified offers and stable ranking.
+- Matching intentionally does not perform unit conversion, currency exchange, standards equivalence or tolerance inference. It is a domain engine only; no RFQ, supplier network or purchasing workflow is connected.

@@ -182,3 +182,13 @@
 - Added an application-owned ConstructionMarketRepository port; no supplier API, live price feed, procurement action, AI agent or marketplace UI is claimed as implemented.
 - Automated tests cover offer provenance/freshness and BIM requirement identity/quantity invariants. CI on the resulting branch head is pending.
 - Next: add deterministic product/offer matching with explicit unit and specification compatibility, then a local test adapter and reviewable RFQ draft workflow. External purchasing and approved-model changes must remain human-authorized.
+
+
+## 2026-12-18 — Explainable BIM-to-market matching
+
+- Added a deterministic matching engine that evaluates BIM material requirements against product catalog entries, sourced offers and supplier records.
+- Hard blockers include category mismatch, unit mismatch, currency mismatch, delivery-region mismatch, invalid/expired offers, unverified offers (unless explicitly allowed), suspended suppliers, out-of-stock status and conflicting technical attributes.
+- Missing technical evidence, non-transaction verification, unknown/limited/on-order availability and missing supplier identity are surfaced as review-required rather than silently treated as a match.
+- Each result includes a status, score, positive reasons, blockers and missing attributes; ranking is stable and prioritizes compatibility before score and price.
+- No unit conversion, FX conversion, standards equivalence or technical tolerance is guessed. These require explicit versioned registries. The matcher does not send RFQs, purchase goods or alter approved BIM data.
+- Added tests for compatible matches, missing evidence, hard mismatches, expired/unverified offers and deterministic ranking. CI run for branch head fc190135 is pending at the time of this log update.

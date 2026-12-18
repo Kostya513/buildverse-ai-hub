@@ -207,3 +207,6 @@
 ### BV-MKT-005. RFQ and procurement workflow
 **Scope:** draft RFQ, supplier responses, comparison, approval, order, delivery and as-built/cost feedback.
 **Acceptance:** outbound RFQ, award, purchase and approved-model changes require explicit permission and audit evidence.
+
+
+**BV-MKT-004 progress (2026-12-18):** `src/domain/market/MarketMatching.ts` implements explainable deterministic matching and ranking. It rejects hard incompatibilities, marks incomplete evidence for human review, and exposes reasons/blockers/missing attributes. No implicit unit/FX conversion or AI-inferred technical equivalence is permitted. Tests are in `src/domain/market/MarketMatching.test.ts`.
