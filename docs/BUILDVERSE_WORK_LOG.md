@@ -152,10 +152,22 @@
 - Added upload progress/disabled state, user-visible errors and cleanup of a newly stored blob if revision persistence fails.
 - Updated the UI disclaimer: files and document metadata are local to the current browser profile; no cross-device sync, server backup, application-managed encryption, malware scanning, server authorization, e-signature or legally binding approval is provided.
 - Added a repository test for caller-assigned revision identity.
-- CI for final commit `a21edb428b549dc55eb14c34b6e7e7076b9e4fb5` is queued as run 50354447240; typecheck/lint/tests/build are not yet verified for this head.
+- That early intermediate CI run was superseded by run 50355074791 on commit `411c9796f4b169d5e2a1c6503dc46089615ac7c7`, which passed TypeScript, ESLint, all tests and production build.
 - Remaining CDE hardening: IndexedDB adapter integration tests, atomic scoped delete, quota/error behavior, orphan cleanup and lifecycle policy. Do not treat this local adapter as production document storage.
 
 - Corrected the filename test fixture so path-separator replacement and control-character removal are tested without conflating the two behaviors.
 - Added a repository regression assertion that a caller-assigned revision ID survives persistence and reopening.
 - Final CDE integration verification: GitHub Actions run 50355074791 on commit `411c9796f4b169d5e2a1c6503dc46089615ac7c7` passed npm install, TypeScript, ESLint, all tests and production build.
 - The passing CI validates the current implementation slice only; IndexedDB adapter-level integration tests and production storage/security capabilities remain open.
+
+
+## 2026-12-18 — BIM Core architecture foundation
+
+- Audited the current 3D viewer: it renders hard-coded demonstration geometry and hard-coded object properties; it is not an IFC-backed BIM viewer.
+- Found that the former IFC/RVT/DWG export controls generated JSON with misleading file extensions. Removed the mock export modal and controls; the viewer now clearly labels its geometry as a demo and states that BIM/IFC is not connected.
+- Researched the openBIM baseline and parser candidates. The current published IFC baseline is IFC 4.3.2.0 (ISO 16739-1:2024); IFC 2x3 and IFC 4 remain relevant compatibility targets. Evaluated web-ifc and That Open Fragments as candidates, not yet installed dependencies.
+- Added ADR-0001 documenting the IFC-first strategy, immutable source revision provenance, parser spike gates, canonical element identity and derived-cache policy.
+- Added provider-neutral BIM domain contracts for models, revisions, elements, property sets, quantities, material names and validation issues.
+- Added an application-level IfcParser port so the domain does not depend on a specific parsing library.
+- Added IFC GlobalId syntax/uniqueness invariant tests.
+- No IFC parser dependency or real model importer has been installed yet. The next step is a controlled browser/WASM spike with pinned package version and IFC 2x3/4/4.3 fixtures; only after passing it should the parser be integrated.
