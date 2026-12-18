@@ -68,15 +68,17 @@ describe("WebIfcParserAdapter", () => {
       { id: 1, type: "IfcBuildingStorey", line: { GlobalId: { value: guid }, Name: { value: "Level 01" } } },
       { id: 2, type: "IfcWall", line: { GlobalId: { value: "1A1_b2C3d4E5f6G7h8I9jK" }, Name: { value: "Wall A" } } },
     ]);
-    vi.mocked(api.properties.getPropertySets).mockResolvedValue([
-      { type: "IFCPROPERTYSET", Name: { value: "Pset_WallCommon" }, HasProperties: [
-        { Name: { value: "FireRating" }, NominalValue: { value: "REI 60", type: "IfcLabel" } },
-      ] },
-      { type: "IFCELEMENTQUANTITY", Name: { value: "Qto_WallBaseQuantities" }, Quantities: [
-        { type: "IfcQuantityLength", Name: { value: "Length" }, LengthValue: { value: 12.5 } },
-      ] },
-    ]);
-    vi.mocked(api.properties.getMaterialsProperties).mockResolvedValue([{ Name: { value: "Concrete C30/37" } }]);
+    vi.mocked(api.properties.getPropertySets).mockImplementation(async (_modelId, _elementId, _recursive, includeTypeProperties) =>
+      includeTypeProperties ? [] : [
+        { type: "IFCPROPERTYSET", Name: { value: "Pset_WallCommon" }, HasProperties: [
+          { Name: { value: "FireRating" }, NominalValue: { value: "REI 60", type: "IfcLabel" } },
+        ] },
+        { type: "IFCELEMENTQUANTITY", Name: { value: "Qto_WallBaseQuantities" }, Quantities: [
+          { type: "IfcQuantityLength", Name: { value: "Length" }, LengthValue: { value: 12.5 } },
+        ] },
+      ]);
+    vi.mocked(api.properties.getMaterialsProperties).mockImplementation(async (_modelId, _elementId, _recursive, includeTypeMaterials) =>
+      includeTypeMaterials ? [] : [{ Name: { value: "Concrete C30/37" } }]);
     vi.mocked(api.properties.getSpatialStructure).mockResolvedValue({
       expressID: 1, type: "IFCBUILDINGSTOREY",
       children: [{ expressID: 2, type: "IFCWALL", children: [] }],

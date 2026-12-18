@@ -7,3 +7,6 @@
 
 
 **BV-BIM-IFC-005 geometry extraction slice:** added opt-in geometry streaming through `StreamAllMeshes`. Each placed geometry piece is copied out of WebAssembly memory into owned typed arrays before its native geometry handle is deleted and before the IFC model closes. Pieces retain source GlobalId, geometry express ID/type, color metadata and column-major placement transform. Geometry is opt-in (`includeGeometry`) because full mesh data can be memory intensive; it is not yet persisted or rendered in the application. Quantity-set normalization also resolves numeric IFC type codes through the parser API.
+
+
+**BV-BIM-IFC-004 correctness refinement:** web-ifc's helper returns either instance-level definitions or type-level definitions depending on the `includeTypeProperties` / `includeTypeMaterials` flag; it does not combine them in one call. The adapter now explicitly requests both sets and merges them, avoiding loss of instance properties/materials when type inheritance is enabled.

@@ -233,14 +233,19 @@ export class WebIfcParserAdapter implements IfcParser {
         const element = elements[index];
         const expressId = expressIdByGlobalId.get(element.globalId);
         if (expressId === undefined) continue;
-        const [rawSets, rawMaterials] = await Promise.all([
+        const [instanceSets, typeSets, instanceMaterials, typeMaterials] = await Promise.all([
+          this.api.properties.getPropertySets(modelId, expressId, true, false),
           this.api.properties.getPropertySets(modelId, expressId, true, true),
+          this.api.properties.getMaterialsProperties(modelId, expressId, true, false),
           this.api.properties.getMaterialsProperties(modelId, expressId, true, true),
         ]);
-        const normalized = normalizeSets(rawSets, (typeCode) => this.api.GetNameFromTypeCode(typeCode));
+        const normalized = normalizeSets(
+          [...instanceSets, ...typeSets],
+          (typeCode) => this.api.GetNameFromTypeCode(typeCode),
+        );
         element.propertySets = normalized.propertySets;
         element.quantities = normalized.quantities;
-        element.materialNames = rawMaterials
+        element.materialNames = [...instanceMaterials, ...typeMaterials]
           .map(recordOf)
           .map((material) => material ? stringValue(material.Name) : null)
           .filter((name): name is string => Boolean(name));
