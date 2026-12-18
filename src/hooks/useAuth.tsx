@@ -11,6 +11,15 @@ interface Profile {
   ogrn: string | null;
   avatar_url: string | null;
   profile_visibility: string | null;
+  backup_email: string | null;
+  kpp: string | null;
+  legal_address: string | null;
+  actual_address: string | null;
+  ceo_name: string | null;
+  bank_name: string | null;
+  bik: string | null;
+  bank_account: string | null;
+  verification_status: string | null;
   first_name: string | null;
   last_name: string | null;
   phone: string | null;
