@@ -23,6 +23,7 @@ import HelpPage from "./HelpPage";
 import PricingPage from "./PricingPage";
 import EstimatePage from "./EstimatePage";
 import DigitalPassportPage from "./DigitalPassportPage";
+import ProjectsPage from "./ProjectsPage";
 import NotificationsPage from "./NotificationsPage";
 import { useAuth } from "@/hooks/useAuth";
 import type { useChats } from "@/hooks/useChats";
@@ -405,60 +406,6 @@ const GeoContent = ({ onNavigate }: { onNavigate: (id: string) => void }) => {
           Передать данные центральному AI-агенту для создания полного BIM
         </Button>
       </div>
-    </div>
-  );
-};
-
-/* ═══════════════════════════════════════════
-   MY PROJECTS
-   ══════════════════════════════════════════ */
-const projectsMock = [
-  { id: 1, name: "Дом в Истре", type: "Дом", status: "В работе", progress: 67 },
-  { id: 2, name: "Таунхаус «Сосны»", type: "Таунхаус", status: "Черновик", progress: 15 },
-  { id: 3, name: "ЖК «Изумрудный»", type: "ЖК", status: "В работе", progress: 82 },
-  { id: 4, name: "Дача в Переделкино", type: "Дом", status: "Завершён", progress: 100 },
-];
-
-const ProjectsContent = ({ onNavigate }: { onNavigate: (id: string) => void }) => {
-  const [filter, setFilter] = useState("all");
-  const filters = ["all", "active", "draft", "done"];
-  const filterLabels: Record<string, string> = { all: "Все", active: "Активные", draft: "Черновики", done: "Завершённые" };
-  const statusMap: Record<string, string> = { active: "В работе", draft: "Черновик", done: "Завершён" };
-  const filtered = filter === "all" ? projectsMock : projectsMock.filter((p) => p.status === statusMap[filter]);
-
-  return (
-    <div className="space-y-4 animate-fade-in">
-      <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
-        {filters.map((f) => (
-          <button key={f} onClick={() => setFilter(f)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${filter === f ? "bg-primary/20 text-primary border border-primary/30" : "glass-card text-muted-foreground hover:text-foreground"}`}>{filterLabels[f]}</button>
-        ))}
-      </div>
-      {filtered.map((p) => (
-        <div key={p.id} className="glass-card rounded-xl p-4 space-y-2">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="text-sm font-bold text-foreground">{p.name}</h4>
-              <p className="text-xs text-muted-foreground">{p.type} • {p.status}</p>
-            </div>
-            <span className={`text-xs px-2 py-0.5 rounded-full ${p.status === "В работе" ? "bg-primary/20 text-primary" : p.status === "Завершён" ? "bg-green-500/20 text-green-400" : "bg-white/10 text-muted-foreground"}`}>{p.progress}%</span>
-          </div>
-          <div className="w-full bg-white/10 rounded-full h-1.5">
-            <div className="bg-primary rounded-full h-1.5 transition-all" style={{ width: `${p.progress}%` }} />
-          </div>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" className="glass-card text-foreground text-xs flex-1">
-              <FolderOpen className="w-3.5 h-3.5 mr-1" /> Открыть
-            </Button>
-            <Button variant="ghost" size="sm" className="glass-card text-foreground text-xs flex-1" onClick={() => onNavigate("chat")}>
-              <MessageSquare className="w-3.5 h-3.5 mr-1" /> Чат с ИИ
-            </Button>
-          </div>
-        </div>
-      ))}
-      <Button className="w-full bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30" onClick={() => onNavigate("chat")}>
-        <Plus className="w-4 h-4 mr-2" /> Новый проект
-      </Button>
     </div>
   );
 };
@@ -1015,7 +962,7 @@ const CenterZone = ({ activeSection, onRequestAuth, onNavigate, userRole, chatHo
     switch (activeSection) {
       case "chat": return <AIChatContent onNavigate={onNavigate} userRole={userRole} chatHook={chatHook} />;
       case "geo": return <GeoContent onNavigate={onNavigate} />;
-      case "projects": return <ProjectsContent onNavigate={onNavigate} />;
+      case "projects": return <ProjectsPage onNavigate={onNavigate} />;
       case "stroynet": return <StroynetContent onRequestAuth={onRequestAuth} />;
       case "market": return <MarketplaceContent />;
       case "invest": return <InvestContent />;
