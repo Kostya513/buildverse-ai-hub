@@ -1,11 +1,10 @@
 
 
-## 2026-12-18 — Local construction market and RFQ draft foundation
+## 2026-12-18 — Rule-driven BIM Quantity Takeoff
 
-- Added `LocalConstructionMarketRepository` with explicit supplier/product/offer ingestion methods, browser-local persistence and a memory fallback. This is a local adapter; no live supplier feeds or external prices are implied.
-- Catalog ingestion validates supplier identity/country, product essentials, offer provenance/freshness/commercial fields and references to known local supplier/product records.
-- Added catalog search, region-scoped supplier/offer discovery, deterministic offer ordering and owner/project/model-revision scoped BIM requirement persistence. Duplicate requirement rows for the same BIM element/category/revision are rejected.
-- Added `ProcurementRequest` domain draft generation. It accepts only approved BIM requirements and fully compatible matches from a verified supplier, requires one supplier/currency and current in-stock offers, and preserves BIM GlobalId, model revision, offer and price references.
-- The RFQ domain object is draft-only. There is deliberately no send, award, purchase, payment or model-mutation operation.
-- Automated tests cover adapter persistence/reopen, catalog ingestion and validation, scope isolation, duplicate requirements and RFQ draft guardrails.
-- CI for the resulting commit must pass before this slice is considered verified. Browser local storage remains a prototype persistence boundary, not multi-user authorization or production procurement infrastructure.
+- Added `src/domain/bim/BimQuantityTakeoff.ts`: deterministic IFC element-to-procurement requirement extraction driven by explicit, versioned-in-code rules for IFC type, product category, exact quantity name, exact unit and optional technical property mappings.
+- Takeoff reads only quantities and properties already present in the parsed BIM element. It does not infer material categories, calculate missing geometry, silently convert units or fabricate quantities.
+- Every accepted requirement is draft-only and tied to owner, project, model revision and IFC GlobalId. Evidence records the IFC quantity name/value/unit and source property names.
+- Missing/ambiguous quantities, mismatched units, duplicate rules, missing properties, unknown IFC types and revision mismatches produce structured issues and do not create procurement requirements.
+- Added tests for successful extraction, missing and ambiguous quantities, unit mismatch, missing properties, ambiguous rules, unknown types and model revision isolation.
+- This is the domain takeoff engine. It does not yet include a real IFC parser/import UI, geometry-based quantity calculation, approval workflow or automatic saving into the market repository.
