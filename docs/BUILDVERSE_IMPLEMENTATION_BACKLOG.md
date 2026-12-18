@@ -71,6 +71,8 @@
 
 ## Epic 3. CDE и цифровой паспорт — P1
 
+**Implementation note (2026-12-18):** Document Core first slice is implemented and CI-verified on commit `0b92e045`: provider-neutral document domain/port, local repository, project-linked register UI, categories/statuses/search/archive and revision history with optimistic conflict checks. This is metadata-only local-demo behavior; binary storage, upload/download, checksum, malware scanning, approvals, signatures, collaboration and server-side authorization remain open.
+
 ### BV-CDE-001. Документы и ревизии
 **Scope:** Document, DocumentRevision, checksum, MIME/size, uploader, project scope, status, approvals и audit events.  
 **Приёмка:** загрузка, новая ревизия, просмотр, скачивание, согласование и архивирование работают с приватным Storage.
