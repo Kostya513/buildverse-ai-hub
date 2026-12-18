@@ -1,3 +1,5 @@
+> **Historical baseline:** this audit describes the repository before the Supabase-removal work. Its references to Supabase, database migrations, remote auth and stored chat history are historical observations, not the current implementation. As of 18.12.2026, the current branch has removed those artifacts and is migrating affected modules to local-only behavior. Production backend/auth/storage remain unimplemented.
+
 # BUILDVERSE — технический аудит (первичный)
 
 Дата: 2026-12-18  
