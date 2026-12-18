@@ -473,192 +473,60 @@ const StroynetContent = ({ onRequestAuth }: { onRequestAuth: () => void }) => {
 };
 
 /* ═══════════════════════════════════════════
-   MARKETPLACE
+   MARKETPLACE — EXISTING LEFT-LAUNCHER MINI-APP
+   Live catalogue data must come from the shared market application services.
+   Never render sample products or simulate supplier/order operations here.
    ═══════════════════════════════════════════ */
-const marketProducts = [
-  { id: 1, name: "Арматура А500С ø12", category: "Материалы", price: 48500, desc: "Стержневая, ГОСТ 34028-2016, 1 тонна", manufacturer: "МеталлПром", region: "Москва", specs: [["Тип", "Стержневая"], ["Класс", "А500С"], ["Диаметр", "12 мм"], ["ГОСТ", "34028-2016"]] },
-  { id: 2, name: "Экскаватор-погрузчик JCB 3CX", category: "Техника", price: 15000, desc: "Аренда, смена 8 ч, с оператором", manufacturer: "ТехноРент", region: "МО", specs: [["Тип", "Аренда"], ["Смена", "8 часов"], ["Оператор", "Включён"]] },
-  { id: 3, name: "Дверная фурнитура Morelli DIY", category: "Фурнитура", price: 3200, desc: "Комплект: петли + ручка + замок, матовый хром", manufacturer: "Morelli", region: "Россия", specs: [["Покрытие", "Матовый хром"], ["Комплект", "Петли + ручка + замок"]] },
-  { id: 4, name: "Диван угловой «Скандинавия»", category: "Мебель", price: 89900, desc: "Рогожка, 280×180 см, с ящиком для белья", manufacturer: "МебельГрад", region: "СПб", specs: [["Размер", "280×180 см"], ["Материал", "Рогожка"], ["Ящик", "Есть"]] },
-  { id: 5, name: "Декоративная штукатурка Silk Plaster", category: "Декор", price: 2100, desc: "Жидкие обои, 1 упаковка ≈ 3.5 м²", manufacturer: "Silk Plaster", region: "Россия", specs: [["Расход", "3.5 м²/уп"], ["Тип", "Жидкие обои"]] },
-  { id: 6, name: "Котёл газовый Baxi ECO", category: "Коммуникации", price: 67800, desc: "24 кВт, двухконтурный, настенный", manufacturer: "Baxi", region: "Италия", specs: [["Мощность", "24 кВт"], ["Тип", "Двухконтурный"], ["Монтаж", "Настенный"]] },
-];
-
-const marketCategories = ["Все", "Материалы", "Техника", "Фурнитура", "Мебель", "Декор", "Коммуникации"];
-const marketRegions = ["Все регионы", "Москва", "МО", "СПб", "Россия", "Италия"];
-
-type CartItem = { id: number; name: string; price: number };
-
-const MarketplaceContent = () => {
-  const [category, setCategory] = useState("Все");
-  const [region, setRegion] = useState("Все регионы");
-  const [aiFilter, setAiFilter] = useState(false);
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [selectedProduct, setSelectedProduct] = useState<typeof marketProducts[0] | null>(null);
-  const [showAddProduct, setShowAddProduct] = useState(false);
-  const [showOrder, setShowOrder] = useState(false);
-  const [addProductDone, setAddProductDone] = useState(false);
-
-  const filtered = marketProducts.filter((p) => {
-    if (category !== "Все" && p.category !== category) return false;
-    if (region !== "Все регионы" && p.region !== region) return false;
-    return true;
-  });
-
-  const addToCart = (p: typeof marketProducts[0]) => {
-    if (!cart.find((c) => c.id === p.id)) setCart([...cart, { id: p.id, name: p.name, price: p.price }]);
-  };
-  const removeFromCart = (id: number) => setCart(cart.filter((c) => c.id !== id));
-  const total = cart.reduce((s, c) => s + c.price, 0);
-
-  return (
-    <div className="space-y-4 animate-fade-in">
-      <p className="text-xs text-muted-foreground/70 flex items-center gap-1.5">
-        <Sparkles className="w-3.5 h-3.5 text-primary" />
-        AI‑агент BUILDVERSE подбирает товары под ваш проект, регион и бюджет.
+const MarketplaceContent = () => (
+  <div className="space-y-4 animate-fade-in">
+    <div className="glass-card rounded-2xl p-5 space-y-3">
+      <div className="flex items-center gap-2">
+        <ShoppingCart className="w-5 h-5 text-primary" />
+        <h3 className="text-base font-bold text-foreground">Единый строительный рынок BUILDVERSE</h3>
+      </div>
+      <p className="text-sm text-muted-foreground leading-relaxed">
+        Каталог материалов, изделий, оборудования и услуг должен быть общим для магазина,
+        BIM, сметы, проектов и СтройМакса. В карточке предложения должны подтверждаться
+        поставщик, техническая спецификация, цена, валюта, единица измерения, наличие,
+        регион доставки и время актуальности.
       </p>
-      <div className="glass-card rounded-xl p-3 space-y-2">
-        <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
-          {marketCategories.map((c) => (
-            <button key={c} onClick={() => setCategory(c)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${category === c ? "bg-primary/20 text-primary border border-primary/30" : "text-muted-foreground hover:text-foreground"}`}>{c}</button>
-          ))}
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <select value={region} onChange={(e) => setRegion(e.target.value)} className="bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-foreground">
-            {marketRegions.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-            <Checkbox checked={aiFilter} onCheckedChange={(v) => setAiFilter(!!v)} />
-            Подходит для моего проекта
-          </label>
-        </div>
-        {aiFilter && <p className="text-[10px] text-muted-foreground/50">AI‑агент подбирает товары под ваш проект.</p>}
-      </div>
-      <Button variant="ghost" size="sm" className="glass-card text-primary text-xs" onClick={() => { setShowAddProduct(true); setAddProductDone(false); }}>
-        <Plus className="w-3.5 h-3.5 mr-1" /> Добавить товар (для поставщиков)
-      </Button>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {filtered.map((p) => (
-          <div key={p.id} className="glass-card rounded-xl p-4 space-y-2 cursor-pointer hover:border-primary/30 transition-all" onClick={() => setSelectedProduct(p)}>
-            <div className="flex items-start justify-between">
-              <div>
-                <h4 className="text-sm font-bold text-foreground">{p.name}</h4>
-                <p className="text-[11px] text-muted-foreground">{p.category}</p>
-              </div>
-              <span className="text-sm font-bold text-primary">{p.price.toLocaleString("ru")} ₽</span>
-            </div>
-            <p className="text-xs text-muted-foreground">{p.desc}</p>
-            <Button size="sm" className="w-full bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30 text-xs"
-              onClick={(e) => { e.stopPropagation(); addToCart(p); }}>
-              <ShoppingCart className="w-3.5 h-3.5 mr-1" /> В корзину
-            </Button>
-          </div>
-        ))}
-      </div>
-      {cart.length > 0 && (
-        <div className="glass-card rounded-xl p-4 space-y-2 border border-primary/20">
-          <h4 className="text-sm font-bold text-foreground flex items-center gap-2"><ShoppingCart className="w-4 h-4 text-primary" /> Корзина</h4>
-          {cart.map((c) => (
-            <div key={c.id} className="flex items-center justify-between text-xs">
-              <span className="text-foreground">{c.name}</span>
-              <div className="flex items-center gap-2">
-                <span className="text-primary">{c.price.toLocaleString("ru")} ₽</span>
-                <button onClick={() => removeFromCart(c.id)} className="text-muted-foreground hover:text-red-400"><X className="w-3 h-3" /></button>
-              </div>
-            </div>
-          ))}
-          <div className="flex items-center justify-between pt-2 border-t border-white/10 text-sm font-bold">
-            <span className="text-foreground">Итого:</span>
-            <span className="text-primary">{total.toLocaleString("ru")} ₽</span>
-          </div>
-          <Button className="w-full bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30 text-xs" onClick={() => setShowOrder(true)}>Оформить заказ</Button>
-        </div>
-      )}
-      <Dialog open={!!selectedProduct} onOpenChange={() => setSelectedProduct(null)}>
-        <DialogContent className="glass-card border-white/10 bg-background/95 max-w-md">
-          {selectedProduct && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="text-foreground">{selectedProduct.name}</DialogTitle>
-                <DialogDescription>{selectedProduct.category} • {selectedProduct.region}</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-3">
-                <p className="text-2xl font-bold text-primary">{selectedProduct.price.toLocaleString("ru")} ₽</p>
-                <p className="text-sm text-muted-foreground">{selectedProduct.desc}</p>
-                <div className="space-y-1">
-                  {selectedProduct.specs.map(([k, v]) => (
-                    <div key={k} className="flex justify-between text-xs">
-                      <span className="text-muted-foreground">{k}</span>
-                      <span className="text-foreground">{v}</span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">Производитель</span>
-                    <span className="text-foreground">{selectedProduct.manufacturer}</span>
-                  </div>
-                </div>
-                <Button className="w-full bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30"
-                  onClick={() => { addToCart(selectedProduct); setSelectedProduct(null); }}>
-                  <ShoppingCart className="w-4 h-4 mr-2" /> В корзину
-                </Button>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-      <Dialog open={showOrder} onOpenChange={setShowOrder}>
-        <DialogContent className="glass-card border-white/10 bg-background/95 max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="text-foreground">Оформление заказа (демо)</DialogTitle>
-            <DialogDescription>Ваш заказ сформирован. В полнофункциональной версии вы сможете выбрать адрес, оплату и отслеживать статус.</DialogDescription>
-          </DialogHeader>
-          <Button variant="ghost" className="w-full glass-card text-foreground" onClick={() => setShowOrder(false)}>Закрыть</Button>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={showAddProduct} onOpenChange={setShowAddProduct}>
-        <DialogContent className="glass-card border-white/10 bg-background/95 max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-foreground">Новый товар</DialogTitle>
-            <DialogDescription>Добавьте товар в маркетплейс BUILDVERSE</DialogDescription>
-          </DialogHeader>
-          {addProductDone ? (
-            <div className="text-center py-4">
-              <p className="text-primary font-bold">✓ Товар добавлен (демо)</p>
-              <Button variant="ghost" className="mt-3 glass-card text-foreground" onClick={() => setShowAddProduct(false)}>Закрыть</Button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {[["Название товара", "text"], ["Цена (₽)", "number"], ["Краткое описание", "text"], ["Регион поставки", "text"]].map(([label, type]) => (
-                <div key={label} className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">{label}</Label>
-                  <Input type={type} className="bg-white/5 border-white/10 text-foreground" />
-                </div>
-              ))}
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Категория</Label>
-                <select className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-foreground">
-                  {marketCategories.filter((c) => c !== "Все").map((c) => <option key={c}>{c}</option>)}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Фото</Label>
-                <div className="glass-card rounded-lg p-4 text-center text-xs text-muted-foreground border-dashed border border-white/20">
-                  <Package className="w-6 h-6 mx-auto mb-1 text-muted-foreground/40" />
-                  Загрузка фото (демо)
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button className="flex-1 bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30" onClick={() => setAddProductDone(true)}>Сохранить</Button>
-                <Button variant="ghost" className="flex-1 glass-card text-foreground" onClick={() => setShowAddProduct(false)}>Отмена</Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
-  );
-};
+
+    <div className="glass-card rounded-2xl p-5 space-y-3 border border-amber-500/20">
+      <div className="flex items-center gap-2">
+        <Package className="w-5 h-5 text-amber-400" />
+        <h4 className="text-sm font-semibold text-foreground">Источник каталога не подключён</h4>
+      </div>
+      <p className="text-xs text-muted-foreground leading-relaxed">
+        Сейчас в репозитории есть доменные модели рынка, проверки предложений и интерфейс
+        репозитория, но нет подключённого production-источника каталога и подтверждённых
+        предложений поставщиков. Поэтому реальные товары, цены и остатки пока не отображаются.
+      </p>
+      <p className="text-xs text-muted-foreground leading-relaxed">
+        Демонстрационные позиции, фиктивные цены и имитация оформления заказа отключены:
+        они не должны выглядеть как реальные коммерческие предложения.
+      </p>
+    </div>
+
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="glass-card rounded-xl p-4 space-y-2">
+        <h4 className="text-sm font-semibold text-foreground">Покупателю</h4>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          После подключения проверенного каталога здесь появятся поиск и фильтры,
+          сравнение предложений, подбор под BIM-спецификацию и проектную смету.
+        </p>
+      </div>
+      <div className="glass-card rounded-xl p-4 space-y-2">
+        <h4 className="text-sm font-semibold text-foreground">Поставщику</h4>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Публикация товаров и услуг должна проходить через регистрацию поставщика,
+          проверку реквизитов и спецификаций, подтверждение цены и условий поставки,
+          а также журнал изменений.
+        </p>
+      </div>
+    </div>
+  </div>
+);
 
 /* ═══════════════════════════════════════════
    INVESTMENTS
