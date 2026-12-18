@@ -141,8 +141,8 @@ const PrivacyPage = () => {
       if (error) throw error;
       toast({ title: "Запрос на исправление принят", description: "Мы рассмотрим запрос в течение 30 дней." });
       setCorrectionText("");
-    } catch (e: any) {
-      toast({ title: "Ошибка", description: e.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Ошибка", description: e instanceof Error ? e.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
       setCorrectionLoading(false);
     }
@@ -174,8 +174,8 @@ const PrivacyPage = () => {
       if (error) throw error;
       toast({ title: "Обращение отправлено", description: "DPO рассмотрит ваш запрос." });
       setContactTopic(""); setContactDesc(""); setContactFile(null);
-    } catch (e: any) {
-      toast({ title: "Ошибка", description: e.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Ошибка", description: e instanceof Error ? e.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
       setContactLoading(false);
     }
