@@ -20,6 +20,11 @@ const createApi = (lines: Array<{ id: number; type: string; line: Record<string,
     GetLineType: vi.fn((_modelId, expressId) => byId.get(expressId)!.id),
     GetNameFromTypeCode: vi.fn((typeCode) => byId.get(typeCode)!.type),
     IsIfcElement: vi.fn((typeCode) => byId.get(typeCode)!.type.startsWith("IfcWall")),
+    properties: {
+      getPropertySets: vi.fn(async () => []),
+      getMaterialsProperties: vi.fn(async () => []),
+      getSpatialStructure: vi.fn(async () => null),
+    },
   };
   return api;
 };
@@ -51,6 +56,36 @@ describe("WebIfcParserAdapter", () => {
     });
     expect(parsed.spatialRootGlobalIds).toEqual([guid]);
     expect(api.CloseModel).toHaveBeenCalledWith(7);
+  });
+
+  it("extracts property sets, quantities, materials and spatial parents", async () => {
+    const api = createApi([
+      { id: 1, type: "IfcBuildingStorey", line: { GlobalId: { value: guid }, Name: { value: "Level 01" } } },
+      { id: 2, type: "IfcWall", line: { GlobalId: { value: "1A1_b2C3d4E5f6G7h8I9jK" }, Name: { value: "Wall A" } } },
+    ]);
+    vi.mocked(api.properties.getPropertySets).mockResolvedValue([
+      { type: "IFCPROPERTYSET", Name: { value: "Pset_WallCommon" }, HasProperties: [
+        { Name: { value: "FireRating" }, NominalValue: { value: "REI 60", type: "IfcLabel" } },
+      ] },
+      { type: "IFCELEMENTQUANTITY", Name: { value: "Qto_WallBaseQuantities" }, Quantities: [
+        { type: "IfcQuantityLength", Name: { value: "Length" }, LengthValue: { value: 12.5 } },
+      ] },
+    ]);
+    vi.mocked(api.properties.getMaterialsProperties).mockResolvedValue([{ Name: { value: "Concrete C30/37" } }]);
+    vi.mocked(api.properties.getSpatialStructure).mockResolvedValue({
+      expressID: 1, type: "IFCBUILDINGSTOREY",
+      children: [{ expressID: 2, type: "IFCWALL", children: [] }],
+    });
+    const parsed = await new WebIfcParserAdapter({ api }).parse({
+      bytes: new Uint8Array([1]), modelRevisionId: "revision-1",
+    });
+    const wall = parsed.elements.find((element) => element.ifcType === "IfcWall");
+    expect(wall?.propertySets).toMatchObject([
+      { name: "Pset_WallCommon", properties: [{ name: "FireRating", value: "REI 60" }] },
+    ]);
+    expect(wall?.quantities).toMatchObject([{ name: "Length", value: 12.5, quantityType: "IfcQuantityLength" }]);
+    expect(wall?.materialNames).toEqual(["Concrete C30/37"]);
+    expect(wall?.spatialParentGlobalId).toBe(guid);
   });
 
   it("excludes elements without readable GlobalIds and reports validation issues", async () => {
