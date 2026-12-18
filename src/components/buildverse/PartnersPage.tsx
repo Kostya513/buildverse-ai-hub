@@ -45,11 +45,16 @@ const faqItems = [
   { q: "Можно ли работать напрямую с клиентом?", a: "Да, после завершения первого совместного проекта через платформу вы можете продолжить сотрудничество с клиентом напрямую. Однако мы рекомендуем использовать инструменты BUILDVERSE для управления проектами, так как это обеспечивает безопасность расчётов и автоматизацию документооборота." },
 ];
 
+interface PartnerApplication {
+  status: string;
+  admin_comment?: string | null;
+}
+
 const PartnersPage = () => {
   const { user } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [existingApp, setExistingApp] = useState<any>(null);
+  const [existingApp, setExistingApp] = useState<PartnerApplication | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const contactFileRef = useRef<HTMLInputElement>(null);
 
@@ -127,8 +132,8 @@ const PartnersPage = () => {
       // Reload
       const { data } = await supabase.from("partner_applications").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1);
       if (data?.[0]) setExistingApp(data[0]);
-    } catch (e: any) {
-      toast({ title: "Ошибка отправки", description: e.message, variant: "destructive" });
+    } catch (error: unknown) {
+      toast({ title: "Ошибка отправки", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
       setLoading(false);
     }
