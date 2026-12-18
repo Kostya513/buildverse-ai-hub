@@ -1,3 +1,3 @@
 
 
-**IFC header gate hardening:** schema family classification now accepts only explicit IFC2X3/IFC4/IFC4X3 release identifiers (including known TC1 forms) rather than arbitrary prefix matches. Header parsing requires the actual HEADER section and finds its ENDSEC only after that section begins; regression tests cover lookalike schema names and malformed section boundaries.
+**BV-BIM-IFC-003 first adapter slice:** added an injected web-ifc API adapter that opens/closes real IFC models, enumerates actual entity records, indexes IfcElement plus spatial-root entities, retains GlobalIds/type/name/description and reports missing IDs. It intentionally does not claim property-set, quantity-set, material, spatial-parent or geometry extraction; those remain explicit next slices. The package dependency is not yet installed or wired into the runtime.
