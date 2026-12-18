@@ -163,3 +163,14 @@ Status vocabulary:
 - Final-head CI run 50354447240 is queued; verification is pending.
 
 - Verification update: CI run 50355074791 on commit `411c9796f4b169d5e2a1c6503dc46089615ac7c7` passed TypeScript, ESLint, test suite and production build. Adapter-level IndexedDB integration tests remain outstanding.
+
+
+## 12. BIM Core foundation (2026-12-18)
+
+- `src/components/buildverse/Viewer3D.tsx`: remains a demonstration Three.js scene with hard-coded geometry; now visibly labels itself as demo geometry and no longer offers fake exports.
+- Removed `src/components/buildverse/ExportModelModal.tsx`, which generated JSON payloads with IFC/RVT/DWG extensions rather than valid exchange files.
+- `docs/adr/0001-ifc-bim-core.md`: IFC-first architecture decision and parser spike acceptance gates.
+- `src/domain/bim/BimModel.ts`: provider-neutral BIM model/revision/element/property/quantity/validation contracts and GlobalId invariants.
+- `src/application/ports/IfcParser.ts`: parser application port; no concrete parser adapter yet.
+- `src/domain/bim/BimModel.test.ts`: GlobalId syntax and uniqueness tests.
+- IFC parser candidates researched: web-ifc and That Open Fragments. Dependency selection and compatibility remain unverified pending a browser/WASM spike against IFC 2x3, IFC 4 and IFC 4.3 fixtures.
