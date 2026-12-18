@@ -36,7 +36,8 @@
 - [x] Owner/project/model-revision scoped local assignment repository.
 - [x] Review use case with injected authorization policy, approve/reject transitions and audit-event contract.
 - [x] Require a rejection reason and disallow re-review of a non-proposed assignment.
-- [ ] Implement a transactional review repository that atomically compare-and-sets assignment status and appends audit events.
+- [x] Local single-document review persistence prototype with expected-status guard and audit append; cross-tab/database transaction guarantees remain outstanding.
+- [ ] Implement production transactional review persistence with database compare-and-set and durable audit append.
 - [ ] Resolve catalogue versions and specification snapshots from a trusted catalogue service.
 - [ ] Enforce server-side role/organization/project permissions and independent-review policy.
 - [ ] Link approved assignments to BIM UI, assemblies, quantity recalculation and estimate revisions.

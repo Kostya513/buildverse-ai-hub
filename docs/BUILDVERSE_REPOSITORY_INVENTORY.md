@@ -30,7 +30,7 @@
 ## BIM-to-market assignment lifecycle
 - `src/domain/bim/BimProductAssignment.ts`: versioned BIM GlobalId-to-product/offer/supplier relation and commercial snapshot.
 - `src/application/ports/BimProductAssignmentRepository.ts`: assignment persistence port.
-- `src/infrastructure/local/LocalBimProductAssignmentRepository.ts`: scoped local prototype, immutable create semantics and duplicate protection.
+- `src/infrastructure/local/LocalBimProductAssignmentRepository.ts`: scoped local prototype implementing assignment and review ports; stores state plus audit events in one document and guards stale review transitions. Not a cross-tab/database transaction.
 - `src/application/ports/BimProductAssignmentReviewRepository.ts`: atomic compare-and-set + audit append contract.
 - `src/application/use-cases/ReviewBimProductAssignment.ts`: permission-checked approve/reject use case; requires audit-aware repository implementation.
 - Review authorization is injected. No production identity provider, role model or transactional review adapter is implemented.

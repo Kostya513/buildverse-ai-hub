@@ -16,3 +16,6 @@
 
 
 **BV-BIM-IFC-007 viewer geometry bridge:** added a Three.js conversion boundary for imported IFC mesh pieces. It separates web-ifc interleaved position/normal tuples, applies the per-placement column-major transform, computes bounds, and retains GlobalId, asset key, express ID, IFC geometry type and source color in geometry metadata. Each piece remains independently disposable. This is a tested rendering adapter only; the demo Viewer3D is not yet wired to imported model state and real IFC fixture validation remains pending.
+
+
+**BV-BIM-MKT review persistence prototype:** extended the local BIM product assignment adapter to implement the review repository port. Assignment state and audit events now share one versioned storage document; a review validates the expected `proposed` state, checks assignment/audit identity consistency, rejects duplicate audit IDs, and persists the transition plus audit event in one storage write. Legacy assignment-only documents remain readable and are upgraded on write. This is a local prototype only: browser localStorage does not provide cross-tab/database transaction guarantees, server-side authorization or durable production audit storage.
