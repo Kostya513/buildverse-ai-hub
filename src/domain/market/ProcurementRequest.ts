@@ -1,6 +1,10 @@
+import type { BimMaterialRequirement } from "./ConstructionMarket";
 import type { MarketMatch } from "./MarketMatching";
 
 export interface ProcurementRequestLine {
+  id?: string;
+  description?: string;
+  estimatedSubtotalMinor?: number;
   requirementId: string;
   elementGlobalId: string;
   productId: string;
@@ -23,6 +27,20 @@ export interface ProcurementRequestDraft {
   status: "draft";
   createdAt: string;
   sourceRequirementIds: string[];
+}
+
+export interface ProcurementRequest {
+  id: string;
+  ownerId: string;
+  projectId: string;
+  supplierId: string;
+  currency: string;
+  status: "draft";
+  lines: ProcurementRequestLine[];
+  createdAt: string;
+  createdBy: string;
+  sentAt: string | null;
+  notes: string;
 }
 
 export interface CreateProcurementRequestInput {
