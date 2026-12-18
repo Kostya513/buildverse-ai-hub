@@ -80,7 +80,7 @@ export class LocalProjectRepository implements ProjectRepository {
     const project: Project = {
       id,
       ownerId: input.ownerId,
-      code: `BV-${timestamp.slice(0, 10).replaceAll("-", "")}-${id.slice(0, 6).toUpperCase()}`,
+      code: `BV-${timestamp.slice(0, 10).replace(/-/g, "")}-${id.slice(0, 6).toUpperCase()}`,
       name: input.name.trim(),
       description: input.description?.trim() ?? "",
       type: input.type,
