@@ -1,0 +1,79 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { assessSupplierQuote, assertValidSupplierQuote, type SentProcurementRequest, type SupplierQuote } from "./SupplierQuote";
+
+const rfq: SentProcurementRequest = {
+  id: "rfq-1", ownerId: "owner-1", projectId: "project-1", supplierId: "supplier-1",
+  currency: "EUR", status: "sent", createdAt: "2026-12-19T09:00:00.000Z",
+  createdBy: "owner-1", sentAt: "2026-12-19T10:00:00.000Z", notes: "",
+  lines: [{
+    id: "rfq-line-1", requirementId: "requirement-1", elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK",
+    productId: "product-1", offerId: "offer-1", supplierId: "supplier-1",
+    quantity: 10, unit: "m3", unitPriceMinor: 15000, currency: "EUR",
+  }],
+};
+const quote: SupplierQuote = {
+  id: "quote-1", rfqId: "rfq-1", supplierId: "supplier-1", currency: "EUR",
+  sourceReference: "supplier-portal:response-77",
+  issuedAt: "2026-12-19T10:30:00.000Z", receivedAt: "2026-12-19T10:35:00.000Z",
+  validUntil: "2027-01-05T00:00:00.000Z", notes: "",
+  lines: [{
+    id: "quote-line-1", rfqLineId: "rfq-line-1", productId: "product-1",
+    quantity: 10, unit: "m3", unitPriceMinor: 15000, taxRatePercent: 19,
+    taxIncluded: false, leadTimeDays: 4,
+  }],
+};
+
+describe("supplier quote assessment", () => {
+  it("accepts an exact quote for assessment without making an award decision", () => {
+    expect(assessSupplierQuote(quote, rfq, "2026-12-19T11:00:00.000Z")).toMatchObject({
+      status: "compatible", blockers: [], lines: [{ status: "compatible", priceDeltaMinor: 0 }],
+    });
+  });
+
+  it("requires human review when the quoted price changes", () => {
+    expect(assessSupplierQuote({
+      ...quote, lines: [{ ...quote.lines[0], unitPriceMinor: 16000 }],
+    }, rfq, "2026-12-19T11:00:00.000Z")).toMatchObject({
+      status: "review_required", blockers: [],
+      lines: [{ status: "review_required", priceDeltaMinor: 1000 }],
+    });
+  });
+
+  it("rejects product substitution, quantity and unit deviations", () => {
+    const result = assessSupplierQuote({
+      ...quote, lines: [{ ...quote.lines[0], productId: "replacement", quantity: 12, unit: "kg" }],
+    }, rfq, "2026-12-19T11:00:00.000Z");
+    expect(result.status).toBe("rejected");
+    expect(result.blockers).toHaveLength(3);
+  });
+
+  it("rejects mismatched supplier, RFQ, currency and expired quotes", () => {
+    const result = assessSupplierQuote({
+      ...quote, supplierId: "other", rfqId: "other-rfq", currency: "USD",
+      validUntil: "2026-12-18T00:00:00.000Z",
+    }, rfq, "2026-12-19T11:00:00.000Z");
+    expect(result.status).toBe("rejected");
+    expect(result.blockers).toHaveLength(4);
+  });
+
+  it("rejects incomplete and extra quote lines", () => {
+    const missing = assessSupplierQuote({ ...quote, lines: [] }, rfq, "2026-12-19T11:00:00.000Z");
+    expect(missing.status).toBe("rejected");
+    const extra = assessSupplierQuote({
+      ...quote, lines: [...quote.lines, { ...quote.lines[0], id: "quote-line-2", rfqLineId: "unknown" }],
+    }, rfq, "2026-12-19T11:00:00.000Z");
+    expect(extra.blockers.some((item) => item.includes("unknown RFQ line"))).toBe(true);
+  });
+
+  it("validates quote provenance, timestamps, duplicate lines and safe commercial values", () => {
+    expect(() => assertValidSupplierQuote({ ...quote, sourceReference: " " })).toThrow("source reference");
+    expect(() => assertValidSupplierQuote({ ...quote, receivedAt: "invalid" })).toThrow("timestamps");
+    expect(() => assertValidSupplierQuote({
+      ...quote, lines: [quote.lines[0], { ...quote.lines[0], id: "quote-line-2" }],
+    })).toThrow("more than once");
+    expect(() => assertValidSupplierQuote({
+      ...quote, lines: [{ ...quote.lines[0], unitPriceMinor: Number.MAX_SAFE_INTEGER + 1 }],
+    })).toThrow("safe integer");
+  });
+});
