@@ -1,270 +1,263 @@
-import { Suspense, useRef, useState } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { OrbitControls, Grid, Environment } from "@react-three/drei";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { Canvas } from "@react-three/fiber";
+import { Environment, Grid, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { Layers as LayersIcon, Box, Scissors, X } from "lucide-react";
-import { Slider } from "@/components/ui/slider";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Box, Layers3, MousePointer2 } from "lucide-react";
+import type { BimElement } from "@/domain/bim/BimModel";
+import type { IfcGeometryAsset } from "@/application/ports/IfcParser";
+import {
+  createIfcAssetGeometries,
+  disposeIfcGeometries,
+  type IfcGeometryRenderMetadata,
+} from "@/infrastructure/bim/IfcGeometryBuffer";
 
-interface LayerCfg {
-  id: string;
-  name: string;
-  visible: boolean;
+interface Viewer3DProps {
+  /** Geometry extracted from the selected, validated IFC revision. */
+  geometryAssets?: IfcGeometryAsset[];
+  /** Element index belonging to the same IFC revision as geometryAssets. */
+  elements?: BimElement[];
+  modelName?: string;
+}
+
+interface RenderPiece {
+  globalId: string;
+  geometry: THREE.BufferGeometry;
+  color: THREE.Color;
   opacity: number;
 }
 
-const HouseModel = ({ layers, section }: { layers: Record<string, LayerCfg>; section: { x: number; y: number; z: number; active: boolean } }) => {
-  const groupRef = useRef<THREE.Group>(null);
-
-  useFrame((_, delta) => {
-    if (groupRef.current) groupRef.current.rotation.y += delta * 0.05;
-  });
-
-  const sectionClip = section.active
-    ? [
-        new THREE.Plane(new THREE.Vector3(-1, 0, 0), section.x),
-        new THREE.Plane(new THREE.Vector3(0, -1, 0), section.y),
-        new THREE.Plane(new THREE.Vector3(0, 0, -1), section.z),
-      ]
-    : undefined;
-
-  const mat = (color: string, opacity: number, wireframe = false) => (
-    <meshStandardMaterial
-      color={color}
-      transparent
-      opacity={opacity}
-      wireframe={wireframe}
-      side={THREE.DoubleSide}
-      clippingPlanes={sectionClip}
-      clipShadows
-    />
-  );
-
-  return (
-    <group ref={groupRef} position={[0, 0.5, 0]}>
-      {layers.foundation.visible && (
-        <mesh position={[0, 0, 0]}>
-          <boxGeometry args={[4, 0.3, 3]} />
-          {mat("#4a9e8e", layers.foundation.opacity)}
-        </mesh>
-      )}
-      {layers.walls.visible && (
-        <mesh position={[0, 1.15, 0]}>
-          <boxGeometry args={[3.8, 2, 2.8]} />
-          {mat("#2dd4bf", layers.walls.opacity * 0.4, true)}
-        </mesh>
-      )}
-      {layers.roof.visible && (
-        <mesh position={[0, 2.65, 0]} rotation={[0, Math.PI / 4, 0]}>
-          <coneGeometry args={[3, 1.2, 4]} />
-          {mat("#14b8a6", layers.roof.opacity * 0.6, true)}
-        </mesh>
-      )}
-      {layers.openings.visible && (
-        <>
-          <mesh position={[0, 0.7, 1.41]}>
-            <planeGeometry args={[0.7, 1.4]} />
-            {mat("#f59e0b", layers.openings.opacity)}
-          </mesh>
-          {[[-1.2, 1.2, 1.41], [1.2, 1.2, 1.41]].map((pos, i) => (
-            <mesh key={i} position={pos as [number, number, number]}>
-              <planeGeometry args={[0.6, 0.5]} />
-              {mat("#38bdf8", layers.openings.opacity)}
-            </mesh>
-          ))}
-        </>
-      )}
-    </group>
-  );
-};
-
-const OBJECTS = [
-  { id: "F-001", name: "Фундамент монолитный", type: "Foundation", material: "Бетон B25", volume: "12.3 м³" },
-  { id: "W-001", name: "Стена несущая", type: "Wall", material: "Кирпич М150", volume: "8.4 м³" },
-  { id: "W-002", name: "Стена перегородка", type: "Wall", material: "Газобетон D500", volume: "3.2 м³" },
-  { id: "R-001", name: "Кровля скатная", type: "Roof", material: "Металлочерепица", volume: "45 м²" },
-  { id: "D-001", name: "Дверь входная", type: "Door", material: "Сталь", volume: "0.98 м²" },
-  { id: "WD-001", name: "Окно ПВХ", type: "Window", material: "Двухкамерный стеклопакет", volume: "0.3 м²" },
-];
-
-const Viewer3D = () => {
-  const [activePanel, setActivePanel] = useState<"layers" | "objects" | "section" | null>(null);
-  const [selectedObject, setSelectedObject] = useState<string | null>(null);
-  const [layers, setLayers] = useState<Record<string, LayerCfg>>({
-    foundation: { id: "foundation", name: "Фундамент", visible: true, opacity: 0.6 },
-    walls: { id: "walls", name: "Стены", visible: true, opacity: 1 },
-    roof: { id: "roof", name: "Кровля", visible: true, opacity: 1 },
-    openings: { id: "openings", name: "Окна и двери", visible: true, opacity: 1 },
-  });
-  const [section, setSection] = useState({ x: 0, y: 0, z: 0, active: false });
-
-  const toggleLayer = (id: string) =>
-    setLayers((p) => ({ ...p, [id]: { ...p[id], visible: !p[id].visible } }));
-  const setLayerOpacity = (id: string, v: number) =>
-    setLayers((p) => ({ ...p, [id]: { ...p[id], opacity: v } }));
-
-  const togglePanel = (p: "layers" | "objects" | "section") =>
-    setActivePanel((cur) => (cur === p ? null : p));
-
-  const toolbarBtn = (id: "layers" | "objects" | "section", label: string, Icon: typeof LayersIcon) => (
-    <button
-      key={id}
-      type="button"
-      onClick={() => togglePanel(id)}
-      className={`glass-card px-3 py-1.5 rounded-lg text-[11px] flex items-center gap-1.5 cursor-pointer transition-colors ${
-        activePanel === id ? "bg-primary/20 text-primary border border-primary/40" : "text-muted-foreground hover:text-foreground hover:bg-white/10"
-      }`}
-    >
-      <Icon className="w-3 h-3" /> {label}
-    </button>
-  );
-
-  return (
-    <div className="relative w-full h-full rounded-2xl overflow-hidden glass-card">
-      {/* Toolbar */}
-      <div className="absolute top-3 left-3 z-10 flex gap-1.5">
-        {toolbarBtn("layers", "Слои", LayersIcon)}
-        {toolbarBtn("objects", "Объекты", Box)}
-        {toolbarBtn("section", "Сечение", Scissors)}
-      </div>
-
-      {/* BIM source status */}
-      <div className="absolute top-3 right-3 z-10 glass-card rounded-lg px-3 py-1.5 text-[10px] text-amber-300">
-        Демонстрационная геометрия · BIM/IFC не подключены
-      </div>
-
-      {/* Bottom info */}
-      <div className="absolute bottom-3 left-3 z-10">
-        <div className="glass-card rounded-lg px-3 py-1.5 text-[10px] text-muted-foreground">
-          Вращайте модель • Колесо мыши для масштаба
-        </div>
-      </div>
-
-      {/* Layers Panel */}
-      {activePanel === "layers" && (
-        <div className="absolute top-14 left-3 z-20 w-64 glass-card rounded-xl p-3 animate-fade-in">
-          <div className="flex items-center justify-between mb-2">
-            <h4 className="text-xs font-semibold text-foreground">Слои модели</h4>
-            <button onClick={() => setActivePanel(null)} className="text-muted-foreground hover:text-foreground cursor-pointer"><X className="w-3.5 h-3.5" /></button>
-          </div>
-          <div className="space-y-3">
-            {Object.values(layers).map((l) => (
-              <div key={l.id} className="space-y-1.5">
-                <label className="flex items-center gap-2 text-[11px] cursor-pointer">
-                  <Checkbox checked={l.visible} onCheckedChange={() => toggleLayer(l.id)} />
-                  <span className={l.visible ? "text-foreground" : "text-muted-foreground/50"}>{l.name}</span>
-                </label>
-                <div className="flex items-center gap-2 pl-6">
-                  <span className="text-[9px] text-muted-foreground w-12">Прозр.</span>
-                  <Slider
-                    value={[l.opacity * 100]}
-                    onValueChange={(v) => setLayerOpacity(l.id, v[0] / 100)}
-                    max={100}
-                    step={5}
-                    disabled={!l.visible}
-                    className="flex-1"
-                  />
-                  <span className="text-[9px] text-muted-foreground w-8 text-right">{Math.round(l.opacity * 100)}%</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Objects Panel */}
-      {activePanel === "objects" && (
-        <div className="absolute top-14 left-3 z-20 w-72 glass-card rounded-xl p-3 animate-fade-in max-h-[80%] overflow-y-auto">
-          <div className="flex items-center justify-between mb-2">
-            <h4 className="text-xs font-semibold text-foreground">Объекты модели</h4>
-            <button onClick={() => setActivePanel(null)} className="text-muted-foreground hover:text-foreground cursor-pointer"><X className="w-3.5 h-3.5" /></button>
-          </div>
-          <div className="space-y-1">
-            {OBJECTS.map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                onClick={() => setSelectedObject(selectedObject === o.id ? null : o.id)}
-                className={`w-full text-left px-2 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                  selectedObject === o.id ? "bg-primary/20 border border-primary/40" : "hover:bg-white/10"
-                }`}
-              >
-                <p className="text-[11px] text-foreground font-medium">{o.name}</p>
-                <p className="text-[9px] text-muted-foreground">{o.id} • {o.type}</p>
-              </button>
-            ))}
-          </div>
-          {selectedObject && (() => {
-            const o = OBJECTS.find((x) => x.id === selectedObject);
-            if (!o) return null;
-            return (
-              <div className="mt-3 pt-3 border-t border-white/10 space-y-1 text-[10px]">
-                <p className="text-muted-foreground">Свойства:</p>
-                <p><span className="text-muted-foreground">Материал:</span> <span className="text-foreground">{o.material}</span></p>
-                <p><span className="text-muted-foreground">Объём:</span> <span className="text-foreground">{o.volume}</span></p>
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
-      {/* Section Panel */}
-      {activePanel === "section" && (
-        <div className="absolute top-14 left-3 z-20 w-64 glass-card rounded-xl p-3 animate-fade-in">
-          <div className="flex items-center justify-between mb-2">
-            <h4 className="text-xs font-semibold text-foreground">Сечение модели</h4>
-            <button onClick={() => setActivePanel(null)} className="text-muted-foreground hover:text-foreground cursor-pointer"><X className="w-3.5 h-3.5" /></button>
-          </div>
-          <label className="flex items-center gap-2 text-[11px] cursor-pointer mb-3">
-            <Checkbox checked={section.active} onCheckedChange={(v) => setSection((s) => ({ ...s, active: !!v }))} />
-            <span className="text-foreground">Включить сечение</span>
-          </label>
-          {(["x", "y", "z"] as const).map((axis) => (
-            <div key={axis} className="space-y-1 mb-2">
-              <div className="flex justify-between text-[10px]">
-                <span className="text-muted-foreground">Ось {axis.toUpperCase()}</span>
-                <span className="text-foreground">{section[axis].toFixed(2)}</span>
-              </div>
-              <Slider
-                value={[section[axis]]}
-                onValueChange={(v) => setSection((s) => ({ ...s, [axis]: v[0] }))}
-                min={-3}
-                max={3}
-                step={0.1}
-                disabled={!section.active}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-
-      <Canvas
-        camera={{ position: [6, 4, 6], fov: 45 }}
-        style={{ background: "transparent" }}
-        gl={{ alpha: true, antialias: true, localClippingEnabled: true }}
+const IfcModel = ({
+  pieces,
+  selectedGlobalId,
+  onSelect,
+}: {
+  pieces: RenderPiece[];
+  selectedGlobalId: string | null;
+  onSelect: (globalId: string) => void;
+}) => (
+  <group>
+    {pieces.map((piece, index) => (
+      <mesh
+        key={`${piece.globalId}:${index}`}
+        geometry={piece.geometry}
+        onClick={(event) => {
+          event.stopPropagation();
+          onSelect(piece.globalId);
+        }}
+        castShadow
+        receiveShadow
       >
-        <Suspense fallback={null}>
-          <ambientLight intensity={0.4} />
-          <directionalLight position={[5, 8, 5]} intensity={0.8} color="#2dd4bf" />
-          <directionalLight position={[-3, 5, -3]} intensity={0.3} color="#38bdf8" />
-          <pointLight position={[0, 3, 0]} intensity={0.3} color="#f59e0b" />
-          <HouseModel layers={layers} section={section} />
-          <Grid
-            args={[20, 20]}
-            cellSize={1}
-            cellColor="#2dd4bf"
-            sectionSize={5}
-            sectionColor="#14b8a6"
-            fadeDistance={15}
-            fadeStrength={1}
-            infiniteGrid
-            position={[0, -0.01, 0]}
-          />
-          <OrbitControls enableDamping dampingFactor={0.05} minDistance={3} maxDistance={20} maxPolarAngle={Math.PI / 2.1} />
-          <Environment preset="night" />
-        </Suspense>
-      </Canvas>
+        <meshStandardMaterial
+          color={piece.color}
+          roughness={0.78}
+          metalness={0.04}
+          transparent={piece.opacity < 1}
+          opacity={piece.opacity}
+          side={THREE.DoubleSide}
+          emissive={selectedGlobalId === piece.globalId ? "#0d9488" : "#000000"}
+          emissiveIntensity={selectedGlobalId === piece.globalId ? 0.32 : 0}
+        />
+      </mesh>
+    ))}
+  </group>
+);
 
+const Viewer3D = ({
+  geometryAssets = [],
+  elements = [],
+  modelName,
+}: Viewer3DProps) => {
+  const [selectedGlobalId, setSelectedGlobalId] = useState<string | null>(null);
+  const [showExplorer, setShowExplorer] = useState(true);
+  const [visibleTypes, setVisibleTypes] = useState<Record<string, boolean>>({});
+
+  const pieces = useMemo<RenderPiece[]>(() => {
+    const result: RenderPiece[] = [];
+    for (const asset of geometryAssets) {
+      const geometries = createIfcAssetGeometries(asset);
+      geometries.forEach((geometry, index) => {
+        const metadata = geometry.userData.ifc as IfcGeometryRenderMetadata | undefined;
+        const sourceColor = metadata?.color;
+        const color = sourceColor
+          ? new THREE.Color(sourceColor.r, sourceColor.g, sourceColor.b)
+          : new THREE.Color("#a8b7c5");
+        result.push({
+          globalId: asset.globalId,
+          geometry,
+          color,
+          opacity: sourceColor?.a ?? 1,
+        });
+      });
+    }
+    return result;
+  }, [geometryAssets]);
+
+  useEffect(() => () => {
+    disposeIfcGeometries(pieces.map((piece) => piece.geometry));
+  }, [pieces]);
+
+  const elementTypes = useMemo(
+    () => [...new Set(elements.map((element) => element.ifcType))].sort(),
+    [elements],
+  );
+
+  const visiblePieces = useMemo(
+    () => pieces.filter((piece) => visibleTypes[piece.globalId] !== false),
+    [pieces, visibleTypes],
+  );
+
+  const selectedElement = elements.find((element) => element.globalId === selectedGlobalId) ?? null;
+  const geometryElementIds = new Set(geometryAssets.map((asset) => asset.globalId));
+
+  const toggleType = (type: string) => {
+    const ids = elements.filter((element) => element.ifcType === type).map((element) => element.globalId);
+    const shouldShow = ids.some((id) => visibleTypes[id] === false);
+    setVisibleTypes((current) => {
+      const next = { ...current };
+      ids.forEach((id) => { next[id] = shouldShow; });
+      return next;
+    });
+  };
+
+  return (
+    <div className="relative flex h-full min-h-[420px] w-full overflow-hidden rounded-2xl border border-white/10 bg-[#07111b]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 p-3">
+        <div className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-[#0b1824]/90 px-3 py-2 backdrop-blur-xl">
+          <Box className="h-4 w-4 shrink-0 text-teal-300" />
+          <div className="min-w-0">
+            <div className="truncate text-xs font-semibold text-slate-100">{modelName || "BIM Studio"}</div>
+            <div className="text-[10px] text-slate-400">
+              {elements.length.toLocaleString("ru-RU")} элементов · {geometryAssets.length.toLocaleString("ru-RU")} геометрических объектов
+            </div>
+          </div>
+        </div>
+        <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-white/10 bg-[#0b1824]/90 p-1 backdrop-blur-xl">
+          <button
+            type="button"
+            onClick={() => setShowExplorer((value) => !value)}
+            aria-label={showExplorer ? "Скрыть дерево модели" : "Показать дерево модели"}
+            aria-pressed={showExplorer}
+            className="rounded-lg p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
+          >
+            <Layers3 className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="relative min-w-0 flex-1">
+        <Canvas
+          camera={{ position: [12, 9, 12], fov: 42, near: 0.01, far: 100000 }}
+          shadows
+          dpr={[1, 2]}
+          gl={{ antialias: true, alpha: false, logarithmicDepthBuffer: true }}
+          onPointerMissed={() => setSelectedGlobalId(null)}
+        >
+          <color attach="background" args={["#07111b"]} />
+          <ambientLight intensity={0.75} />
+          <directionalLight position={[30, 45, 20]} intensity={2.1} castShadow />
+          <directionalLight position={[-20, 15, -25]} intensity={0.65} />
+          <Suspense fallback={null}>
+            <IfcModel
+              pieces={visiblePieces}
+              selectedGlobalId={selectedGlobalId}
+              onSelect={setSelectedGlobalId}
+            />
+            <Environment preset="city" />
+          </Suspense>
+          <Grid
+            position={[0, -0.02, 0]}
+            args={[200, 200]}
+            cellSize={1}
+            cellThickness={0.45}
+            cellColor="#25404d"
+            sectionSize={10}
+            sectionThickness={0.8}
+            sectionColor="#37616a"
+            fadeDistance={120}
+            fadeStrength={1.5}
+            infiniteGrid
+          />
+          <OrbitControls makeDefault enableDamping dampingFactor={0.08} />
+        </Canvas>
+
+        {geometryAssets.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 pt-12">
+            <div className="max-w-md rounded-2xl border border-white/10 bg-[#0b1824]/90 p-6 text-center shadow-2xl backdrop-blur-xl">
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-teal-400/10 text-teal-300">
+                <Box className="h-5 w-5" />
+              </div>
+              <h3 className="text-sm font-semibold text-white">Модель IFC ещё не загружена</h3>
+              <p className="mt-2 text-xs leading-5 text-slate-400">
+                Здесь отображается геометрия выбранной версии BIM-модели. Демонстрационные объекты и вымышленные свойства не используются.
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-lg border border-white/10 bg-[#0b1824]/85 px-3 py-2 text-[10px] text-slate-400 backdrop-blur-xl">
+          <MousePointer2 className="h-3 w-3" />
+          Выберите элемент модели · Вращение и масштабирование мышью
+        </div>
+      </div>
+
+      {showExplorer && (
+        <aside className="absolute bottom-3 left-3 top-16 z-20 flex w-64 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0b1824]/95 shadow-2xl backdrop-blur-xl md:static md:bottom-auto md:left-auto md:top-auto md:shrink-0 md:rounded-none md:border-y-0 md:border-r-0 md:border-l md:border-white/10">
+          <div className="border-b border-white/10 px-3 py-3">
+            <div className="text-xs font-semibold text-slate-100">Структура модели</div>
+            <div className="mt-1 text-[10px] text-slate-500">IFC · GlobalId</div>
+          </div>
+          <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+            {elementTypes.length === 0 ? (
+              <p className="px-2 py-3 text-xs leading-5 text-slate-500">Дерево элементов появится после импорта IFC-модели.</p>
+            ) : elementTypes.map((type) => {
+              const count = elements.filter((element) => element.ifcType === type).length;
+              const hidden = elements.filter((element) => element.ifcType === type)
+                .every((element) => visibleTypes[element.globalId] === false);
+              return (
+                <div key={type} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleType(type)}
+                    className={`min-w-0 flex-1 rounded-lg px-2 py-2 text-left text-[11px] transition hover:bg-white/5 ${hidden ? "text-slate-500" : "text-slate-200"}`}
+                  >
+                    <span className="block truncate">{type}</span>
+                    <span className="text-[9px] text-slate-500">{count} элементов</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {selectedElement && (
+            <div className="border-t border-white/10 p-3">
+              <div className="mb-2 text-[11px] font-semibold text-teal-300">Свойства элемента</div>
+              <div className="space-y-2 text-[10px]">
+                <div>
+                  <div className="text-slate-500">Наименование</div>
+                  <div className="break-words text-slate-200">{selectedElement.name || "Без названия"}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Тип IFC</div>
+                  <div className="text-slate-200">{selectedElement.ifcType}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">GlobalId</div>
+                  <div className="break-all font-mono text-slate-300">{selectedElement.globalId}</div>
+                </div>
+                <div>
+                  <div className="text-slate-500">Геометрия</div>
+                  <div className="text-slate-200">{geometryElementIds.has(selectedElement.globalId) ? "Загружена" : "Не предоставлена"}</div>
+                </div>
+                {selectedElement.materialNames.length > 0 && (
+                  <div>
+                    <div className="text-slate-500">Материалы IFC</div>
+                    <div className="text-slate-200">{selectedElement.materialNames.join(", ")}</div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </aside>
+      )}
     </div>
   );
 };
