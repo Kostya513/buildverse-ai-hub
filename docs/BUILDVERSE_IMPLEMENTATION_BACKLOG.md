@@ -101,3 +101,6 @@ The active slice is IFC ingestion foundations plus market matching, trusted cata
 - [ ] Implement human quote award/rejection decisions and order creation with transactional/idempotent controls.
 
 - [x] Authorized supplier quote intake application boundary resolves only server-owned sent RFQ snapshots, applies project-scoped authorization and records an assessment through an idempotent persistence port.
+
+- [x] Authorized RFQ dispatch queue boundary with a transactional-outbox repository contract, immutable RFQ snapshot, project-scoped permission check, verified active supplier route and idempotency key.
+- [ ] Implement production outbox worker, provider adapters, delivery receipts/retries/dead-letter handling and sent-RFQ snapshot transition; queueing is not delivery.

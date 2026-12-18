@@ -66,7 +66,9 @@ export const queueProcurementDispatch = async (
   const route = await dependencies.routes.getVerifiedActiveRoute(rfq.supplierId);
   if (!route || !route.active || route.supplierId !== rfq.supplierId ||
       !route.routeId.trim() || !Number.isFinite(Date.parse(route.verifiedAt)) ||
-      Date.parse(route.verifiedAt) > Date.parse(input.requestedAt)) {
+      Date.parse(route.verifiedAt) > Date.parse(input.requestedAt) ||
+      (route.validUntil !== null && (!Number.isFinite(Date.parse(route.validUntil)) ||
+        Date.parse(route.validUntil) < Date.parse(input.requestedAt)))) {
     throw new Error("A verified, active supplier delivery route is required");
   }
 

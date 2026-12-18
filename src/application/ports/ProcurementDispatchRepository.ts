@@ -7,6 +7,7 @@ export interface VerifiedSupplierDeliveryRoute {
   routeId: string;
   channel: ProcurementDispatchChannel;
   verifiedAt: string;
+  validUntil: string | null;
   active: boolean;
 }
 
