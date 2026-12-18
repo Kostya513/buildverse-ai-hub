@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import type { IfcParser, IfcParseResult } from "@/application/ports/IfcParser";
+import type { IfcParser, IfcParseInput, IfcParseResult } from "@/application/ports/IfcParser";
 import type { BimElement } from "@/domain/bim/BimModel";
 import { importIfcModel } from "./ImportIfcModel";
 
@@ -17,9 +17,9 @@ const result = (overrides: Partial<IfcParseResult> = {}): IfcParseResult => ({
   elements: [element()], validationIssues: [], spatialRootGlobalIds: [globalId], ...overrides,
 });
 const setup = (parsed = result()) => {
-  const parse = vi.fn(async () => parsed);
+  const parse = vi.fn(async (_input: IfcParseInput) => parsed);
   const parser: IfcParser = { parse };
-  const checksum = vi.fn(async () => "a".repeat(64));
+  const checksum = vi.fn(async (_bytes: Uint8Array) => "a".repeat(64));
   return { parser, parse, checksum };
 };
 
