@@ -34,6 +34,7 @@
 - [ ] Verify evidence documents and maintain expiry/revocation status.
 - [ ] Authorized supplier feeds, controlled quote uploads, pricing and availability freshness.
 - [ ] Procurement permissions, approvals, audit events and idempotent external actions.
+- [x] RFQ preparation gated by approved BIM assignments and revalidation of exact catalogue/evidence/offer/supplier state.
 
 ### BV-BIM-MKT — BIM-to-market specification lifecycle
 - [x] BIM quantity takeoff and draft requirements.
@@ -47,7 +48,8 @@
 - [ ] Replace local catalogue snapshot prototype with durable immutable storage and trusted ingestion.
 - [ ] Enforce server-side role/organization/project permissions and independent-review policy.
 - [ ] Link approved assignments to BIM UI, assemblies, quantity recalculation and estimate revisions.
-- [ ] Reconcile offer expiry/price changes; re-approval required before changing approved assignments.
+- [x] Reconcile offer expiry/price changes at RFQ preparation; changed terms are blocked pending re-approval.
+- [ ] Persist RFQ drafts with idempotency keys and immutable line snapshots.
 
 ### BV-DESIGN — AI-assisted design
 - [ ] Structured design brief, evidence-backed alternatives and BIM-linked decisions.
@@ -79,4 +81,4 @@
 - [ ] End-to-end acceptance, support, billing, marketplace commission and release operations.
 
 ## Current verified position
-The active slice is IFC ingestion foundations plus early market matching and BIM-to-market specification lifecycle. The next proof is a real IFC file imported, persisted, rendered and selected by GlobalId, then linked to a real catalogue item with traceable technical evidence and a defensible estimate. CI success verifies configured checks for a commit, not production readiness.
+The active slice is IFC ingestion foundations plus market matching, trusted catalogue snapshots, approved BIM assignments and guarded RFQ draft preparation. RFQ persistence and external dispatch remain outstanding. The next proof is a real IFC file imported, persisted, rendered and selected by GlobalId, then linked to a real catalogue item with traceable technical evidence and a defensible estimate. CI success verifies configured checks for a commit, not production readiness.
