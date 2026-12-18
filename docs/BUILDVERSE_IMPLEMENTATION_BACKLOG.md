@@ -170,3 +170,8 @@
 - Не добавляем платёжные/эскроу механизмы без юридической и финансовой архитектуры.
 - Не подключаем внешние LLM ключи через frontend.
 - Не подключаем Supabase: его SDK, конфигурация и миграции удалены. Любой будущий production backend требует отдельного архитектурного решения, резервного копирования и rollback-плана.
+
+
+## CDE-001 — Current implementation status (2026-12-18)
+
+**Implemented in local prototype:** document metadata/revisions, IndexedDB Blob storage, file name/size validation, SHA-256 checksum, revision-linked upload and download UI. **Not yet accepted as production-ready:** IndexedDB integration tests, atomic lifecycle cleanup, malware scanning, server-side access control, remote object storage, backup/restore, collaboration, electronic signature and legally binding approval remain open. Final-head CI is pending; do not mark this epic complete until these gaps are addressed and verified.
