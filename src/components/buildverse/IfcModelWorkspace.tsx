@@ -37,6 +37,7 @@ const IfcModelWorkspace = () => {
     controllerRef.current = controller;
     setBusy(true);
     setError(null);
+    setResult(null);
     setProgress({ stage: "validating_file", completed: 0, total: 4 });
     try {
       const imported = await runIfcImportPipeline(file, {
