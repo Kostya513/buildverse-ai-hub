@@ -66,3 +66,11 @@
 - Corrected low-risk lint findings in HelpPage, PartnersPage, PrivacyPage, shared Command/Textarea types and Tailwind's ESM plugin import. These changes do not claim to resolve the full lint backlog; the next CI run must verify the result.
 - The tracked `.env` file remains a P0 owner/security action. Its contents were not displayed or copied. Do not treat `.gitignore` as removal from Git history.
 - Repository inventory from the recursive Git tree contains 143 tree objects and includes frontend modules, Supabase migrations, generated types, tests and a tracked `.env`. Full behavioral and policy review remains in progress.
+
+
+## 2026-12-18 — Type-safety remediation
+
+- Replaced unsafe `any` usage in `SettingsPage.tsx` with typed profile fields, a Lucide icon contract, and explicit notification preference keys.
+- Extended the application-owned profile shape in `useAuth.tsx` to cover fields already present in the checked-in Supabase database types; this is a code-only change and does not connect to Supabase or modify a remote database.
+- Replaced untyped caught errors in `PrivacyPage.tsx` with `unknown` and safe error-message narrowing.
+- Static source check: no `any` tokens remain in the two remediated page components. CI verification is still pending; TypeScript, tests, and production build must be confirmed by a completed workflow before these changes are considered validated.
