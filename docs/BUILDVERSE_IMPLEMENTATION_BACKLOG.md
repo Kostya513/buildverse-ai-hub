@@ -93,3 +93,9 @@ The active slice is IFC ingestion foundations plus market matching, trusted cata
 - AI model connection is not a substitute for application authorization, deterministic business rules, provenance, tool permissions, human approvals or audit logs.
 - Real order intake and supplier publication require validated order lifecycle, idempotency, inventory/price confirmation, customer and supplier identity, legal terms, payment/tax/shipping handling where applicable, support and security review.
 - No production-readiness claim until the relevant end-to-end acceptance tests pass against real integrations and production-grade infrastructure.
+
+- [x] Supplier quote domain contract with source provenance, currency, validity, tax and delivery lead-time fields.
+- [x] Supplier quote assessment against an immutable sent-RFQ snapshot; blocks supplier/RFQ/currency mismatches, expired quotes, substitutions, quantity/unit deviations and missing/unknown lines; price deviations require human review.
+- [ ] Persist supplier quote intake with durable provenance, access control, immutable revisions and audit trail.
+- [ ] Implement authorized RFQ dispatch and delivery receipts; quote intake must be enabled only for actually dispatched RFQs.
+- [ ] Implement human quote award/rejection decisions and order creation with transactional/idempotent controls.

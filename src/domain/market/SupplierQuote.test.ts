@@ -58,7 +58,9 @@ describe("supplier quote assessment", () => {
   });
 
   it("rejects incomplete and extra quote lines", () => {
-    const missing = assessSupplierQuote({ ...quote, lines: [] }, rfq, "2026-12-19T11:00:00.000Z");
+    const secondRfqLine = { ...rfq.lines[0], id: "rfq-line-2", requirementId: "requirement-2", productId: "product-2" };
+    const twoLineRfq = { ...rfq, lines: [...rfq.lines, secondRfqLine] };
+    const missing = assessSupplierQuote(quote, twoLineRfq, "2026-12-19T11:00:00.000Z");
     expect(missing.status).toBe("rejected");
     const extra = assessSupplierQuote({
       ...quote, lines: [...quote.lines, { ...quote.lines[0], id: "quote-line-2", rfqLineId: "unknown" }],

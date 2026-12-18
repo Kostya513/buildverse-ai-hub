@@ -29,3 +29,6 @@
 
 
 **BV-MKT RFQ draft persistence prototype:** introduced a provider-neutral procurement-request repository port and local adapter for immutable, unsent RFQ draft records. The adapter validates owner/project/supplier/currency scope, unique requirement and line identities, IFC element references, quantities and safe-integer prices; duplicate request IDs cannot overwrite existing drafts, and reads return detached copies. The approved-assignment RFQ use case now persists the validated draft through this port. This remains browser-local prototype storage, not production transactional persistence or supplier dispatch.
+
+
+**BV-MKT supplier quote assessment foundation:** introduced a supplier quote contract carrying RFQ and supplier identity, source reference, issue/receipt/expiry timestamps, currency, exact RFQ line references, product, quantity, unit, unit price, tax terms and lead time. A deterministic assessment compares responses only against a sent-RFQ snapshot. Supplier/RFQ/currency mismatch, expired quotes, substitutions, quantity/unit deviations and missing/unknown lines are hard blockers; price changes require human review. The domain operation does not dispatch RFQs, accept/award quotes, create orders or perform payments. Durable quote intake, audit persistence and authorized commercial transitions remain outstanding.
