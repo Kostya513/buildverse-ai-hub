@@ -1,4 +1,3 @@
-import type { BimMaterialRequirement, ConstructionProduct, MarketOffer, Supplier } from "./ConstructionMarket";
 import type { MarketMatch } from "./MarketMatching";
 
 export interface ProcurementRequestLine {
@@ -72,8 +71,8 @@ export const createProcurementRequestDraft = (
     if (match.offer.supplierId !== match.supplier.id || match.offer.productId !== match.product.id) {
       throw new Error("Selected offer, product and supplier identities do not agree");
     }
-    if (match.offer.currency !== match.offer.currency || match.offer.unit !== requirement.unit) {
-      throw new Error("Selected offer currency and unit must match the requirement");
+    if (match.offer.unit !== requirement.unit) {
+      throw new Error("Selected offer unit must match the BIM requirement");
     }
     if (match.offer.availability !== "in_stock" || match.offer.validUntil === null ||
         Date.parse(match.offer.validUntil) < Date.parse(input.createdAt)) {
