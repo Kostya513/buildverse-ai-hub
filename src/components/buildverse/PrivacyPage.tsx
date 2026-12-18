@@ -126,8 +126,8 @@ const PrivacyPage = () => {
       toast({ title: "Запрос принят", description: deleteType === "full" ? "Аккаунт будет удалён через 7 дней." : "Аккаунт деактивирован. Восстановление возможно в течение 30 дней." });
       setDeleteModal(false);
       setDeletePassword("");
-    } catch (e: any) {
-      toast({ title: "Ошибка", description: e.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({ title: "Ошибка", description: e instanceof Error ? e.message : "Неизвестная ошибка", variant: "destructive" });
     }
   };
 
