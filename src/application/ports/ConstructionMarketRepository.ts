@@ -1,0 +1,15 @@
+import type {
+  BimMaterialRequirement,
+  ConstructionProduct,
+  MarketOffer,
+  Supplier,
+} from "@/domain/market/ConstructionMarket";
+
+export interface ConstructionMarketRepository {
+  listSuppliers(region?: string): Promise<Supplier[]>;
+  getProduct(productId: string): Promise<ConstructionProduct | null>;
+  searchProducts(query: string, category?: string): Promise<ConstructionProduct[]>;
+  listOffers(productId: string, region: string): Promise<MarketOffer[]>;
+  saveRequirement(requirement: BimMaterialRequirement): Promise<BimMaterialRequirement>;
+  listRequirements(ownerId: string, projectId: string, modelRevisionId?: string): Promise<BimMaterialRequirement[]>;
+}
