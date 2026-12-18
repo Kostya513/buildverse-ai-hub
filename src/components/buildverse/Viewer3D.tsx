@@ -5,7 +5,6 @@ import * as THREE from "three";
 import { Layers as LayersIcon, Box, Scissors, X } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { Checkbox } from "@/components/ui/checkbox";
-import ExportModelModal from "./ExportModelModal";
 
 interface LayerCfg {
   id: string;
@@ -90,7 +89,6 @@ const OBJECTS = [
 
 const Viewer3D = () => {
   const [activePanel, setActivePanel] = useState<"layers" | "objects" | "section" | null>(null);
-  const [exportFormat, setExportFormat] = useState<"IFC" | "RVT" | "DWG" | null>(null);
   const [selectedObject, setSelectedObject] = useState<string | null>(null);
   const [layers, setLayers] = useState<Record<string, LayerCfg>>({
     foundation: { id: "foundation", name: "Фундамент", visible: true, opacity: 0.6 },
@@ -130,18 +128,9 @@ const Viewer3D = () => {
         {toolbarBtn("section", "Сечение", Scissors)}
       </div>
 
-      {/* Right tools (export) */}
-      <div className="absolute top-3 right-3 z-10 flex gap-1.5">
-        {(["IFC", "RVT", "DWG"] as const).map((fmt) => (
-          <button
-            key={fmt}
-            type="button"
-            onClick={() => setExportFormat(fmt)}
-            className="glass-card px-2.5 py-1.5 rounded-lg text-[10px] font-mono text-primary/70 hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-          >
-            {fmt}
-          </button>
-        ))}
+      {/* BIM source status */}
+      <div className="absolute top-3 right-3 z-10 glass-card rounded-lg px-3 py-1.5 text-[10px] text-amber-300">
+        Демонстрационная геометрия · BIM/IFC не подключены
       </div>
 
       {/* Bottom info */}
@@ -276,11 +265,6 @@ const Viewer3D = () => {
         </Suspense>
       </Canvas>
 
-      <ExportModelModal
-        open={exportFormat !== null}
-        format={exportFormat ?? "IFC"}
-        onOpenChange={(v) => !v && setExportFormat(null)}
-      />
     </div>
   );
 };
