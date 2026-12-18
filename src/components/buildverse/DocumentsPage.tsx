@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, FileText, Plus, Search, RotateCcw, CheckCircle2, Clock3, FileSearch } from "lucide-react";
+import { Archive, FileText, Plus, Search, RotateCcw, CheckCircle2, Clock3, FileSearch, Upload, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAppStore } from "@/store/useAppStore";
 import { LocalDocumentRepository } from "@/infrastructure/local/LocalDocumentRepository";
 import type { DocumentCategory, DocumentStatus, ProjectDocument } from "@/domain/documents/Document";
+import { IndexedDbDocumentStorage } from "@/infrastructure/local/IndexedDbDocumentStorage";
 
 const repository = new LocalDocumentRepository();
 const categories: { value: DocumentCategory; label: string }[] = [
@@ -33,6 +34,7 @@ const DocumentsPage = ({ onNavigate }: { onNavigate: (id: string) => void }) => 
   const [category, setCategory] = useState<DocumentCategory>("architecture");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
+  const [fileBusy, setFileBusy] = useState<string | null>(null);
 
   const loadDocuments = useCallback(async () => {
     if (!activeProject.id) { setDocuments([]); return; }
@@ -81,6 +83,52 @@ const DocumentsPage = ({ onNavigate }: { onNavigate: (id: string) => void }) => 
     } catch (error) { toast.error(error instanceof Error ? error.message : "Не удалось создать редакцию"); }
   };
 
+  const uploadRevision = async (document: ProjectDocument, file: File | undefined) => {
+    if (!activeProject.id || !file) return;
+    const note = window.prompt("Опишите содержимое загружаемой редакции:", "Загружен файл документа");
+    if (!note?.trim()) return;
+    const revisionId = crypto.randomUUID();
+    let storageKey: string | null = null;
+    setFileBusy(document.id);
+    try {
+      const storage = new IndexedDbDocumentStorage();
+      const metadata = await storage.put({
+        ownerId: user.id, projectId: activeProject.id, documentId: document.id,
+        revisionId, file, fileName: file.name, mimeType: file.type || "application/octet-stream",
+      });
+      storageKey = metadata.storageKey;
+      const updated = await repository.addRevision(
+        user.id, activeProject.id, document.id,
+        { revisionId, file: metadata, changeNote: note, createdBy: user.id },
+        document.currentRevision,
+      );
+      setDocuments((current) => current.map((item) => item.id === updated.id ? updated : item));
+      toast.success(`Файл сохранён в редакции R${updated.currentRevision}`);
+    } catch (error) {
+      if (storageKey) {
+        try { await new IndexedDbDocumentStorage().delete(user.id, activeProject.id, storageKey); } catch { /* Preserve the original upload error. */ }
+      }
+      toast.error(error instanceof Error ? error.message : "Не удалось загрузить файл");
+    } finally { setFileBusy(null); }
+  };
+
+  const downloadRevision = async (document: ProjectDocument, storageKey: string) => {
+    if (!activeProject.id) return;
+    setFileBusy(document.id);
+    try {
+      const stored = await new IndexedDbDocumentStorage().get(user.id, activeProject.id, storageKey);
+      if (!stored) throw new Error("Файл не найден в локальном хранилище этого проекта");
+      const url = URL.createObjectURL(stored.blob);
+      const anchor = window.document.createElement("a");
+      anchor.href = url;
+      anchor.download = stored.metadata.fileName;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Не удалось скачать файл");
+    } finally { setFileBusy(null); }
+  };
+
   const archiveDocument = async (document: ProjectDocument) => {
     if (!activeProject.id) return;
     try {
@@ -102,7 +150,7 @@ const DocumentsPage = ({ onNavigate }: { onNavigate: (id: string) => void }) => 
   return (
     <div className="space-y-4 animate-fade-in">
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-xs text-amber-200">
-        Локальный CDE-прототип · карточки и история редакций сохраняются в браузере. Файловое хранилище, электронная подпись и юридически значимое согласование пока не подключены.
+        Локальный CDE-прототип · карточки и файлы редакций сохраняются в браузере (IndexedDB, лимит файла 100 МБ). Синхронизация между устройствами, серверное резервирование, антивирусная проверка, электронная подпись и юридически значимое согласование не подключены.
       </div>
       <div className="glass-card rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
         <div><p className="text-[11px] text-muted-foreground">Активный проект</p><h2 className="text-base font-semibold text-foreground">{String(activeProject.data?.name ?? "Строительный проект")}</h2></div>
@@ -123,12 +171,16 @@ const DocumentsPage = ({ onNavigate }: { onNavigate: (id: string) => void }) => 
               {document.status === "draft" && <Button size="sm" variant="outline" onClick={() => void updateStatus(document, "in_review")}><Clock3 className="w-3.5 h-3.5 mr-1.5" /> На согласование</Button>}
               {document.status === "in_review" && <Button size="sm" onClick={() => void updateStatus(document, "approved")}><CheckCircle2 className="w-3.5 h-3.5 mr-1.5" /> Утвердить (демо)</Button>}
               <Button size="sm" variant="outline" onClick={() => void addRevision(document)}><RotateCcw className="w-3.5 h-3.5 mr-1.5" /> Новая редакция</Button>
+              <label className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-3 text-xs font-medium cursor-pointer hover:bg-accent hover:text-accent-foreground">
+                <Upload className="w-3.5 h-3.5 mr-1.5" /> {fileBusy === document.id ? "Обработка…" : "Загрузить файл"}
+                <input type="file" className="sr-only" disabled={fileBusy !== null} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void uploadRevision(document, file); }} />
+              </label>
               <Button size="sm" variant="ghost" onClick={() => void archiveDocument(document)} aria-label="Архивировать документ"><Archive className="w-3.5 h-3.5" /></Button>
             </div>
-            <details className="text-xs text-muted-foreground"><summary className="cursor-pointer select-none">История редакций</summary><div className="mt-2 space-y-2">{document.revisions.slice().reverse().map((revision) => <div key={revision.id} className="border-l border-white/15 pl-3"><p className="text-foreground">R{revision.revisionNumber} · {new Date(revision.createdAt).toLocaleString("ru-RU")}</p><p>{revision.changeNote}</p></div>)}</div></details>
+            <details className="text-xs text-muted-foreground"><summary className="cursor-pointer select-none">История редакций</summary><div className="mt-2 space-y-2">{document.revisions.slice().reverse().map((revision) => <div key={revision.id} className="border-l border-white/15 pl-3"><p className="text-foreground">R{revision.revisionNumber} · {new Date(revision.createdAt).toLocaleString("ru-RU")}</p><p>{revision.changeNote}</p>{revision.file?.storageKey && <div className="mt-1 flex flex-wrap items-center gap-2"><span>{revision.file.fileName} · {(revision.file.sizeBytes / 1024 / 1024).toFixed(2)} МБ</span><Button size="sm" variant="ghost" className="h-7 px-2" disabled={fileBusy !== null} onClick={() => void downloadRevision(document, revision.file!.storageKey!)}><Download className="w-3 h-3 mr-1" /> Скачать</Button></div>}</div>)}</div></details>
           </article>
         ))}</div>}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Новая карточка документа</DialogTitle><DialogDescription>Создайте запись в реестре выбранного проекта. Файл можно будет подключить после реализации Document Storage.</DialogDescription></DialogHeader>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>Новая карточка документа</DialogTitle><DialogDescription>Создайте карточку документа. Файлы добавляются отдельными редакциями после создания карточки.</DialogDescription></DialogHeader>
         <div className="space-y-3"><div className="space-y-1.5"><Label>Название *</Label><Input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Например, План первого этажа" /></div>
           <div className="space-y-1.5"><Label>Категория</Label><select value={category} onChange={(event) => setCategory(event.target.value as DocumentCategory)} className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground">{categories.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></div>
           <div className="space-y-1.5"><Label>Описание</Label><Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Назначение и состав документа" /></div>
