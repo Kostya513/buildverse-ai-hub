@@ -22,6 +22,7 @@ export interface PersistImportedBimRevisionInput {
 
 export interface PersistImportedBimRevisionDependencies {
   revisions: BimRevisionRepository;
+  checksum: (bytes: Uint8Array) => Promise<string>;
 }
 
 const required = (value: string, label: string): void => {
@@ -70,8 +71,8 @@ export const persistImportedBimRevision = async (
   }
   if (!Number.isFinite(Date.parse(input.createdAt))) throw new Error("BIM revision timestamp is invalid");
   if (input.sourceBytes.byteLength === 0) throw new Error("Original IFC source bytes are required");
-  if (input.sourceBytes.byteLength !== input.imported.elements.reduce((size) => size, 0) + input.sourceBytes.byteLength) {
-    throw new Error("Invalid source byte length");
+  if (!input.fileName.trim() || !Number.isFinite(input.fileLastModified) || input.fileLastModified < 0) {
+    throw new Error("Original IFC file metadata is invalid");
   }
   if (input.imported.sourceChecksum.length !== 64 || !/^[a-f0-9]{64}$/i.test(input.imported.sourceChecksum)) {
     throw new Error("Validated IFC source checksum is required");
@@ -101,6 +102,10 @@ export const persistImportedBimRevision = async (
   };
 
   const sourceBytes = input.sourceBytes.slice();
+  const actualChecksum = (await dependencies.checksum(sourceBytes.slice())).toLowerCase();
+  if (actualChecksum !== revision.sourceChecksum) {
+    throw new Error("Original IFC source bytes do not match the validated import checksum");
+  }
   return dependencies.revisions.commitImportedRevision({
     ownerId: input.ownerId,
     projectId: input.projectId,

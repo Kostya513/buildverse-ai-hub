@@ -30,7 +30,7 @@ const setup = () => {
     commitImportedRevision,
     getRevision: vi.fn(async () => null),
   };
-  return { revisions, commitImportedRevision, captured: () => captured };
+  return { revisions, commitImportedRevision, checksum: async () => "a".repeat(64), captured: () => captured };
 };
 const input = () => ({
   ownerId: "owner-1", projectId: "project-1", modelId: "model-1", revisionId: "revision-2",
@@ -83,6 +83,13 @@ describe("persistImportedBimRevision", () => {
     await expect(persistImportedBimRevision({ ...input(), ownerId: " " }, deps)).rejects.toThrow("Owner ID");
     await expect(persistImportedBimRevision({ ...input(), revisionNumber: 0 }, deps)).rejects.toThrow("positive integer");
     await expect(persistImportedBimRevision({ ...input(), sourceBytes: new Uint8Array() }, deps)).rejects.toThrow("source bytes");
+    expect(deps.commitImportedRevision).not.toHaveBeenCalled();
+  });
+
+  it("rejects source bytes whose digest differs from the validated import", async () => {
+    const deps = setup();
+    deps.checksum = async () => "b".repeat(64);
+    await expect(persistImportedBimRevision(input(), deps)).rejects.toThrow("do not match");
     expect(deps.commitImportedRevision).not.toHaveBeenCalled();
   });
 
