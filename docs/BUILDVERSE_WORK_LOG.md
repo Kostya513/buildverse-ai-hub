@@ -109,3 +109,16 @@
 - A previous CI attempt identified unresolved imports in HelpPage and StaticPage; both were fixed before the successful run.
 - Git history was not rewritten. Removing `.env` from the current tree does not erase historical blobs; credentials that may have been active must be rotated.
 - Remaining work: full no-network runtime verification, broader application-port extraction, production backend decision, actual auth/storage/API implementation, docs reconciliation and end-to-end testing.
+
+
+## 2026-12-18 — Project Core foundation and first UI integration
+
+- Added provider-neutral `Project` domain model with object types, lifecycle stages, statuses, location, area, planned dates, owner, stable project code, timestamps and revision number.
+- Added the `ProjectRepository` application port and `LocalProjectRepository` adapter with create/list/get/update/search/archive/remove operations, local persistence, owner scoping, input validation and optimistic revision checks.
+- Added Vitest coverage for persistence, owner isolation, validation, revision conflicts, lifecycle operations and search.
+- Replaced the hard-coded `projectsMock` section in CenterZone with a repository-backed ProjectsPage: create, list, filter, search, archive and select a project.
+- Selecting a project sets the active project in the app store. New AI conversations are now associated with that active project through the existing ConversationRepository projectId field.
+- This is a local-demo implementation only. Owner scoping in browser storage is not a security boundary; there is no organization/tenant membership, server authorization, audit event stream, remote synchronization or production persistence yet.
+- CI run 50347674642 on commit `b8eb051781bab51f6461e34cd650c42c39f38b96`: npm ci, TypeScript, ESLint, tests and production build all passed.
+- A first CI run caught an ES2020 library incompatibility in date formatting; it was corrected before the successful run.
+- Next: add project application use cases and lifecycle events, then document/CDE and BIM domain contracts; design organization membership and authorization before any production multi-user backend.
