@@ -104,3 +104,7 @@ The active slice is IFC ingestion foundations plus market matching, trusted cata
 
 - [x] Authorized RFQ dispatch queue boundary with a transactional-outbox repository contract, immutable RFQ snapshot, project-scoped permission check, verified active supplier route and idempotency key.
 - [ ] Implement production outbox worker, provider adapters, delivery receipts/retries/dead-letter handling and sent-RFQ snapshot transition; queueing is not delivery.
+
+- [x] Leased RFQ outbox worker application boundary with provider channel selection, stable delivery idempotency, receipt validation and retry/permanent-failure classification.
+- [ ] Implement production worker repository with atomic claims, lease expiry recovery, compare-and-set receipts, durable audit and retry scheduling.
+- [ ] Integrate and certify real supplier portal/email/EDI providers; do not mark RFQ sent until trusted provider acceptance receipt is durably recorded.

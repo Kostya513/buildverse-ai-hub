@@ -35,7 +35,8 @@ export const processProcurementDispatchJob = async (
     now: input.now, leaseToken: input.leaseToken, leaseExpiresAt,
   });
   if (!job) return null;
-  if (job.route.channel !== job.route.channel || !job.route.active) {
+  if (!job.route.active || job.route.supplierId !== job.rfqSnapshot.supplierId ||
+      !job.route.routeId.trim() || !job.idempotencyKey.trim()) {
     return dependencies.jobs.markFailed({
       dispatchId: job.dispatchId, leaseToken: input.leaseToken,
       errorCode: "SUPPLIER_ROUTE_INACTIVE", retryable: false,

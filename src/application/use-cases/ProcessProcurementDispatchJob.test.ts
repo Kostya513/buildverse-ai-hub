@@ -65,6 +65,25 @@ describe("processProcurementDispatchJob", () => {
     expect(calls).toEqual(["claim", "delivered"]);
   });
 
+  it("does not call a provider when the queued route does not match the RFQ supplier", async () => {
+    const { calls, repository, providers } = setup(async () => {
+      throw new Error("Provider must not be called");
+    });
+    const mismatchedRepository: ProcurementDispatchWorkerRepository = {
+      ...repository,
+      async claimDue(input) {
+        const claimed = await repository.claimDue(input);
+        return claimed ? { ...claimed, route: { ...claimed.route, supplierId: "other-supplier" } } : null;
+      },
+    };
+    const result = await processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      nextRetryAt: () => null,
+    }, { jobs: mismatchedRepository, providers });
+    expect(result?.state).toBe("permanent_failed");
+    expect(calls).toEqual(["claim", "permanent_failed"]);
+  });
+
   it("schedules retryable provider failures", async () => {
     const { calls, repository, providers } = setup(async () => ({
       ok: false, retryable: true, errorCode: "RATE_LIMITED",
