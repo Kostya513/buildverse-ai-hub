@@ -154,3 +154,8 @@
 - Added a repository test for caller-assigned revision identity.
 - CI for final commit `a21edb428b549dc55eb14c34b6e7e7076b9e4fb5` is queued as run 50354447240; typecheck/lint/tests/build are not yet verified for this head.
 - Remaining CDE hardening: IndexedDB adapter integration tests, atomic scoped delete, quota/error behavior, orphan cleanup and lifecycle policy. Do not treat this local adapter as production document storage.
+
+- Corrected the filename test fixture so path-separator replacement and control-character removal are tested without conflating the two behaviors.
+- Added a repository regression assertion that a caller-assigned revision ID survives persistence and reopening.
+- Final CDE integration verification: GitHub Actions run 50355074791 on commit `411c9796f4b169d5e2a1c6503dc46089615ac7c7` passed npm install, TypeScript, ESLint, all tests and production build.
+- The passing CI validates the current implementation slice only; IndexedDB adapter-level integration tests and production storage/security capabilities remain open.
