@@ -182,3 +182,28 @@
 - Completed: IFC-first ADR, provider-neutral BIM model/revision/element contracts, parser port, GlobalId validation tests, removal of mock export behavior.
 - In progress: select and pin a concrete parser after a browser/WASM spike; build a real IFC import pipeline and revision-linked element store.
 - Not implemented: actual IFC parsing, geometry extraction, real model viewer, valid IFC export, RVT/DWG conversion. The existing viewer is explicitly demo-only.
+
+
+## Epic 6A. BIM-connected construction market — P1
+
+**Implementation note (2026-12-18):** initial domain contracts and repository port are implemented in src/domain/market/ConstructionMarket.ts and src/application/ports/ConstructionMarketRepository.ts. Unit tests cover offer provenance/freshness and BIM-linked requirement invariants. This is not a live marketplace or procurement integration.
+
+### BV-MKT-001. Supplier and product catalog
+**Scope:** canonical supplier/product identities, manufacturer/SKU, technical attributes, units, certificates, source provenance and moderation status.
+**Acceptance:** duplicate identities are handled deterministically; supplier verification and catalog source are visible.
+
+### BV-MKT-002. Time-bounded market offers
+**Scope:** source reference, observedAt, validUntil, integer minor-unit price, currency, unit, tax basis, availability, lead time, delivery region and verification level.
+**Acceptance:** expired/unverified offers are never silently represented as confirmed current prices; price comparisons normalize tax and units explicitly.
+
+### BV-MKT-003. BIM quantity-to-market requirements
+**Scope:** create requirements from a specific ModelRevision and IFC GlobalId, preserving source quantity, unit and technical specification.
+**Acceptance:** every requirement is traceable to a model element and revision; invalid identity/quantity is rejected.
+
+### BV-MKT-004. Deterministic matching and substitutions
+**Scope:** compare category, technical attributes, standards/certificates, unit, availability, delivery and price; expose reasons and missing evidence.
+**Acceptance:** no opaque AI-only ranking; substitutions are proposals and never mutate an approved BIM specification without authorized approval.
+
+### BV-MKT-005. RFQ and procurement workflow
+**Scope:** draft RFQ, supplier responses, comparison, approval, order, delivery and as-built/cost feedback.
+**Acceptance:** outbound RFQ, award, purchase and approved-model changes require explicit permission and audit evidence.
