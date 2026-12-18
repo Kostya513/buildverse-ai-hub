@@ -2,6 +2,7 @@ import { useState, useCallback } from "react";
 import { LocalConversationRepository } from "@/infrastructure/local/LocalConversationRepository";
 import type { Conversation, ConversationMessage } from "@/application/ports/ConversationRepository";
 import { useAuth } from "./useAuth";
+import { useAppStore } from "@/store/useAppStore";
 
 export interface ChatItem {
   id: string; title: string; created_at: string; updated_at: string;
@@ -22,6 +23,7 @@ const toMessage = (item: ConversationMessage): ChatMessage => ({
 
 export const useChats = () => {
   const { user } = useAuth();
+  const activeProjectId = useAppStore((state) => state.activeProject.id);
   const [chats, setChats] = useState<ChatItem[]>([]);
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -32,12 +34,12 @@ export const useChats = () => {
   }, [user.id]);
 
   const createChat = useCallback(async (title = "Новый чат"): Promise<string | null> => {
-    const chat = await repository.create({ ownerId: user.id, title });
+    const chat = await repository.create({ ownerId: user.id, title, projectId: activeProjectId });
     setChats((prev) => [toChat(chat), ...prev]);
     setCurrentChatId(chat.id);
     setMessages([]);
     return chat.id;
-  }, [user.id]);
+  }, [user.id, activeProjectId]);
 
   const loadMessages = useCallback(async (chatId: string) => {
     setCurrentChatId(chatId);
