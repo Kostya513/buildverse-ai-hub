@@ -130,6 +130,9 @@ export const assessSupplierQuote = (
   if (Date.parse(quote.receivedAt) < Date.parse(rfq.sentAt)) {
     blockers.push("Quote was received before the RFQ was sent");
   }
+  if (Date.parse(quote.receivedAt) > Date.parse(assessedAt)) {
+    blockers.push("Quote receipt timestamp cannot be in the future");
+  }
   if (Date.parse(quote.validUntil) < Date.parse(assessedAt)) {
     blockers.push("Supplier quote has expired");
   }

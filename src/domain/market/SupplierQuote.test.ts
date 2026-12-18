@@ -57,6 +57,14 @@ describe("supplier quote assessment", () => {
     expect(result.blockers).toHaveLength(4);
   });
 
+  it("rejects a quote whose claimed receipt time is in the future", () => {
+    const result = assessSupplierQuote({
+      ...quote, receivedAt: "2026-12-20T12:00:00.000Z",
+    }, rfq, "2026-12-19T11:00:00.000Z");
+    expect(result.status).toBe("rejected");
+    expect(result.blockers).toContain("Quote receipt timestamp cannot be in the future");
+  });
+
   it("rejects incomplete and extra quote lines", () => {
     const secondRfqLine = { ...rfq.lines[0], id: "rfq-line-2", requirementId: "requirement-2", productId: "product-2" };
     const twoLineRfq = { ...rfq, lines: [...rfq.lines, secondRfqLine] };

@@ -99,3 +99,5 @@ The active slice is IFC ingestion foundations plus market matching, trusted cata
 - [ ] Persist supplier quote intake with durable provenance, access control, immutable revisions and audit trail.
 - [ ] Implement authorized RFQ dispatch and delivery receipts; quote intake must be enabled only for actually dispatched RFQs.
 - [ ] Implement human quote award/rejection decisions and order creation with transactional/idempotent controls.
+
+- [x] Authorized supplier quote intake application boundary resolves only server-owned sent RFQ snapshots, applies project-scoped authorization and records an assessment through an idempotent persistence port.
