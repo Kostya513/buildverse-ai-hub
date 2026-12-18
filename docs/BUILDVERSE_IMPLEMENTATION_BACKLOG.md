@@ -116,3 +116,14 @@ The active slice is IFC ingestion foundations plus market matching, trusted cata
 - The UI had an embedded static sample catalogue and simulated add-to-cart, order and supplier product submission. This was not a real commerce flow and did not use `ConstructionMarketRepository`.
 - The static catalogue and simulated commerce actions have been removed from the existing screen. Until a production catalogue source is connected, the UI must not display fabricated products, prices, inventory or completed transactions.
 - Remaining production work is explicit: production market gateway and durable storage, supplier identity/onboarding and verification, product/evidence ingestion, offer freshness and inventory confirmation, project-scoped cart/checkout/order lifecycle, payment/tax/shipping integrations, audit and permissions, then shared integration with BIM, estimate and СтройМакс. The local repository is not a production substitute.
+
+
+## Shared market API integration — 2026-12-19
+
+- [x] Define a production HTTP adapter behind the existing `ConstructionMarketRepository` port; no new marketplace UI or product store.
+- [x] Define the same-origin market API contract, session-based authorization expectations, tenant-scoped project reads and commercial data provenance requirements.
+- [x] Add adapter tests covering request behavior and failure handling.
+- [ ] Implement server routes and durable transactional market persistence; this repository currently has no verified backend service for these endpoints.
+- [ ] Implement supplier onboarding/verification, product evidence ingestion, offer freshness/inventory confirmation and audited publication.
+- [ ] Wire the existing Marketplace mini-app and BIM/estimate/СтройМакс to the same configured repository instance after server endpoints and authenticated composition are available.
+- [ ] Implement separate idempotent order/payment/shipping lifecycle endpoints and end-to-end acceptance tests; catalogue search must not imply a purchase.

@@ -47,3 +47,11 @@
 - Removed the simulated catalogue, fake prices, local-only cart/order completion and fake supplier product submission from the existing marketplace screen. The screen now states clearly that the production catalogue source is not connected and does not present sample commercial data as live offers.
 - Existing market domain models, validation, matching, BIM assignments and procurement use cases remain application/domain layers; they are not yet wired to a production catalogue API or persistence adapter. The localStorage market repository remains a test/development adapter only.
 - Next required work: define and implement the production market data gateway in the existing application composition, connect the existing marketplace screen to it, and use the same service from BIM/estimate/СтройМакс. No duplicate product store or second marketplace app is permitted.
+
+
+## Shared market API boundary — 2026-12-19
+
+- Added `HttpConstructionMarketRepository`, implementing the existing `ConstructionMarketRepository` port against a documented same-origin `/api/v1/market` contract. It sends authenticated same-origin requests, disables caching for commercial data, encodes identifiers, and surfaces API failures without local fallback.
+- Added adapter tests for search, offer lookup, tenant identity handling, missing products, API failures and requirement writes.
+- Added `docs/BUILDVERSE_MARKET_API_CONTRACT.md` with endpoint, security, tenancy, commercial provenance and error-response requirements.
+- This is a client transport boundary and API contract, not a live backend. The repository currently has no verified server routes or durable production market database; the adapter cannot return real data until those server components are implemented and deployed.
