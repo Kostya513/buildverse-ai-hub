@@ -92,3 +92,20 @@
 - Rewrote README and backend-independence decision to establish vendor-neutral application ports and a clearly labelled local-demo runtime.
 - Runtime removal is NOT complete: auth/session, chat, profile, settings, partner, privacy and storage modules still contain direct Supabase dependencies and must be migrated before deleting the SDK/client and migrations.
 - Latest verified CI before this removal work: run 50339657150 on commit f56f627 completed successfully. New commits require fresh CI validation.
+
+
+## 2026-12-18 — Supabase removal implementation and CI
+
+- Migrated `useAuth` to a clearly identified local demo identity. Registration and sign-in return explicit unavailable errors; this is not production authentication.
+- Migrated `useChats` to `LocalConversationRepository` for local conversation and message workflows.
+- Removed remote session restoration from `App.tsx` and deleted `useSessionRestore.tsx`.
+- Migrated profile and settings persistence to local profile/preferences storage. Password changes and avatar uploads are explicitly unavailable without a backend/storage service.
+- Partner applications and support/privacy contact actions no longer claim remote submission; partner/support requests are local drafts, and remote-only privacy operations are explicitly unavailable.
+- Removed direct Supabase calls from HelpPage and StaticPage; static legal content is not fabricated when unpublished.
+- Removed Supabase client, generated database types, SDK dependency, npm lock entries, configuration, migrations and tracked environment files from the current branch tree.
+- Removed Bun lockfiles and standardized the repository on npm.
+- Added a persistent local-demo mode notice in the application shell.
+- CI run 50345484777 on commit `ca21afa31f9062c9be1f95c95f2ea999b4388188`: npm ci, TypeScript, ESLint, tests and production build all passed.
+- A previous CI attempt identified unresolved imports in HelpPage and StaticPage; both were fixed before the successful run.
+- Git history was not rewritten. Removing `.env` from the current tree does not erase historical blobs; credentials that may have been active must be rotated.
+- Remaining work: full no-network runtime verification, broader application-port extraction, production backend decision, actual auth/storage/API implementation, docs reconciliation and end-to-end testing.
