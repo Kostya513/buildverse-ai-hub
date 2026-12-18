@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -62,7 +63,7 @@ const densities = [
    REUSABLE COMPONENTS
    ═══════════════════════════════════════════ */
 const SettingsCard = ({ title, icon: Icon, badge, children }: {
-  title: string; icon: any; badge?: string; children: React.ReactNode;
+  title: string; icon: LucideIcon; badge?: string; children: React.ReactNode;
 }) => (
   <div className="glass-card rounded-2xl p-5">
     <div className="flex items-center gap-2 mb-4">
@@ -146,26 +147,26 @@ const ProfileSection = () => {
     if (profile) {
       setForm((prev) => ({
         ...prev,
-        first_name: (profile as any).first_name || "",
-        last_name: (profile as any).last_name || "",
+        first_name: profile.first_name || "",
+        last_name: profile.last_name || "",
         display_name: profile.display_name || "",
-        phone: (profile as any).phone || "",
-        backup_email: (profile as any).backup_email || "",
-        bio: (profile as any).bio || "",
+        phone: profile.phone || "",
+        backup_email: profile.backup_email || "",
+        bio: profile.bio || "",
         inn: profile.inn || "",
         ogrn: profile.ogrn || "",
-        company_name: (profile as any).company_name || "",
-        kpp: (profile as any).kpp || "",
-        legal_address: (profile as any).legal_address || "",
-        actual_address: (profile as any).actual_address || "",
-        ceo_name: (profile as any).ceo_name || "",
-        bank_name: (profile as any).bank_name || "",
-        bik: (profile as any).bik || "",
-        bank_account: (profile as any).bank_account || "",
-        theme: (profile as any).theme || "system",
-        accent_color: (profile as any).accent_color || "emerald",
-        ui_density: (profile as any).ui_density || "standard",
-        profile_visibility: (profile as any).profile_visibility || "private",
+        company_name: profile.company_name || "",
+        kpp: profile.kpp || "",
+        legal_address: profile.legal_address || "",
+        actual_address: profile.actual_address || "",
+        ceo_name: profile.ceo_name || "",
+        bank_name: profile.bank_name || "",
+        bik: profile.bik || "",
+        bank_account: profile.bank_account || "",
+        theme: profile.theme || "system",
+        accent_color: profile.accent_color || "emerald",
+        ui_density: profile.ui_density || "standard",
+        profile_visibility: profile.profile_visibility || "private",
       }));
     }
   }, [profile]);
@@ -313,7 +314,7 @@ const ProfileSection = () => {
         accent_color: form.accent_color,
         ui_density: form.ui_density,
         profile_visibility: form.profile_visibility,
-      } as any)
+      })
       .eq("user_id", user.id);
     if (error) toast.error("Ошибка сохранения");
     else {
@@ -469,7 +470,7 @@ const ProfileSection = () => {
               </span>
             </div>
           </div>
-          <VerificationBadge status={(profile as any)?.verification_status || "none"} />
+          <VerificationBadge status={profile?.verification_status || "none"} />
         </div>
       </SettingsCard>
 
@@ -690,9 +691,22 @@ const SubscriptionSection = () => {
 /* ═══════════════════════════════════════════
    SECTION: NOTIFICATIONS
    ═══════════════════════════════════════════ */
+interface NotificationPreferences {
+  email_system: boolean;
+  email_security: boolean;
+  email_projects: boolean;
+  email_finance: boolean;
+  email_marketing: boolean;
+  push_enabled: boolean;
+  sms_security: boolean;
+  digest_frequency: string;
+}
+
+type NotificationToggleKey = Exclude<keyof NotificationPreferences, "digest_frequency">;
+
 const NotificationsSection = () => {
   const { user } = useAuth();
-  const [prefs, setPrefs] = useState({
+  const [prefs, setPrefs] = useState<NotificationPreferences>({
     email_system: true,
     email_security: true,
     email_projects: true,
@@ -715,14 +729,14 @@ const NotificationsSection = () => {
       .then(({ data }) => {
         if (data) {
           setPrefs({
-            email_system: (data as any).email_system ?? true,
-            email_security: (data as any).email_security ?? true,
-            email_projects: (data as any).email_projects ?? true,
-            email_finance: (data as any).email_finance ?? true,
-            email_marketing: (data as any).email_marketing ?? false,
-            push_enabled: (data as any).push_enabled ?? false,
-            sms_security: (data as any).sms_security ?? false,
-            digest_frequency: (data as any).digest_frequency ?? "daily",
+            email_system: data.email_system ?? true,
+            email_security: data.email_security ?? true,
+            email_projects: data.email_projects ?? true,
+            email_finance: data.email_finance ?? true,
+            email_marketing: data.email_marketing ?? false,
+            push_enabled: data.push_enabled ?? false,
+            sms_security: data.sms_security ?? false,
+            digest_frequency: data.digest_frequency ?? "daily",
           });
         }
         setLoaded(true);
@@ -734,15 +748,19 @@ const NotificationsSection = () => {
     setSaving(true);
     const { error } = await supabase
       .from("notification_preferences")
-      .upsert({ user_id: user.id, ...prefs } as any, { onConflict: "user_id" });
+      .upsert({ user_id: user.id, ...prefs }, { onConflict: "user_id" });
     if (error) toast.error("Ошибка сохранения");
     else toast.success("Настройки уведомлений сохранены");
     setSaving(false);
   };
 
-  const toggle = (key: string) => setPrefs((p) => ({ ...p, [key]: !(p as any)[key] }));
+  const toggle = (key: NotificationToggleKey) => setPrefs((p) => ({ ...p, [key]: !p[key] }));
 
-  const notifGroups = [
+  const notifGroups: Array<{
+    title: string;
+    icon: LucideIcon;
+    items: Array<{ key: NotificationToggleKey; label: string; desc: string }>;
+  }> = [
     { title: "Email", icon: Mail, items: [
       { key: "email_system", label: "Системные", desc: "Обновления платформы, технические работы" },
       { key: "email_security", label: "Безопасность", desc: "Входы, смена пароля" },
@@ -776,7 +794,7 @@ const NotificationsSection = () => {
                   <p className="text-sm text-foreground">{item.label}</p>
                   <p className="text-[10px] text-muted-foreground">{item.desc}</p>
                 </div>
-                <Switch checked={(prefs as any)[item.key]} onCheckedChange={() => toggle(item.key)} />
+                <Switch checked={prefs[item.key]} onCheckedChange={() => toggle(item.key)} />
               </div>
             ))}
           </div>
