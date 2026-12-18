@@ -31,7 +31,7 @@ export const DEFAULT_DOCUMENT_FILE_POLICY: DocumentFilePolicy = {
 };
 
 export const sanitizeDocumentFileName = (fileName: string): string => {
-  const normalized = fileName.normalize("NFKC").replace(/[\\/\\\\]/g, "_").replace(/[\\u0000-\\u001f\\u007f]/g, "").trim();
+  const normalized = fileName.normalize("NFKC").replace(/[\\/\\\\]/g, "_").replace(/[\u0000-\u001f\u007f]/g, "").trim();
   if (!normalized || normalized === "." || normalized === "..") throw new Error("Document file name is invalid");
   return normalized.slice(0, 180);
 };
