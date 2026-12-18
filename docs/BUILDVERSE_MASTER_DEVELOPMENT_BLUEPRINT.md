@@ -46,17 +46,17 @@ The following are findings from the primary static review of the repository and 
 | Area | Observed state | Classification |
 |---|---|---|
 | Frontend | React 18, TypeScript, Vite, React Router, Tailwind, Radix/shadcn | Existing foundation |
-| State/data | Zustand, TanStack Query, Supabase JS | Existing foundation |
+| State/data | Zustand, TanStack Query, application-owned repositories | Existing foundation; backend migration in progress |
 | 3D | Three.js, React Three Fiber, Drei | Existing visualization foundation |
-| Auth | Supabase Auth provider, profile/session flow | Exists; needs failure/race/security tests |
-| Chat | Chat/messages persisted in Supabase | Partial |
+| Auth | Explicit local demo identity; no production auth provider | Local-only; production authentication not implemented |
+| Chat | LocalConversationRepository behind application-owned port | Local-only persistence; production shared storage not implemented |
 | СтройМакс | Reviewed UI response path uses fixed text and timeout; no verified LLM/tool runtime in that path | Mock/placeholder |
 | BIM | Viewer builds demo geometry; no verified IFC pipeline/canonical element model | Missing core |
 | Export | Export modal creates JSON-like mock payload, not verified IFC/RVT/DWG exchange | Misrepresented capability risk |
 | Digital passport | Local demo datasets for documents/equipment/history | Mock/partial |
 | Estimate | Local demo line items and client-side totals | Mock/partial |
 | Other modules | Some local mock data; CRUD, permissions and external workflows not yet traced end-to-end | Unknown/partial |
-| Database | Supabase migrations and RLS policies exist | Requires complete policy review |
+| Data backend | No backend provider selected or included | Requires architecture decision, server-side authorization and operational design |
 | Storage | Existing migration creates public `uploads` bucket and broad read behavior | Security risk |
 | Secrets | A tracked `.env` file exists in repository history/current tree; contents were not opened | Critical owner action |
 | Tests | The reviewed test is a placeholder assertion | Insufficient |
@@ -65,7 +65,7 @@ The following are findings from the primary static review of the repository and 
 
 ### Known security and delivery caveats
 
-- The security-hardening SQL migration in this branch is committed as a file only. It has **not** been applied to local, staging or production Supabase.
+- Supabase migrations, client, generated types and SDK have been removed from the current branch. No remote database was connected or modified.
 - Adding `.env` patterns to `.gitignore` does not untrack a previously committed file and does not erase Git history.
 - Any real credentials ever committed must be rotated. History rewriting requires a separate coordinated operation.
 - Changing the Storage bucket to private without tracing every upload/download path may break existing user flows.
@@ -81,7 +81,7 @@ The following are findings from the primary static review of the repository and 
 1. **Experience:** role-based workspace, project workspace, model workspace, agent workspace, mobile field experience.
 2. **Application:** use cases, commands, queries, validation, authorization gates and workflow orchestration.
 3. **Domain:** identity/tenancy, projects, BIM/assets, CDE, coordination, cost, schedule, procurement, marketplace, investments, operations and AI.
-4. **Integration:** Supabase/PostgreSQL, object storage, LLM providers, IFC processors, geospatial sources, ERP/CRM, payment providers and webhooks.
+4. **Integration:** provider-neutral backend contracts, object storage, LLM providers, IFC processors, geospatial sources, ERP/CRM, payment providers and webhooks. Select providers behind application-owned adapters.
 5. **Platform operations:** CI/CD, secrets, observability, queues, backups, restore, security monitoring and support tooling.
 
 ### 3.2 Bounded contexts
@@ -309,7 +309,7 @@ Targets for uptime, response time, model size, concurrency, recovery point/time 
 2. One coherent task per change set; use descriptive commits.
 3. Every database change includes migration, forward test, rollback/compatibility plan and staging evidence.
 4. Never print secrets into chat, issues, logs or documentation.
-5. Never change remote Supabase production state without explicit environment confirmation, backup and approval.
+5. Never mutate any remote production data without explicit environment confirmation, backup and approval.
 6. Do not remove a screen or flow until its dependencies and replacement are verified.
 7. Mark demo fixtures and non-production functionality clearly.
 8. Every feature has acceptance criteria and tests at the appropriate layer.
@@ -344,7 +344,7 @@ Until these decisions are made, build abstractions and testable pilot capabiliti
 | P0 | Secret exposure response | Owner-confirmed rotation and history remediation plan |
 | P0 | Full repository inventory | File/module/route/data-flow register |
 | P0 | Build baseline | Clean install, typecheck, lint, tests, build results |
-| P0 | Supabase security review | Table/policy/storage matrix and adversarial tests |
+| P0 | Backend security architecture | Identity, tenant/project access, private storage, auditability and adversarial tests for the provider selected later |
 | P0 | Staging environment | Isolated project, migrations, backup and restore evidence |
 | P1 | Domain/API contracts | Canonical entities, commands, events and ADRs |
 | P1 | Project core | Real tenant-safe project/member workflows |
