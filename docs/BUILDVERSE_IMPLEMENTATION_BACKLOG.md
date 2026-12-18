@@ -1,18 +1,94 @@
+# BUILDVERSE — Implementation Backlog
 
+**Working branch:** `buildverse/architecture-foundation`  
+**Updated:** 2026-12-18  
+**Rule:** status describes committed code only; target architecture is not delivery evidence.
 
-**BV-BIM-IFC-003 first adapter slice:** added an injected web-ifc API adapter that opens/closes real IFC models, enumerates actual entity records, indexes IfcElement plus spatial-root entities, retains GlobalIds/type/name/description and reports missing IDs. It intentionally does not claim property-set, quantity-set, material, spatial-parent or geometry extraction; those remain explicit next slices. The package dependency is not yet installed or wired into the runtime.
+## Delivery sequence
 
+### BV-PLATFORM — Product and application foundation
+- [x] Establish a modular, domain-oriented application foundation.
+- [x] Keep the working implementation isolated from `main`.
+- [ ] Complete production identity, organization tenancy, server-side authorization and audit infrastructure.
+- [ ] Select and implement the production persistence, object-storage and job-processing architecture. Supabase is excluded from the current solution.
 
-**BV-BIM-IFC-004 first data extraction slice:** the adapter now requests recursive IFC property/type-property sets and material associations per indexed element, normalizes supported single-value properties and common quantity value fields, and maps spatial hierarchy parents back to IFC GlobalIds. Quantities without explicit units remain unitless; no project-unit inference or conversion is performed. Real IFC fixture verification and pinned package wiring remain pending.
+### BV-BIM — IFC/BIM core
+- [x] Define canonical BIM model, revision, element and GlobalId contracts.
+- [x] Add IFC header preflight and supported-schema classification.
+- [x] Add provider-neutral IFC parser port and import orchestration.
+- [x] Add injected web-ifc adapter slices for entity metadata, property/quantity sets, material associations, spatial links and opt-in geometry extraction.
+- [x] Add geometry-buffer validation and a Three.js conversion bridge.
+- [ ] Pin and install a verified web-ifc version with reproducible lockfile changes.
+- [ ] Build a licensed IFC fixture corpus covering IFC2X3, IFC4 and IFC4.3; test real-world exporter variations and unsupported constructs.
+- [ ] Persist immutable source IFC bytes, checksums, model revisions, import reports and derived geometry assets.
+- [ ] Connect imported model state and geometry to Viewer3D; implement GlobalId selection, properties, visibility, viewpoints and disposal.
+- [ ] Add model revision comparison, unit/classification handling and measurable large-model performance budgets.
 
+### BV-MKT — Construction Store and supplier market
+- [x] Define supplier, product, offer and BIM material-requirement domain contracts.
+- [x] Validate offer provenance, price/currency/unit, validity window, region and availability fields.
+- [x] Implement deterministic requirement-to-product/offer matching with explicit blockers and review states.
+- [x] Add a local prototype repository and supplier-specific RFQ draft generation.
+- [ ] Implement production catalogue ingestion, supplier identity verification, catalogue versioning and technical-document evidence.
+- [ ] Integrate authorized supplier/manufacturer feeds and controlled quote uploads; never assume every supplier has an API.
+- [ ] Implement price/availability freshness, regional delivery, tax basis, lead time and quote lifecycle.
+- [ ] Implement procurement permissions, approvals, audit events and idempotent external actions.
 
-**BV-BIM-IFC-005 geometry extraction slice:** added opt-in geometry streaming through `StreamAllMeshes`. Each placed geometry piece is copied out of WebAssembly memory into owned typed arrays before its native geometry handle is deleted and before the IFC model closes. Pieces retain source GlobalId, geometry express ID/type, color metadata and column-major placement transform. Geometry is opt-in (`includeGeometry`) because full mesh data can be memory intensive; it is not yet persisted or rendered in the application. Quantity-set normalization also resolves numeric IFC type codes through the parser API.
+### BV-BIM-MKT — BIM-to-market relationship
+- [x] Generate procurement takeoff from approved BIM material requirements and compatible offers.
+- [x] Generate draft RFQs without sending them.
+- [ ] Create versioned element-to-product/assembly assignments with proposed/approved/rejected states.
+- [ ] Support multiple product assignments per BIM element for layered assemblies and component breakdowns.
+- [ ] Preserve the exact catalogue/specification snapshot used by an approved design and estimate.
+- [ ] Recalculate quantities, cost and affected engineering checks when a proposed product changes.
+- [ ] Require authorized human approval for changes to approved model specifications; never silently substitute products.
 
+### BV-DESIGN — AI-assisted design-to-BIM
+- [ ] Define a structured design brief: purpose, site, dimensions, budget, climate, style, performance targets, constraints and user preferences.
+- [ ] Generate traceable design options with assumptions, evidence, uncertainty and unresolved decisions.
+- [ ] Connect design decisions to BIM objects, assemblies, requirements and approved catalogue items.
+- [ ] Support residential, interior, commercial, industrial and high-rise project profiles without claiming automated engineering sign-off.
+- [ ] Provide interactive model review, comparison and a clear approval workflow.
 
-**BV-BIM-IFC-004 correctness refinement:** web-ifc's helper returns either instance-level definitions or type-level definitions depending on the `includeTypeProperties` / `includeTypeMaterials` flag; it does not combine them in one call. The adapter now explicitly requests both sets and merges them, avoiding loss of instance properties/materials when type inheritance is enabled.
+### BV-COST — Quantity, estimate and cost intelligence
+- [x] Define BIM quantity takeoff and procurement requirement flow.
+- [ ] Add explicit unit conversion rules, rounding, waste factors and quantity provenance.
+- [ ] Separate indicative reference prices, current supplier offers, approved commitments and actual transactions.
+- [ ] Produce a revisioned estimate with line-level source, timestamp, currency, tax, region, delivery and validity.
+- [ ] Reconcile purchase orders, invoices, deliveries and actual costs against the approved estimate.
 
+### BV-KNOWLEDGE — Evidence-based knowledge engine
+- [ ] Store source, author/publisher, publication date, retrieval date, region, version, license and confidence for each evidence item.
+- [ ] Maintain versioned knowledge packages and review/expiry workflows; do not allow uncontrolled self-modification of model weights or rules.
+- [ ] Track standards and regulatory applicability by jurisdiction and project date.
+- [ ] Distinguish verified facts, supplier claims, user inputs, estimates and AI-generated hypotheses.
+- [ ] Expose citations and uncertainty to the agent and user.
 
-**BV-BIM-IFC-006 import-boundary hardening:** exposed opt-in geometry extraction through the application use case and added validation for asset-to-element identity, unique keys, mesh handles, 4x4 finite transforms, vertex/index buffer shape and index bounds, and element-to-asset references. Geometry remains optional and is never silently requested for metadata-only imports.
+### BV-AGENT — СтройМакс and agent orchestration
+- [ ] Implement provider-neutral LLM and tool interfaces, persisted agent runs and bounded planning.
+- [ ] Build specialist capabilities for design, BIM, engineering review, cost, market search and procurement preparation.
+- [ ] Enforce tenant/project scope, tool allowlists, budgets, rate limits and permission checks.
+- [ ] Require explicit confirmation for RFQ dispatch, orders, contract awards and approved-model changes.
+- [ ] Persist tool inputs/outputs, approvals and audit trail; support cancellation, retries and idempotency.
 
+### BV-CONSTRUCTION — Delivery and operations
+- [ ] Link schedule, work packages, field progress, issues, inspections, RFIs and change orders to BIM elements.
+- [ ] Capture actual deliveries, installed products, quality evidence and as-built revisions.
+- [ ] Deliver handover, digital passport, equipment registers and operations/maintenance workflows.
 
-**BV-BIM-IFC-007 viewer geometry bridge:** added a Three.js conversion boundary for imported IFC mesh pieces. It separates web-ifc interleaved position/normal tuples, applies the per-placement column-major transform, computes bounds, and retains GlobalId, asset key, express ID, IFC geometry type and source color in geometry metadata. Each piece remains independently disposable. This is a tested rendering adapter only; the demo Viewer3D is not yet wired to imported model state and real IFC fixture validation remains pending.
+### BV-UX — Premium user experience
+- [ ] Replace mock screens and hardcoded demo datasets with complete vertical workflows.
+- [ ] Provide role-based workspaces for owner, designer, engineer, contractor, supplier and operator.
+- [ ] Meet accessibility, responsive/mobile, observability and performance requirements.
+
+### BV-RELEASE — Production and commercialization
+- [ ] Complete security threat model, privacy review, backup/restore and incident response.
+- [ ] Complete legal, licensing, data-rights and jurisdictional compliance review.
+- [ ] Run end-to-end acceptance, load, resilience and penetration testing.
+- [ ] Establish support, billing, subscriptions, marketplace commissions and release operations.
+
+## Current verified position
+
+The active engineering slice is **BV-BIM: IFC ingestion and geometry bridge**, with early **BV-MKT / BV-BIM-MKT** domain foundations. The next critical proof is a real IFC file imported, persisted, rendered and selectable by GlobalId, then linked to a real catalogue product with traceable technical evidence and a defensible estimate.
+
+A successful CI run verifies the configured automated checks for that commit; it does not prove production readiness or real-world IFC interoperability.
