@@ -24,7 +24,7 @@ const offer: MarketOffer = {
 };
 const requirement: BimMaterialRequirement = {
   id: "req-a", ownerId: "owner-a", projectId: "project-a", modelRevisionId: "revision-a",
-  elementGlobalId: "0abcdefghijklmnopqrstuv", productCategory: "concrete",
+  elementGlobalId: "0abcdefghijklmnopqrstu", productCategory: "concrete",
   specification: { strengthClass: "C30/37" }, quantity: 12, unit: "m3", requiredBy: null, status: "draft",
 };
 const setup = () => {
