@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BimRevisionRepository, CommitBimRevisionInput } from "@/application/ports/BimRevisionRepository";
 import type { ImportIfcModelResult } from "@/application/use-cases/ImportIfcModel";
+import type { BimModelStatus } from "@/domain/bim/BimModel";
 import { persistImportedBimRevision } from "./PersistImportedBimRevision";
 
 const guid = "0A1_b2C3d4E5f6G7h8I9jK";
@@ -23,7 +24,7 @@ const setup = () => {
     return { outcome: "created" as const, model: {
       id: input.modelId, ownerId: input.ownerId, projectId: input.projectId, title: "Building",
       sourceDocumentId: input.revision.sourceDocumentId, currentRevisionId: input.revision.id,
-      status: input.revision.status === "failed" ? "failed" : input.revision.status === "queued" || input.revision.status === "processing" ? "importing" : input.revision.status,
+      status: (input.revision.status === "failed" ? "failed" : input.revision.status === "queued" || input.revision.status === "processing" ? "importing" : input.revision.status) as BimModelStatus,
       createdAt: input.revision.createdAt, updatedAt: input.revision.createdAt,
     }, revision: input.revision };
   });
