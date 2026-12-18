@@ -150,3 +150,14 @@ Status vocabulary:
 - Navigation integration: `LeftLauncher.tsx` and `CenterZone.tsx`.
 - Verification: GitHub Actions run 50349700312 on commit `0b92e0457f12ca10d5f2437d4a226d957bb547f2` passed npm ci, TypeScript, ESLint, tests and production build.
 - Limitations: this is metadata/revision management in local-demo mode. No binary file storage, upload/download, malware scanning, e-signature, legally binding approval, multi-user collaboration, server authorization or production audit service.
+
+
+## 11. CDE local binary storage integration (2026-12-18)
+
+- `src/application/ports/DocumentStorage.ts`: provider-neutral binary storage contract, file policy, name sanitization, size/MIME validation and SHA-256 checksum.
+- `src/infrastructure/local/IndexedDbDocumentStorage.ts`: IndexedDB adapter storing Blob data with owner/project checks and revision-scoped storage keys.
+- `src/infrastructure/local/DocumentStorage.test.ts`: policy and checksum unit tests.
+- `src/components/buildverse/DocumentsPage.tsx`: upload file as a new document revision and download a stored revision file.
+- `src/domain/documents/Document.ts` and `LocalDocumentRepository.ts`: caller-assigned revision ID support to keep blob and metadata linked.
+- Local-only limitation: no cross-device synchronization, server-side authorization, backup, app-managed encryption, malware scanning, legally binding approval or e-signature.
+- Final-head CI run 50354447240 is queued; verification is pending.
