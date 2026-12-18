@@ -67,7 +67,8 @@
     "three": "^0.170.0",
     "vaul": "^0.9.9",
     "zod": "^3.25.76",
-    "zustand": "^4.5.0"
+    "zustand": "^4.5.0",
+    "web-ifc": "0.0.81"
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",

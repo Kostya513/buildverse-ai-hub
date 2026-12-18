@@ -23,7 +23,8 @@ const setup = () => {
     return { outcome: "created" as const, model: {
       id: input.modelId, ownerId: input.ownerId, projectId: input.projectId, title: "Building",
       sourceDocumentId: input.revision.sourceDocumentId, currentRevisionId: input.revision.id,
-      status: input.revision.status, createdAt: input.revision.createdAt, updatedAt: input.revision.createdAt,
+      status: input.revision.status === "failed" ? "failed" : input.revision.status === "queued" || input.revision.status === "processing" ? "importing" : input.revision.status,
+      createdAt: input.revision.createdAt, updatedAt: input.revision.createdAt,
     }, revision: input.revision };
   });
   const revisions: BimRevisionRepository = {

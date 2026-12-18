@@ -29,7 +29,7 @@ import NotificationsPage from "./NotificationsPage";
 import { useAuth } from "@/hooks/useAuth";
 import type { useChats } from "@/hooks/useChats";
 
-const Viewer3D = lazy(() => import("./Viewer3D"));
+import IfcModelWorkspace from "./IfcModelWorkspace";
 
 /* ───── GEO TABS ───── */
 const geoTabs = [
@@ -241,7 +241,7 @@ const AIChatContent = ({ onNavigate, userRole, chatHook }: { onNavigate: (id: st
             </div>
           }
         >
-          <Viewer3D />
+          <IfcModelWorkspace />
         </Suspense>
 
         {/* ── OVERLAY ANIMATION ── */}

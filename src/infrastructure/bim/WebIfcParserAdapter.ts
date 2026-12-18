@@ -51,6 +51,7 @@ export interface WebIfcApi {
   CloseModel(modelId: number): void;
   GetModelSchema(modelId: number): string;
   GetVersion(): string;
+  SetWasmPath?(path: string, absolute?: boolean): void;
   GetAllLines(modelId: number): WebIfcVector<number>;
   GetLine(modelId: number, expressId: number, flatten?: boolean, inverse?: boolean): WebIfcLine;
   GetLineType(modelId: number, expressId: number): number;
@@ -68,6 +69,7 @@ export interface WebIfcParserOptions {
   batchSize?: number;
   /** Maximum number of elements whose property/material relations are read concurrently. */
   propertyConcurrency?: number;
+  wasmPath?: string;
 }
 
 const SPATIAL_TYPES = new Set([
@@ -167,17 +169,23 @@ export class WebIfcParserAdapter implements IfcParser {
   private readonly api: WebIfcApi;
   private readonly batchSize: number;
   private readonly propertyConcurrency: number;
+  private readonly wasmPath?: string;
 
   constructor(options: WebIfcParserOptions) {
     this.api = options.api;
     this.batchSize = Math.max(1, Math.floor(options.batchSize ?? 500));
     this.propertyConcurrency = Math.max(1, Math.min(32, Math.floor(options.propertyConcurrency ?? 8)));
+    this.wasmPath = options.wasmPath;
   }
 
   async parse(input: IfcParseInput): Promise<IfcParseResult> {
     if (!input.modelRevisionId.trim()) throw new Error("Model revision ID is required");
     if (input.signal?.aborted) throw new DOMException("IFC import was cancelled", "AbortError");
 
+    if (this.wasmPath) {
+      if (!this.api.SetWasmPath) throw new Error("The web-ifc API does not support explicit WASM asset configuration");
+      this.api.SetWasmPath(this.wasmPath, true);
+    }
     await this.api.Init();
     const modelId = this.api.OpenModel(input.bytes);
     if (modelId < 0) throw new Error("web-ifc could not open the IFC model");
