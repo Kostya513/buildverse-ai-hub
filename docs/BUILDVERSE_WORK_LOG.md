@@ -122,3 +122,14 @@
 - CI run 50347674642 on commit `b8eb051781bab51f6461e34cd650c42c39f38b96`: npm ci, TypeScript, ESLint, tests and production build all passed.
 - A first CI run caught an ES2020 library incompatibility in date formatting; it was corrected before the successful run.
 - Next: add project application use cases and lifecycle events, then document/CDE and BIM domain contracts; design organization membership and authorization before any production multi-user backend.
+
+
+## 2026-12-18 — Document Core foundation and CI
+
+- Added provider-neutral document domain types and the `DocumentRepository` application port.
+- Added `LocalDocumentRepository` with browser-local persistence, owner/project scoping, document creation, search, status changes, archive, revision history and optimistic revision conflict checks.
+- Added tests for persistence, owner/project isolation, metadata validation, revision workflow, stale updates, archive and search.
+- Added `DocumentsPage` and navigation integration: active-project document register, categories, statuses, search, new revisions and revision history.
+- UI explicitly identifies this as a local CDE prototype. Binary file storage, downloads, malware scanning, electronic signature, legally binding approval and multi-user collaboration are not implemented.
+- GitHub Actions run 50349700312 on commit `0b92e0457f12ca10d5f2437d4a226d957bb547f2`: npm ci, TypeScript, ESLint, tests and production build all passed.
+- Next: add a storage port and IndexedDB-backed binary storage adapter with injected test adapter; validate file type/size/name, calculate checksum, connect each binary to a document revision, then add approval/audit and BIM element references.
