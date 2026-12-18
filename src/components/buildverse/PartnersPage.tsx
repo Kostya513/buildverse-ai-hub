@@ -158,8 +158,8 @@ const PartnersPage = () => {
       if (error) throw error;
       toast({ title: "Сообщение отправлено!", description: "Мы свяжемся с вами в ближайшее время." });
       setContactTopic(""); setContactMessage(""); setContactFile(null);
-    } catch (e: any) {
-      toast({ title: "Ошибка", description: e.message, variant: "destructive" });
+    } catch (error: unknown) {
+      toast({ title: "Ошибка", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
       setContactLoading(false);
     }
