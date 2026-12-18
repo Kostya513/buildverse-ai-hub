@@ -1,0 +1,118 @@
+# BUILDVERSE — repository inventory and evidence register
+
+**Review date:** 2026-12-18  
+**Repository:** `Kostya513/buildverse-ai-hub`  
+**Branch:** `buildverse/architecture-foundation`  
+**Purpose:** track what has actually been inspected, what the code currently proves, and what remains to be traced. This is a working register, not a claim that every file has already been audited.
+
+## 1. Repository baseline
+
+- Primary static audit recorded 143 repository tree objects.
+- Application is a Vite/React/TypeScript frontend with Supabase integration.
+- Package scripts: `dev`, `build`, `build:dev`, `lint`, `test`, `test:watch`.
+- npm lockfile is present; a Bun lockfile is also present. The Bun lockfile is binary and was not decoded in this review.
+- CI workflow exists in the working branch and has been triggered by the latest documentation commit. At the time of this register, the run was still in progress; no pass/fail conclusion is recorded.
+
+## 2. Source files directly inspected in this cycle
+
+| Path | Evidence observed | Status / next inspection |
+|---|---|---|
+| `package.json` | React 18, Vite, TypeScript, Router, Zustand, TanStack Query, Supabase JS, Three.js/R3F, Vitest/Testing Library | Inspect tsconfig, Vite, ESLint, test setup and lockfile consistency |
+| `README.md` | Generic Lovable template, placeholder project ID and generic deployment instructions | Replace with product/developer/operator documentation after runtime facts are verified |
+| `src/App.tsx` | QueryClientProvider, AuthProvider, session restore bridge, router, toast providers | Trace auth/session lifecycle and route guards |
+| `src/main.tsx` | React root bootstrap and global stylesheet | Check error boundary, telemetry and startup failure UX |
+| `src/components/buildverse/CenterZone.tsx` | Main section registry and AI chat UI; reviewed send path persists user message then returns fixed text through timeout | Trace all sections and data flows; replace simulated agent with server runtime only after contracts/security |
+| `src/components/buildverse/Viewer3D.tsx` | Three.js house primitives, hardcoded object list, layer/section controls, export modal entry point | Replace data source with imported model only after IFC pipeline and canonical element schema |
+| `src/test/example.test.ts` | Placeholder `expect(true).toBe(true)` | Remove/replace with behavior and security tests |
+| `package-lock.json` | npm lockfile v3, root package manifest corresponds to package.json | Confirm clean npm ci and CI |
+| `supabase/config.toml` | Project ID is configured | Do not expose credentials; confirm environment mapping with owner before remote operations |
+
+## 3. Additional findings recorded in primary audit
+
+The following were inspected during the earlier primary static audit and summarized in `BUILDVERSE_TECHNICAL_AUDIT.md`; they still require deeper implementation-level and runtime validation:
+
+- `src/components/buildverse/DigitalPassportPage.tsx`: demo arrays for documents/equipment/history.
+- `src/components/buildverse/EstimatePage.tsx`: local estimate items and client-side calculations.
+- `src/components/buildverse/ExportModelModal.tsx`: mock JSON payload; not verified IFC/RVT/DWG exchange.
+- `src/hooks/useAuth` and session restore: auth exists; async profile/session error and race handling require tests.
+- `src/hooks/useChats`: persistence exists; complete transaction between user message, agent run, tools, result, retries and failure handling is not verified.
+- Supabase migrations: RLS exists for multiple tables; complete USING/WITH CHECK and tenant ownership review remains open.
+- Storage migration: public `uploads` bucket/read behavior observed; upload/download callers and object path ownership need full trace.
+- Public form insert policies: anti-spam, rate limits and abuse protection require review.
+- Tracked `.env`: contents were not opened. Owner must determine whether real secrets were ever committed and rotate them if so.
+
+## 4. Module status register
+
+Status vocabulary:
+- **Existing foundation:** implementation exists but not yet certified.
+- **Partial:** some real behavior exists, full lifecycle not established.
+- **Demo/mock:** behavior or data is demonstrative rather than production workflow.
+- **Not verified:** insufficient source inspection to make a claim.
+- **Missing core:** central required capability not found in reviewed implementation.
+
+| Module | Current evidence-based status | Required proof before calling production-ready |
+|---|---|---|
+| Authentication/profile | Existing foundation / partial | session recovery, error states, account lifecycle, security tests |
+| Organization/tenant management | Not verified | organizations, memberships, roles, invitations, server authorization |
+| Project workspace | Partial / not fully traced | persistent CRUD, project membership, activity and audit |
+| СтройМакс | Demo/mock in reviewed response path | real provider, orchestration, tools, approvals, tracing and evals |
+| Geo-intelligence | Not verified; UI surface exists | real geospatial sources, provenance, coverage and limitations |
+| 3D viewer | Demo/mock geometry | real IFC-derived geometry, properties and stable element IDs |
+| BIM/openBIM | Missing core in reviewed tree | IFC parser/pipeline, canonical model, revisions, validation, element graph |
+| CDE/documents | Not verified as complete lifecycle | private storage, revisions, approvals, checksum, audit |
+| Digital passport | Demo/mock data | real asset register, source documents, warranties and handover |
+| Estimate | Demo/mock calculations | versioned server calculation, BIM quantity links, traceable rate sources |
+| Schedule/progress | Not verified | baseline, dependencies, actuals, field records and audit |
+| Marketplace | Not verified end-to-end | supplier lifecycle, moderation, orders, disputes and legal terms |
+| Contractors | Not verified end-to-end | evidence-backed qualification, permissions, abuse controls |
+| Investments | Not verified | disclosures, permissions, legal model and financial risk controls |
+| Operations/FM | Not verified | asset/equipment records, maintenance and inspection lifecycle |
+| Notifications | UI/data presence needs trace | delivery provider, retries, preferences and idempotency |
+| Billing/entitlements | Not verified | provider integration, server-side entitlements and reconciliation |
+| Administration/support | Not verified | operator roles, audit, support and incident workflows |
+
+## 5. Required next inspection batches
+
+### Batch A — application topology
+- Obtain full source tree and route registry.
+- Inspect all page and module entry points.
+- Trace navigation IDs to rendered components.
+- Identify dead routes, duplicate implementations and unreachable code.
+- Record role-based visibility separately from server authorization.
+
+### Batch B — data and persistence
+- Inspect every Supabase migration in chronological order.
+- Build a table inventory: columns, constraints, indexes, foreign keys, RLS policies.
+- Map each frontend query/mutation to table, edge function or external API.
+- Identify mock fixtures, local-only state and unused schema.
+- Review generated database types for drift against migrations.
+
+### Batch C — security
+- Review every RLS policy for SELECT/INSERT/UPDATE/DELETE.
+- Test cross-user and cross-organization access.
+- Trace every Storage upload, download, preview and delete.
+- Review public forms, uploads, rate limits and abuse paths.
+- Inspect edge functions, secrets and CORS/auth checks.
+- Review Git history for secret exposure only through approved safe procedures; never print values.
+
+### Batch D — operational quality
+- Run clean install and all CI commands in a reproducible environment.
+- Inspect accessibility, responsive layouts and browser errors.
+- Add meaningful unit/integration/e2e tests.
+- Test failure modes: network loss, expired session, duplicate requests, invalid files, timeouts and provider outages.
+- Establish staging deployment, backup and restore.
+
+## 6. Evidence rules
+
+- A screen proves only that a screen exists.
+- A table proves only that a schema object exists.
+- A mock fixture proves no live integration.
+- A download with an extension does not prove a valid exchange format.
+- A passing unit test proves only the tested behavior.
+- A successful build does not prove secure or correct runtime behavior.
+- A migration committed to Git is not applied to a remote database.
+- A feature is marked **verified** only with source evidence plus relevant automated or staging evidence.
+
+## 7. Update log
+
+- 2026-12-18: initial register created from primary audit and direct reinspection of package manifest, README, app bootstrap, main AI chat path, 3D viewer, placeholder test and npm lockfile.
