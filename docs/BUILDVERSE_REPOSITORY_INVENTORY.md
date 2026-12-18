@@ -23,7 +23,10 @@
 ## Market and procurement
 - `src/domain/market/ConstructionMarket.ts`: supplier/product/offer/requirement contracts.
 - `src/domain/market/CatalogueSnapshot.ts`: immutable product specification snapshot, source provenance and evidence validation.
-- `src/application/ports/ProductCatalogueSnapshotRepository.ts`: immutable snapshot repository port; no persistence adapter yet.
+- `src/application/ports/ProductCatalogueSnapshotRepository.ts`: immutable snapshot repository port.
+- `src/infrastructure/local/LocalProductCatalogueSnapshotRepository.ts`: local prototype; rejects snapshot ID and product/version overwrites, returns detached copies.
+- `src/application/use-cases/ProposeBimProductAssignment.ts`: resolves catalogue version/snapshot ID from repository and requires exact product match plus current verified datasheet.
+- `src/application/use-cases/ProposeBimProductAssignment.test.ts`, `src/infrastructure/local/LocalProductCatalogueSnapshotRepository.test.ts`: proposal and persistence guardrail tests.
 - `src/domain/market/MarketMatching.ts`: deterministic matching and explicit review/blocker states.
 - `src/infrastructure/local/LocalConstructionMarketRepository.ts`: local market prototype; no live feeds.
 - `src/application/market/BimTakeoff.ts`, `src/application/use-cases/GenerateBimProcurementTakeoff.ts`: takeoff to draft requirements.
@@ -36,7 +39,7 @@
 - `src/application/ports/BimProductAssignmentReviewRepository.ts`: atomic compare-and-set + audit append contract.
 - `src/application/use-cases/ReviewBimProductAssignment.ts`: permission-checked approve/reject use case; requires audit-aware repository implementation.
 - Review authorization is injected. No production identity provider, role model or transactional review adapter is implemented.
-- Catalogue version and specification snapshot identifiers are still supplied by the proposal caller; trusted resolution remains outstanding.
+- Proposal use case resolves catalogue version and specification snapshot ID from the repository; local prototype only, production trusted ingestion and durable immutable storage remain outstanding.
 
 ## Limitations
 - IFC adapter tests with fake APIs do not replace integration tests against pinned web-ifc and representative real IFC fixtures.

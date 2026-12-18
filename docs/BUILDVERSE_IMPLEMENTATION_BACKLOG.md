@@ -27,6 +27,9 @@
 - [x] Local market prototype and supplier-specific RFQ drafts.
 - [x] Immutable product specification snapshot contract with provenance and evidence validation.
 - [x] Provider-neutral product catalogue snapshot repository port.
+- [x] Local immutable catalogue snapshot repository prototype with duplicate-version protection.
+- [x] BIM assignment proposal use case resolves catalogue version and snapshot ID from trusted repository data.
+- [x] Require exact product/specification match and a current verified technical datasheet before proposal creation.
 - [ ] Production catalogue ingestion, supplier verification and versioned technical evidence.
 - [ ] Verify evidence documents and maintain expiry/revocation status.
 - [ ] Authorized supplier feeds, controlled quote uploads, pricing and availability freshness.
@@ -41,7 +44,7 @@
 - [x] Require a rejection reason and disallow re-review of a non-proposed assignment.
 - [x] Local single-document review persistence prototype with expected-status guard and audit append; cross-tab/database transaction guarantees remain outstanding.
 - [ ] Production transactional review persistence with database compare-and-set and durable audit append.
-- [ ] Resolve catalogue versions and specification snapshots from a trusted catalogue service.
+- [ ] Replace local catalogue snapshot prototype with durable immutable storage and trusted ingestion.
 - [ ] Enforce server-side role/organization/project permissions and independent-review policy.
 - [ ] Link approved assignments to BIM UI, assemblies, quantity recalculation and estimate revisions.
 - [ ] Reconcile offer expiry/price changes; re-approval required before changing approved assignments.
