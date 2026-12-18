@@ -12,9 +12,9 @@ const HEADER_SCAN_LIMIT = 64 * 1024;
 
 const classifySchema = (schema: string): IfcSchemaFamily => {
   const normalized = schema.trim().toUpperCase();
-  if (normalized.startsWith("IFC2X3")) return "IFC2X3";
-  if (normalized === "IFC4" || /^IFC4_(ADD[0-9]+|ADD[0-9]+_TC[0-9]+)$/.test(normalized)) return "IFC4";
-  if (normalized.startsWith("IFC4X3")) return "IFC4X3";
+  if (/^IFC2X3(?:_TC1)?$/.test(normalized)) return "IFC2X3";
+  if (/^IFC4(?:_ADD[12](?:_TC1)?)?$/.test(normalized)) return "IFC4";
+  if (/^IFC4X3(?:_ADD[12](?:_TC1)?)?$/.test(normalized)) return "IFC4X3";
   return "unsupported";
 };
 
@@ -29,15 +29,20 @@ export const inspectIfcHeader = (bytes: Uint8Array): IfcHeaderInspection => {
 
   const inspected = bytes.subarray(0, Math.min(bytes.byteLength, HEADER_SCAN_LIMIT));
   const text = new TextDecoder("utf-8").decode(inspected).replace(/^\uFEFF/, "");
-  const headerStart = text.search(/ISO-10303-21\s*;/i);
-  if (headerStart < 0) throw new Error("Missing ISO-10303-21 STEP file signature");
+  const signatureStart = text.search(/ISO-10303-21\s*;/i);
+  if (signatureStart < 0) throw new Error("Missing ISO-10303-21 STEP file signature");
 
-  const headerEnd = text.search(/ENDSEC\s*;/i);
-  if (headerEnd < 0 || headerEnd < headerStart) {
+  const afterSignature = text.slice(signatureStart);
+  const headerStartMatch = /\bHEADER\s*;/i.exec(afterSignature);
+  if (!headerStartMatch) throw new Error("Missing IFC HEADER section");
+  const headerContentStart = signatureStart + headerStartMatch.index + headerStartMatch[0].length;
+  const headerRemainder = text.slice(headerContentStart);
+  const headerEndMatch = /\bENDSEC\s*;/i.exec(headerRemainder);
+  if (!headerEndMatch) {
     throw new Error("Incomplete IFC header: HEADER section terminator not found");
   }
 
-  const header = text.slice(headerStart, headerEnd);
+  const header = headerRemainder.slice(0, headerEndMatch.index);
   const schemaMatch = header.match(/FILE_SCHEMA\s*\(\s*\(\s*'([^']+)'/i);
   if (!schemaMatch?.[1]) throw new Error("IFC header does not declare FILE_SCHEMA");
 

@@ -1,3 +1,3 @@
 
 
-**BV-BIM-IFC-002 hardening (2026-12-18):** Checksum and parser dependencies receive defensive copies of source bytes; regression coverage proves the caller's original IFC buffer remains unchanged even if an injected provider mutates its input. Concrete parser and persistence remain open.
+**IFC header gate hardening:** schema family classification now accepts only explicit IFC2X3/IFC4/IFC4X3 release identifiers (including known TC1 forms) rather than arbitrary prefix matches. Header parsing requires the actual HEADER section and finds its ENDSEC only after that section begins; regression tests cover lookalike schema names and malformed section boundaries.
