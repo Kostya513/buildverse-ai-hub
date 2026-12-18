@@ -115,3 +115,83 @@ A candidate is adopted only after:
 6. a fallback or migration strategy that preserves original IFC and revision identity.
 
 The immediate implementation order remains: validate parser/WASM feasibility; import and test real IFC fixtures; extract complete semantic/spatial data and geometry; persist revision-linked BIM records; establish a real viewer pipeline; then add IDS/BCF, federated coordination, model comparison, GIS/point clouds and 4D/5D links. This is a staged delivery plan, not a claim that these capabilities already exist.
+
+
+## BIM ↔ AI ↔ physical construction market integration
+
+This is a first-class product capability, not a later marketplace widget. BUILDVERSE must connect model intent and quantified demand to real products, suppliers, contractors, service providers, availability, logistics and commercial terms. The BIM model provides structured context; market records provide time-stamped external facts; СтройМакс orchestrates discovery and decision support.
+
+### Core relationship
+
+`Project → ModelRevision → Element(GlobalId) → Requirement → Quantity/Specification → MarketOffer → Supplier/Contractor → Quote/Order → Delivery/Work → Acceptance → As-built evidence`
+
+Every link must be traceable to a project and, where relevant, an immutable model revision. Market offers must never overwrite design intent or silently alter the BIM source.
+
+### Market domain services
+
+1. **Product and material catalogue:** normalized product identities, manufacturer, brand, model/SKU, technical datasheets, certificates/declarations, standards, dimensions, material composition, performance properties, compatible systems, unit of measure and lifecycle status.
+2. **Supplier directory:** verified legal/business identity, service geography, contacts, capabilities, delivery regions, commercial terms, reputation signals and verification status.
+3. **Live offer and price intelligence:** supplier-specific price, currency, VAT/tax basis, unit, minimum order, volume tiers, validity period, stock/lead time, delivery terms, quote timestamp and source/provenance. A displayed price must always show its date, unit, tax basis and availability confidence.
+4. **Contractor and service marketplace:** trades, scopes, qualifications, licenses/certifications where applicable, capacity, geography, work examples, insurance/guarantees, availability windows and bid/quote workflows.
+5. **Procurement and logistics:** bills of quantities, requests for quotation, comparable bids, purchase orders, substitutions, delivery schedules, shipment/receipt records, shortages, returns and acceptance.
+6. **Cost intelligence:** estimate line items, regional price books, labor/equipment rates, historical transactions and forecast ranges. Distinguish indicative benchmark prices from supplier-confirmed quotes and executed contract prices.
+7. **Technical compliance:** match requirements to product properties and evidence; flag missing certificates, incompatible dimensions, standards or performance ratings. Never infer compliance solely from marketing text.
+
+### BIM-aware matching and substitution
+
+A BIM element or material layer can generate a structured demand specification from IFC properties, quantities and project rules. Matching should be constraint-based and explainable:
+- mandatory constraints: performance, fire/safety rating, structural class, dimensions/tolerances, applicable standards, environmental conditions and approved design requirements;
+- commercial constraints: budget, currency, tax basis, delivery location, lead time, minimum order and availability;
+- preferences: manufacturer, sustainability indicators, local sourcing, warranty, service level and lifecycle cost.
+
+Substitutions are proposals, not automatic model edits. СтройМакс must show the exact property differences, quantity/cost/time impact, supporting documents and approval path. A qualified project participant approves any design-affecting substitution; the accepted decision is recorded against the model revision and change history.
+
+### СтройМакс agent workflows
+
+- **Takeoff agent:** derive quantities from validated model elements, account for units, waste factors and calculation rules, and cite the source elements/revision.
+- **Specification agent:** turn design requirements into normalized product/service requirements and identify missing data.
+- **Sourcing agent:** search connected catalogues and supplier feeds, normalize offers and request quotes where permitted.
+- **Estimator agent:** calculate comparable material, labor, equipment, logistics and tax components; show assumptions and confidence.
+- **Compliance agent:** compare product evidence with project requirements and flag gaps for human review.
+- **Procurement agent:** prepare RFQs, compare bids, draft procurement packages and track delivery milestones.
+- **Market intelligence agent:** monitor price/availability changes and identify budget or schedule exposure.
+- **Coordinator agent:** orchestrate specialist agents, maintain shared task context and present one traceable recommendation.
+
+Agents may read authorized data and prepare drafts. Sending RFQs, committing purchases, changing approved specifications, awarding contracts or changing model data requires explicit user authorization and permission checks. All tool calls, evidence, decisions and resulting changes are auditable.
+
+### Data integration and trust
+
+- Connect supplier/manufacturer APIs, distributor catalogues, ERP/PIM systems, contractor systems, public price references and user-uploaded quotations through provider adapters. Do not assume every supplier has an API; support structured imports and controlled manual offers.
+- Normalize units, currencies, VAT/tax treatment, product identifiers, regional availability and terminology. Retain the original source payload/document and mapping provenance.
+- Maintain offer history rather than replacing old prices. Record `observedAt`, `validUntil`, source, region, currency, unit, tax basis and verification state.
+- Separate catalogue facts, supplier claims, independently verified certificates, user-submitted quotations and executed transaction data.
+- Add duplicate detection and product identity resolution without collapsing distinct SKUs or technically non-equivalent products.
+- Respect supplier terms, data licenses, privacy, competition rules and commercial confidentiality. Do not scrape restricted sources or expose one customer's negotiated prices to another.
+- Marketplace ranking must disclose relevant criteria and sponsored placement; commercial incentives must not override technical compliance or user-selected constraints.
+
+### Commercial loop and measurable outcomes
+
+The platform should close the loop from model to market and back to the project:
+1. BIM-derived demand and quantity takeoff;
+2. specification and compliant product/service discovery;
+3. supplier quote collection and transparent comparison;
+4. budget and schedule impact analysis;
+5. user-approved procurement or contractor selection;
+6. delivery/work progress and acceptance;
+7. actual cost, substitutions and as-built evidence linked back to project elements.
+
+Measure quantity coverage, quote response time, price freshness, offer comparability, specification compliance, procurement lead-time variance, budget variance, delivery reliability and realized savings. Do not claim savings without a defensible baseline and transaction evidence.
+
+### Implementation sequence
+
+Build stable domain contracts before connecting multiple marketplaces:
+1. define product, supplier, offer, service capability, quote, RFQ and procurement domain models and repository ports;
+2. implement unit/currency/tax normalization and time-stamped offer provenance;
+3. connect BIM quantities and element requirements to a draft bill of quantities;
+4. build a deterministic matching/comparison engine with explainable rules;
+5. introduce one controlled catalogue/feed adapter and one quotation-import path as vertical slices;
+6. add agent orchestration with permissioned read/draft/execute tool scopes;
+7. add RFQ, procurement, delivery and actual-cost feedback loops;
+8. expand supplier integrations by region and category based on real demand.
+
+This capability is part of the target architecture. It is not yet implemented merely because it is documented; every connector, price feed, matching rule and transaction workflow must be delivered and tested independently.
