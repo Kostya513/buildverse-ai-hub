@@ -9,7 +9,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 
 const specializations = [
@@ -74,36 +73,17 @@ const PartnersPage = () => {
   const [contactLoading, setContactLoading] = useState(false);
 
   useEffect(() => {
-    if (user) {
-      supabase
-        .from("partner_applications")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .then(({ data }) => {
-          if (data && data.length > 0) setExistingApp(data[0]);
-        });
-    }
-  }, [user]);
+    try {
+      const raw = localStorage.getItem("buildverse:local-partner-application:v1");
+      if (raw) setExistingApp(JSON.parse(raw));
+    } catch { localStorage.removeItem("buildverse:local-partner-application:v1"); }
+  }, []);
 
   const toggleRegion = (r: string) => {
     setRegions((prev) => prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]);
   };
 
-  const uploadFiles = async (filesToUpload: File[]): Promise<string[]> => {
-    const urls: string[] = [];
-    for (const file of filesToUpload) {
-      const ext = file.name.split(".").pop();
-      const path = `${user!.id}/partners/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-      const { error } = await supabase.storage.from("uploads").upload(path, file);
-      if (!error) {
-        const { data } = supabase.storage.from("uploads").getPublicUrl(path);
-        urls.push(data.publicUrl);
-      }
-    }
-    return urls;
-  };
+  const uploadFiles = async (_filesToUpload: File[]): Promise<string[]> => [];
 
   const handleSubmit = async () => {
     if (!user) { toast({ title: "Войдите в аккаунт для подачи заявки", variant: "destructive" }); return; }
@@ -111,27 +91,15 @@ const PartnersPage = () => {
 
     setLoading(true);
     try {
-      const fileUrls = files.length > 0 ? await uploadFiles(files) : [];
-
-      const { error } = await supabase.from("partner_applications").insert({
-        user_id: user.id,
-        inn,
-        company_name: companyName,
-        legal_address: legalAddress,
-        specialization,
-        regions,
-        contact_email: user.email,
-        file_urls: fileUrls,
-        status: "pending",
-      });
-
-      if (error) throw error;
-
-      toast({ title: "Заявка принята!", description: "Менеджер свяжется с вами в течение 24 часов." });
+      const draft = {
+        user_id: user.id, inn, company_name: companyName, legal_address: legalAddress,
+        specialization, regions, contact_email: user.email, status: "local_draft",
+        created_at: new Date().toISOString(),
+      };
+      localStorage.setItem("buildverse:local-partner-application:v1", JSON.stringify(draft));
+      setExistingApp(draft);
+      toast({ title: "Черновик сохранён локально", description: "Заявка не отправлена: серверный приём заявок пока не подключён." });
       setShowForm(false);
-      // Reload
-      const { data } = await supabase.from("partner_applications").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1);
-      if (data?.[0]) setExistingApp(data[0]);
     } catch (error: unknown) {
       toast({ title: "Ошибка отправки", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
@@ -143,21 +111,7 @@ const PartnersPage = () => {
     if (!contactTopic.trim() || !contactMessage.trim()) { toast({ title: "Заполните тему и сообщение", variant: "destructive" }); return; }
     setContactLoading(true);
     try {
-      let fileUrls: string[] = [];
-      if (contactFile && user) {
-        fileUrls = await uploadFiles([contactFile]);
-      }
-      const { error } = await supabase.from("contact_messages").insert({
-        user_id: user?.id || null,
-        topic: contactTopic,
-        message: contactMessage,
-        email: user?.email || null,
-        source: "partners",
-        file_urls: fileUrls,
-      });
-      if (error) throw error;
-      toast({ title: "Сообщение отправлено!", description: "Мы свяжемся с вами в ближайшее время." });
-      setContactTopic(""); setContactMessage(""); setContactFile(null);
+      toast({ title: "Отправка недоступна", description: "В локальном демо-режиме сообщение не отправляется. Подключение канала связи будет реализовано отдельно.", variant: "destructive" });
     } catch (error: unknown) {
       toast({ title: "Ошибка", description: error instanceof Error ? error.message : "Неизвестная ошибка", variant: "destructive" });
     } finally {
