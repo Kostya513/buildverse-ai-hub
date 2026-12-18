@@ -175,3 +175,10 @@
 ## CDE-001 — Current implementation status (2026-12-18)
 
 **Implemented in local prototype:** document metadata/revisions, IndexedDB Blob storage, file name/size validation, SHA-256 checksum, revision-linked upload and download UI. **Not yet accepted as production-ready:** IndexedDB integration tests, atomic lifecycle cleanup, malware scanning, server-side access control, remote object storage, backup/restore, collaboration, electronic signature and legally binding approval remain open. CI run 50355074791 on commit `411c9796f4b169d5e2a1c6503dc46089615ac7c7` passed TypeScript, ESLint, tests and production build. Do not mark this epic complete until the remaining gaps are addressed and verified.
+
+
+## BIM-001 — Foundation progress (2026-12-18)
+
+- Completed: IFC-first ADR, provider-neutral BIM model/revision/element contracts, parser port, GlobalId validation tests, removal of mock export behavior.
+- In progress: select and pin a concrete parser after a browser/WASM spike; build a real IFC import pipeline and revision-linked element store.
+- Not implemented: actual IFC parsing, geometry extraction, real model viewer, valid IFC export, RVT/DWG conversion. The existing viewer is explicitly demo-only.
