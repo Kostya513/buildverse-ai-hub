@@ -142,3 +142,15 @@
 - Added file-name sanitization, empty/size validation and optional MIME allowlist policy helpers with unit tests.
 - This is a local browser-storage foundation, not production object storage. IndexedDB data remains on the current browser/device profile; it is not synchronized, backed up, encrypted by an application-managed key, malware-scanned or protected by server authorization.
 - Upload/download controls and linking a stored blob to a persisted document revision are the next implementation slice. CI for this change must be confirmed on the final branch head.
+
+
+## 2026-12-18 — CDE local file upload/download integration (in progress)
+
+- Fixed the CI lint blocker for intentional control-character removal in file-name sanitization; the targeted ESLint exception is limited to that one expression.
+- Added caller-assigned revision IDs to the document repository input so a binary object can be stored under the exact revision identifier recorded in document metadata.
+- Connected the document register to IndexedDB: upload creates a revision with file metadata and SHA-256 checksum; download retrieves the blob using owner/project scope and the stored key.
+- Added upload progress/disabled state, user-visible errors and cleanup of a newly stored blob if revision persistence fails.
+- Updated the UI disclaimer: files and document metadata are local to the current browser profile; no cross-device sync, server backup, application-managed encryption, malware scanning, server authorization, e-signature or legally binding approval is provided.
+- Added a repository test for caller-assigned revision identity.
+- CI for final commit `a21edb428b549dc55eb14c34b6e7e7076b9e4fb5` is queued as run 50354447240; typecheck/lint/tests/build are not yet verified for this head.
+- Remaining CDE hardening: IndexedDB adapter integration tests, atomic scoped delete, quota/error behavior, orphan cleanup and lifecycle policy. Do not treat this local adapter as production document storage.
