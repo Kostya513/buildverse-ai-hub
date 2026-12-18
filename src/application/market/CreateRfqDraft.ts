@@ -57,6 +57,7 @@ export const createRfqDraft = (input: CreateRfqDraftInput): ProcurementRequest =
       elementGlobalId: requirement.elementGlobalId,
       productId: match.product.id,
       offerId: match.offer.id,
+      supplierId,
       description: `${match.product.manufacturer} ${match.product.name}`.trim(),
       quantity: requirement.quantity,
       unit: requirement.unit,
