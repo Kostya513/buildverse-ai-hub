@@ -44,7 +44,7 @@ export const createRfqDraft = (input: CreateRfqDraftInput): ProcurementRequest =
     if (match.offer.supplierId !== supplierId || match.offer.productId !== match.product.id) {
       throw new Error("Market offer provenance does not match the selected supplier/product");
     }
-    const requirement = approvedById.get(matchRequirementId(match));
+    const requirement = approvedById.get(match.requirementId);
     if (!requirement) throw new Error("Every RFQ line must reference an approved requirement in this project");
     if (match.offer.unit.trim().toLocaleLowerCase() !== requirement.unit.trim().toLocaleLowerCase()) {
       throw new Error("RFQ quantity unit does not match the selected offer");
@@ -80,8 +80,3 @@ export const createRfqDraft = (input: CreateRfqDraftInput): ProcurementRequest =
     notes: input.notes?.trim() ?? "",
   };
 };
-
-// The matcher result is intentionally linked by the BIM requirement id supplied
-// by the caller through this explicit extension point (see createRfqDraftForLines).
-const matchRequirementId = (match: MarketMatch): string =>
-  (match as MarketMatch & { requirementId?: string }).requirementId ?? "";

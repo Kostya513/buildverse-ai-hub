@@ -9,6 +9,7 @@ import {
 export type MarketMatchStatus = "compatible" | "review_required" | "rejected";
 
 export interface MarketMatch {
+  requirementId: string;
   product: ConstructionProduct;
   offer: MarketOffer;
   supplier: Supplier | null;
@@ -137,7 +138,7 @@ export const matchMarketOffer = (
       (supplier?.verificationStatus === "verified" ? 0.1 : 0) +
       (offer.verificationStatus === "transaction_verified" ? 0.1 : 0)) * 100);
 
-  return { product, offer, supplier, status, score, reasons, blockers, missingAttributes };
+  return { requirementId: requirement.id, product, offer, supplier, status, score, reasons, blockers, missingAttributes };
 };
 
 export const rankMarketOffers = (
