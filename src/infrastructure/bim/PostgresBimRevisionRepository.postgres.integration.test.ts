@@ -1,0 +1,154 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import postgres from "postgres";
+import { afterAll, describe, expect, it } from "vitest";
+import type { BimSqlClient, BimSqlPool } from "./PostgresBimRevisionRepository";
+import { PostgresBimRevisionRepository } from "./PostgresBimRevisionRepository";
+
+const databaseUrl = process.env.BUILDVERSE_TEST_DATABASE_URL;
+const integrationDescribe = databaseUrl ? describe : describe.skip;
+
+integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
+  const schema = `bv_bim_it_${randomUUID().replaceAll("-", "")}`;
+  const admin = postgres(databaseUrl!, { max: 1 });
+  const database = postgres(databaseUrl!, { max: 2 });
+  const digest = (bytes: Uint8Array) =>
+    createHash("sha256").update(bytes).digest("hex");
+
+  afterAll(async () => {
+    try {
+      await admin.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    } finally {
+      await database.end();
+      await admin.end();
+    }
+  });
+
+  it("persists and reopens IFC source, element index and geometry through the real driver", async () => {
+    await admin.unsafe(`CREATE SCHEMA ${schema}`);
+    const migration = readFileSync(
+      new URL("../../../db/migrations/20261219_001_bim_revision_storage.sql", import.meta.url),
+      "utf8",
+    );
+    const migrationConnection = await database.reserve();
+    try {
+      await migrationConnection.unsafe(`SET search_path TO ${schema}`);
+      await migrationConnection.unsafe(migration);
+    } finally {
+      migrationConnection.release();
+    }
+
+    const pool: BimSqlPool = {
+      async connect() {
+        const connection = await database.reserve();
+        await connection.unsafe(`SET search_path TO ${schema}`);
+        const client: BimSqlClient = {
+          async query<Row = Record<string, unknown>>(sql: string, values?: readonly unknown[]) {
+            const result = await connection.unsafe(sql, values ? [...values] : []);
+            return { rows: Array.from(result) as Row[], rowCount: result.count };
+          },
+          release() {
+            connection.release();
+          },
+        };
+        return client;
+      },
+    };
+    const accessControl = {
+      assertCanWrite: async () => undefined,
+      assertCanRead: async () => undefined,
+    };
+    const repository = new PostgresBimRevisionRepository({
+      pool,
+      accessControl,
+      checksum: async (bytes) => digest(bytes),
+    });
+
+    const sourceBytes = new Uint8Array([0x49, 0x46, 0x43, 0x2d, 0x44, 0x41, 0x54, 0x41]);
+    const sourceChecksum = digest(sourceBytes);
+    const createdAt = "2026-12-19T10:00:00.000Z";
+    const modelId = "integration-model";
+    const revisionId = "integration-revision-1";
+    const globalId = "0A1_b2C3d4E5f6G7h8I9jK";
+    const geometry = [{
+      key: `${revisionId}:${globalId}`,
+      globalId,
+      pieces: [{
+        geometryExpressId: 7,
+        geometryType: 0,
+        vertexData: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+        indexData: new Uint32Array([0, 1, 2]),
+        transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        color: { x: 0.4, y: 0.5, z: 0.6, w: 1 },
+        hasColor: true,
+      }],
+    }];
+    const input = {
+      ownerId: "integration-owner",
+      projectId: "integration-project",
+      modelId,
+      expectedCurrentRevisionId: null,
+      idempotencyKey: "integration-import-1",
+      source: {
+        fileName: "integration.ifc",
+        sizeBytes: sourceBytes.byteLength,
+        lastModified: 1_797_686_400_000,
+        checksum: sourceChecksum,
+        bytes: sourceBytes,
+      },
+      revision: {
+        id: revisionId,
+        modelId,
+        revisionNumber: 1,
+        sourceDocumentId: "integration-document",
+        sourceDocumentRevisionId: "integration-document-revision-1",
+        sourceChecksum,
+        ifcSchema: "IFC4",
+        importer: "web-ifc",
+        importerVersion: "0.0.81",
+        status: "ready" as const,
+        elementCount: 1,
+        validationIssues: [],
+        createdAt,
+        completedAt: createdAt,
+      },
+      elements: [{
+        modelRevisionId: revisionId,
+        globalId,
+        ifcType: "IfcWall",
+        name: "Integration wall",
+        description: null,
+        propertySets: [{ name: "Pset_WallCommon", properties: [{ name: "IsExternal", value: true }] }],
+        quantities: [],
+        materialNames: ["Concrete"],
+      }],
+      geometryAssets: geometry,
+    };
+
+    const committed = await repository.commitImportedRevision(input);
+    expect(committed.outcome).toBe("created");
+    expect(committed.model.currentRevisionId).toBe(revisionId);
+
+    const reopened = await repository.getRevision(
+      input.ownerId, input.projectId, modelId, revisionId,
+    );
+    expect(reopened).not.toBeNull();
+    expect(Array.from(reopened!.source.bytes)).toEqual(Array.from(sourceBytes));
+    expect(reopened!.source.checksum).toBe(sourceChecksum);
+    expect(reopened!.elements).toEqual(input.elements);
+    expect(reopened!.geometryAssets[0].globalId).toBe(globalId);
+    expect(Array.from(reopened!.geometryAssets[0].pieces[0].vertexData))
+      .toEqual(Array.from(geometry[0].pieces[0].vertexData));
+    expect(Array.from(reopened!.geometryAssets[0].pieces[0].indexData)).toEqual([0, 1, 2]);
+
+    const replay = await repository.commitImportedRevision(input);
+    expect(replay.outcome).toBe("replayed");
+    expect(replay.revision.id).toBe(revisionId);
+
+    await expect(repository.commitImportedRevision({
+      ...input,
+      source: { ...input.source, fileName: "different-name.ifc" },
+    })).rejects.toThrow(/different BIM revision payload/);
+  });
+});
