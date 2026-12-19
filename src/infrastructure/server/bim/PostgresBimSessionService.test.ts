@@ -1,0 +1,64 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import { buildverseSessionCookie, PostgresBimSessionService } from "./PostgresBimSessionService";
+
+const setup = () => {
+  const query = vi.fn(async () => ({ rows: [], rowCount: 1 }));
+  const release = vi.fn();
+  const client: BimSqlClient = { query: query as unknown as BimSqlClient["query"], release };
+  const pool: BimSqlPool = { connect: async () => client };
+  return { pool, query, release };
+};
+const digest = { digest: async (value: string) => value === "token" ? "a".repeat(64) : "b".repeat(64) };
+const randomBytes = (length: number) => new Uint8Array(length).fill(7);
+
+describe("PostgresBimSessionService", () => {
+  it("issues high-entropy opaque session and CSRF tokens and persists only digests", async () => {
+    const db = setup();
+    const service = new PostgresBimSessionService({
+      pool: db.pool, digest, randomBytes,
+      now: () => new Date("2026-12-19T12:00:00.000Z"),
+      sessionTtlSeconds: 3600,
+    });
+    const issued = await service.issueForAuthenticatedUser("verified-user");
+    expect(issued.sessionToken).toHaveLength(64);
+    expect(issued.csrfToken).toHaveLength(64);
+    expect(issued.expiresAt).toBe("2026-12-19T13:00:00.000Z");
+    expect(db.query).toHaveBeenCalledTimes(1);
+    const [sql, values] = db.query.mock.calls[0] as unknown as [string, unknown[]];
+    expect(sql).toContain("INSERT INTO buildverse_auth_sessions");
+    expect(values).toEqual(["b".repeat(64), "verified-user", "b".repeat(64), "2026-12-19T12:00:00.000Z", "2026-12-19T13:00:00.000Z"]);
+    expect(values).not.toContain(issued.sessionToken);
+    expect(values).not.toContain(issued.csrfToken);
+    expect(db.release).toHaveBeenCalledOnce();
+  });
+
+  it("rejects an empty or untrusted account subject", async () => {
+    const db = setup();
+    const service = new PostgresBimSessionService({ pool: db.pool, digest, randomBytes });
+    await expect(service.issueForAuthenticatedUser(" ")).rejects.toThrow(/verified account user ID/);
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
+  it("revokes a session by digest and always releases the connection", async () => {
+    const db = setup();
+    const service = new PostgresBimSessionService({
+      pool: db.pool, digest, randomBytes,
+      now: () => new Date("2026-12-19T12:00:00.000Z"),
+    });
+    await service.revokeSession("valid-session-token-with-sufficient-length");
+    expect(db.query).toHaveBeenCalledOnce();
+    expect(db.query.mock.calls[0][0]).toContain("UPDATE buildverse_auth_sessions");
+    expect(db.release).toHaveBeenCalledOnce();
+  });
+
+  it("sets a host-only secure HttpOnly cookie", () => {
+    const cookie = buildverseSessionCookie("a".repeat(64), 3600);
+    expect(cookie).toContain("__Host-buildverse_session=");
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).not.toContain("Domain=");
+  });
+});
