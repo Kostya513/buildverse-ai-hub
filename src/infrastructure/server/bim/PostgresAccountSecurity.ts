@@ -6,6 +6,8 @@ export interface PasswordHashVerifier { verify(password: string, encodedHash: st
 export interface PostgresAccountCredentialVerifierOptions { pool: BimSqlPool; passwords: PasswordHashVerifier }
 
 /** Reads only active, server-provisioned accounts; never accepts a user ID from a request. */
+const DUMMY_ACCOUNT_PASSWORD_HASH = "bv-pbkdf2-sha256$310000$AAECAwQFBgcICQoLDA0ODw$4NwluSYjNBM2XAc8_D60ozh-bLGEiQRvoXt4uRTlF9I";
+
 export class PostgresAccountCredentialVerifier implements AccountCredentialVerifier {
   constructor(private readonly options: PostgresAccountCredentialVerifierOptions) {}
   async verify(email: string, password: string): Promise<VerifiedAccountIdentity | null> {
@@ -21,7 +23,11 @@ export class PostgresAccountCredentialVerifier implements AccountCredentialVerif
         [normalizedEmail],
       );
       const account = result.rows[0];
-      if (!account || account.status !== "active") return null;
+      // Match PBKDF2 work for unknown and inactive accounts to reduce timing leaks.
+      if (!account || account.status !== "active") {
+        await this.options.passwords.verify(password, DUMMY_ACCOUNT_PASSWORD_HASH);
+        return null;
+      }
       const valid = await this.options.passwords.verify(password, account.password_hash);
       return valid && account.user_id.trim() ? { userId: account.user_id } : null;
     } finally { client.release(); }
