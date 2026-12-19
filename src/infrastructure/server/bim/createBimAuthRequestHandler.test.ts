@@ -58,6 +58,21 @@ describe("BIM account session HTTP handler", () => {
     expect(payload.csrfToken).toBe("b".repeat(64));
   });
 
+  it("applies both client-wide and per-account login rate limits", async () => {
+    const deps = createHarness();
+    const response = await deps.login({ email: "user@example.com", password: "correct-password" });
+    expect(response.status).toBe(200);
+    expect(deps.consume.mock.calls).toEqual([
+      ["login-client:proxy-resolved-client"],
+      ["login-account:proxy-resolved-client:user@example.com"],
+    ]);
+
+    const blocked = createHarness({ consume: async (key) => !key.startsWith("login-client:") });
+    expect((await blocked.login({ email: "other@example.com", password: "password" })).status).toBe(429);
+    expect(blocked.verify).not.toHaveBeenCalled();
+    expect(blocked.consume).toHaveBeenCalledOnce();
+  });
+
   it("does not issue a session for invalid credentials or rate-limited requests", async () => {
     const invalid = createHarness({ verify: async () => null });
     expect((await invalid.login({ email: "user@example.com", password: "bad" })).status).toBe(401);

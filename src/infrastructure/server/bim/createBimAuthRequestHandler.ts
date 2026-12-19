@@ -46,10 +46,16 @@ export const createBimAuthRequestHandler = (options: BimAuthRequestHandlerOption
       const parsed = loginSchema.safeParse(payload); if (!parsed.success) return json({ code: "INVALID_REQUEST", message: "Email or password is invalid." }, 400);
       const clientKey = options.trustedClientKey(request)?.trim();
       if (!clientKey || clientKey.length > 128) return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503);
-      const email = parsed.data.email.toLowerCase(); let allowed: boolean;
-      try { allowed = await options.rateLimiter.consume(`login:${clientKey}:${email}`); }
-      catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
-      if (!allowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
+      const email = parsed.data.email.toLowerCase();
+      let clientAllowed: boolean; let accountAllowed: boolean;
+      try {
+        // Enforce both a client-wide ceiling and a per-client/account ceiling.
+        // Email-only key rotation must not bypass the shared client limit.
+        clientAllowed = await options.rateLimiter.consume(`login-client:${clientKey}`);
+        if (!clientAllowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
+        accountAllowed = await options.rateLimiter.consume(`login-account:${clientKey}:${email}`);
+      } catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
+      if (!accountAllowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
       let identity: VerifiedAccountIdentity | null;
       try { identity = await options.credentials.verify(email, parsed.data.password); }
       catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
