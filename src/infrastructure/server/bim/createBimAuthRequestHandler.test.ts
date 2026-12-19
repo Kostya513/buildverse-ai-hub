@@ -8,6 +8,7 @@ const createHarness = (overrides: Partial<{
   consume: (key: string) => Promise<boolean>;
   issue: (userId: string) => Promise<{ sessionToken: string; csrfToken: string; expiresAt: string }>;
   revoke: (token: string) => Promise<void>;
+  refresh: (token: string) => Promise<{ csrfToken: string; expiresAt: string } | null>;
 }> = {}) => {
   const verify = vi.fn(overrides.verify ?? (async () => ({ userId: "verified-user" })));
   const consume = vi.fn(overrides.consume ?? (async () => true));
@@ -17,9 +18,11 @@ const createHarness = (overrides: Partial<{
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
   })));
   const revoke = vi.fn(overrides.revoke ?? (async () => undefined));
+  const refresh = vi.fn(overrides.refresh ?? (async () => ({ csrfToken: "d".repeat(64), expiresAt: new Date(Date.now() + 3600_000).toISOString() })));
   const sessions = {
     issueForAuthenticatedUser: issue,
     revokeSession: revoke,
+    refreshCsrfToken: refresh,
   } as unknown as PostgresBimSessionService;
   const handler = createBimAuthRequestHandler({
     credentials: { verify },
@@ -36,7 +39,7 @@ const createHarness = (overrides: Partial<{
       body: JSON.stringify(body),
     },
   ));
-  return { handler, login, verify, consume, issue, revoke };
+  return { handler, login, verify, consume, issue, revoke, refresh };
 };
 
 describe("BIM account session HTTP handler", () => {
@@ -72,6 +75,32 @@ describe("BIM account session HTTP handler", () => {
     );
     expect(response.status).toBe(403);
     expect(deps.verify).not.toHaveBeenCalled();
+  });
+
+  it("restores a valid cookie session and rotates the CSRF token without exposing the cookie", async () => {
+    const deps = createHarness();
+    const response = await deps.handler(new Request("https://app.buildverse.test/api/v1/auth/session", {
+      headers: { cookie: `__Host-buildverse_session=${"c".repeat(64)}`, "sec-fetch-site": "same-origin" },
+    }));
+    expect(response.status).toBe(200);
+    expect(deps.refresh).toHaveBeenCalledWith("c".repeat(64));
+    expect(await response.json()).toMatchObject({ authenticated: true, csrfToken: "d".repeat(64) });
+    expect(response.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("rejects cross-site session bootstrap and clears invalid sessions", async () => {
+    const deps = createHarness();
+    const crossSite = await deps.handler(new Request("https://app.buildverse.test/api/v1/auth/session", {
+      headers: { cookie: `__Host-buildverse_session=${"c".repeat(64)}`, "sec-fetch-site": "cross-site" },
+    }));
+    expect(crossSite.status).toBe(403);
+    expect(deps.refresh).not.toHaveBeenCalled();
+    const invalid = createHarness({ refresh: async () => null });
+    const expired = await invalid.handler(new Request("https://app.buildverse.test/api/v1/auth/session", {
+      headers: { cookie: `__Host-buildverse_session=${"c".repeat(64)}` },
+    }));
+    expect(expired.status).toBe(401);
+    expect(expired.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 
   it("revokes the opaque cookie session on logout and clears the cookie", async () => {
