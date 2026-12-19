@@ -54,6 +54,18 @@ describe("PostgresBimSessionAuthenticator", () => {
     expect(db.release).toHaveBeenCalledTimes(2);
   });
 
+  it("rejects sessions with an invalid expiry timestamp", async () => {
+    const db = createPool([{ user_id: "user-1", csrf_token_hash: "b".repeat(64), expires_at: "not-a-date", revoked_at: null }]);
+    const auth = new PostgresBimSessionAuthenticator({
+      pool: db.pool, digest, expectedOrigin: "https://app.buildverse.test",
+      now: () => new Date("2026-12-19T12:00:00Z"),
+    });
+    await expect(auth.authenticate(new Request("https://app.buildverse.test", {
+      headers: { cookie: "__Host-buildverse_session=session-token" },
+    }), "read")).resolves.toBeNull();
+    expect(db.release).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects expired and revoked sessions", async () => {
     const expired = createPool([{ user_id: "user-1", csrf_token_hash: "b".repeat(64), expires_at: "2026-12-18T00:00:00Z", revoked_at: null }]);
     const auth = new PostgresBimSessionAuthenticator({

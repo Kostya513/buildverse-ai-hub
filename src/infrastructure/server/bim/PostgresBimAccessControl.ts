@@ -92,7 +92,8 @@ export class PostgresBimSessionAuthenticator {
         [tokenHash.toLowerCase()],
       );
       const session = result.rows[0];
-      if (!session || session.revoked_at || new Date(session.expires_at).getTime() <= this.now().getTime()) {
+      const expiresAt = session ? new Date(session.expires_at).getTime() : Number.NaN;
+      if (!session || session.revoked_at || !Number.isFinite(expiresAt) || expiresAt <= this.now().getTime()) {
         return null;
       }
       if (!session.user_id?.trim()) return null;
@@ -131,6 +132,15 @@ export class PostgresBimRevisionAccessControl implements BimRevisionAccessContro
             AND project_id = $2
             AND revoked_at IS NULL
             AND (model_id IS NULL OR model_id = $3)
+          ORDER BY
+            CASE role
+              WHEN 'owner' THEN 4
+              WHEN 'admin' THEN 3
+              WHEN 'editor' THEN 2
+              WHEN 'viewer' THEN 1
+              ELSE 0
+            END DESC,
+            CASE WHEN model_id = $3 THEN 1 ELSE 0 END DESC
           LIMIT 1`,
         [userId, projectId, modelId],
       );
