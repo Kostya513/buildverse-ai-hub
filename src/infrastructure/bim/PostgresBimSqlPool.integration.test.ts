@@ -260,6 +260,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         roleClient.release();
       }
 
+      await memberships.revoke({
+        actorUserId: ownerId, targetUserId: memberId, projectId, modelId,
+      });
+
       const accessClient = await pool!.connect();
       const lockProbe = await pool!.connect();
       try {
@@ -283,9 +287,6 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         lockProbe.release();
       }
 
-      await memberships.revoke({
-        actorUserId: ownerId, targetUserId: memberId, projectId, modelId,
-      });
       const inheritedClient = await pool!.connect();
       try {
         await inheritedClient.query("BEGIN");
