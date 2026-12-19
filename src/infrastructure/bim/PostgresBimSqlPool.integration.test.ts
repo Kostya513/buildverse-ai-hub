@@ -316,6 +316,88 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     }
   });
 
+  it("holds a target account lock while granting membership against concurrent deactivation", async () => {
+    const suffix = randomUUID();
+    const ownerId = `bim-grant-owner-${suffix}`;
+    const memberId = `bim-grant-member-${suffix}`;
+    const projectId = `bim-grant-project-${suffix}`;
+    const modelId = `bim-grant-model-${suffix}`;
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials
+        (user_id, email_normalized, password_hash, status)
+       VALUES ($1, $2, $3, 'active'), ($4, $5, $6, 'active')`,
+      [ownerId, `${suffix}.owner@buildverse.grant-race`, "2".repeat(64),
+       memberId, `${suffix}.member@buildverse.grant-race`, "3".repeat(64)],
+    );
+    const projects = new PostgresProjectRepository(pool!, () => projectId);
+    const access = new PostgresBimRevisionAccessControl(pool!);
+    let releaseGrant!: () => void;
+    let signalTargetLock!: () => void;
+    const continueGrant = new Promise<void>((resolve) => { releaseGrant = resolve; });
+    const targetLocked = new Promise<void>((resolve) => { signalTargetLock = resolve; });
+    let paused = false;
+    try {
+      await projects.create({ ownerId, name: "BIM grant account lifecycle race", type: "private_house" });
+      const serializedPool = {
+        connect: async () => {
+          const client = await pool!.connect();
+          return {
+            query: async <Row = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
+              const result = await client.query<Row>(sql, values);
+              if (!paused && sql.includes("SELECT user_id FROM buildverse_account_credentials AS account")) {
+                paused = true;
+                signalTargetLock();
+                await continueGrant;
+              }
+              return result;
+            },
+            release: () => client.release(),
+          };
+        },
+      } as BimSqlPool;
+      const memberships = new PostgresProjectMembershipService(serializedPool);
+      const grantPromise = memberships.grant({
+        actorUserId: ownerId, targetUserId: memberId, projectId, modelId, role: "editor",
+      });
+      await targetLocked;
+
+      const deactivationClient = await pool!.connect();
+      try {
+        await deactivationClient.query("BEGIN");
+        let deactivationFinished = false;
+        const deactivation = deactivationClient.query(
+          "UPDATE buildverse_account_credentials SET status = 'disabled', updated_at = now() WHERE user_id = $1",
+          [memberId],
+        ).then(() => { deactivationFinished = true; });
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        expect(deactivationFinished).toBe(false);
+
+        releaseGrant();
+        await grantPromise;
+        await deactivation;
+        await deactivationClient.query("COMMIT");
+      } finally {
+        await deactivationClient.query("ROLLBACK").catch(() => undefined);
+        deactivationClient.release();
+      }
+
+      const deniedClient = await pool!.connect();
+      try {
+        await deniedClient.query("BEGIN");
+        await expect(access.assertCanReadWithinTransaction(deniedClient, memberId, projectId, modelId))
+          .rejects.toThrow("Forbidden: active account is required");
+        await deniedClient.query("ROLLBACK");
+      } finally {
+        deniedClient.release();
+      }
+    } finally {
+      releaseGrant();
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])", [[ownerId, memberId]]);
+    }
+  });
+
   it("holds active account status through a BIM transaction and denies access after deactivation", async () => {
     const suffix = randomUUID();
     const ownerId = `bim-account-race-${suffix}`;
