@@ -11,7 +11,12 @@ describe("BUILDVERSE Node HTTP runtime", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ method: "GET", path: "/api/v1/auth/session", origin: "https://buildverse.example" });
   });
-  it("overwrites caller-supplied transport peer headers with the actual socket address", async () => {\n    running = await startBuildverseNodeServer({ host: "127.0.0.1", port: 0, handler: async (request) => new Response(JSON.stringify({ peer: request.headers.get("x-buildverse-transport-peer-address") })) });\n    const response = await fetch("http://127.0.0.1:" + running.address.port + "/", { headers: { "x-buildverse-transport-peer-address": "198.51.100.99" } });\n    await expect(response.json()).resolves.toEqual({ peer: "127.0.0.1" });\n  });\n  it("preserves POST request bodies for Fetch API handlers", async () => {
+  it("overwrites caller-supplied transport peer headers with the actual socket address", async () => {
+    running = await startBuildverseNodeServer({ host: "127.0.0.1", port: 0, handler: async (request) => new Response(JSON.stringify({ peer: request.headers.get("x-buildverse-transport-peer-address") })) });
+    const response = await fetch("http://127.0.0.1:" + running.address.port + "/", { headers: { "x-buildverse-transport-peer-address": "198.51.100.99" } });
+    await expect(response.json()).resolves.toEqual({ peer: "127.0.0.1" });
+  });
+  it("preserves POST request bodies for Fetch API handlers", async () => {
     running = await startBuildverseNodeServer({ host: "127.0.0.1", port: 0, handler: async (request) => new Response(await request.text(), { status: 201 }) });
     const body = JSON.stringify({ email: "person@example.com" });
     const response = await fetch("http://127.0.0.1:" + running.address.port + "/api/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body });
