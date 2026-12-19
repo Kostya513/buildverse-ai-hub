@@ -135,6 +135,21 @@ const setup = (options: { existingModel?: boolean; replayFingerprint?: string } 
 };
 
 describe("PostgresBimRevisionRepository", () => {
+  it("lists persisted project models only after server-side read authorization", async () => {
+    const deps = setup();
+    const models = await deps.repository.listModels("owner-1", "project-1");
+    expect(models).toEqual([model]);
+    expect(deps.accessControl.assertCanRead).toHaveBeenCalledWith("owner-1", "project-1", "model-1");
+    expect(deps.calls[0].sql).toContain("WHERE owner_id = $1 AND project_id = $2");
+    expect(deps.pool.connect).toHaveBeenCalledOnce();
+  });
+
+  it("does not expose project models when the actor lacks read permission", async () => {
+    const deps = setup();
+    deps.accessControl.assertCanRead.mockRejectedValue(new Error("Forbidden"));
+    await expect(deps.repository.listModels("owner-1", "project-1")).resolves.toEqual([]);
+  });
+
   it("commits source, revision, element index and geometry in one SQL transaction", async () => {
     const deps = setup();
     const result = await deps.repository.commitImportedRevision(input());
