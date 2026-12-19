@@ -271,29 +271,34 @@ const Viewer3D = ({
           {selectedElement && (
             <div className="border-t border-white/10 p-3">
               <div className="mb-2 text-[11px] font-semibold text-teal-300">Свойства элемента</div>
-              <div className="space-y-2 text-[10px]">
-                <div>
-                  <div className="text-slate-500">Наименование</div>
-                  <div className="break-words text-slate-200">{selectedElement.name || "Без названия"}</div>
+              <div className="max-h-64 space-y-3 overflow-y-auto pr-1 text-[10px]">
+                <div><div className="text-slate-500">Наименование</div><div className="break-words text-slate-200">{selectedElement.name || "Без названия"}</div></div>
+                <div><div className="text-slate-500">Тип IFC / PredefinedType</div><div className="text-slate-200">{selectedElement.ifcType}{selectedElement.predefinedType ? " · " + selectedElement.predefinedType : ""}</div></div>
+                <div><div className="text-slate-500">Описание</div><div className="break-words text-slate-300">{selectedElement.description || "Не задано в IFC"}</div></div>
+                <div><div className="text-slate-500">GlobalId</div><div className="break-all font-mono text-slate-300">{selectedElement.globalId}</div></div>
+                <div><div className="text-slate-500">Геометрия</div><div className="text-slate-200">{geometryElementIds.has(selectedElement.globalId) ? "Загружена" : "Не предоставлена"}</div></div>
+                <div><div className="text-slate-500">Материалы IFC</div><div className="text-slate-200">{selectedElement.materialNames.length ? selectedElement.materialNames.join(", ") : "Не указаны"}</div></div>
+                <div><div className="mb-1 text-slate-500">Наборы свойств ({selectedElement.propertySets.length})</div>
+                  {selectedElement.propertySets.length ? selectedElement.propertySets.map((set, index) => (
+                    <div key={index} className="mb-2 rounded-lg border border-white/10 bg-white/[0.03] p-2">
+                      <div className="mb-1 font-semibold text-slate-300">{set.name}</div>
+                      {set.properties.length ? set.properties.map((property, propertyIndex) => (
+                        <div key={propertyIndex} className="flex justify-between gap-2 border-t border-white/5 py-1">
+                          <span className="min-w-0 text-slate-500">{property.name}</span>
+                          <span className="break-words text-right text-slate-200">{String(property.value)}{property.unit ? " " + property.unit : ""}</span>
+                        </div>
+                      )) : <div className="text-slate-500">Нет доступных значений</div>}
+                    </div>
+                  )) : <div className="text-slate-500">Наборы свойств не извлечены</div>}
                 </div>
-                <div>
-                  <div className="text-slate-500">Тип IFC</div>
-                  <div className="text-slate-200">{selectedElement.ifcType}</div>
+                <div><div className="mb-1 text-slate-500">Количественные показатели ({selectedElement.quantities.length})</div>
+                  {selectedElement.quantities.length ? selectedElement.quantities.map((quantity, index) => (
+                    <div key={index} className="flex justify-between gap-2 border-t border-white/5 py-1">
+                      <span className="min-w-0 text-slate-500">{quantity.name}</span>
+                      <span className="text-right text-slate-200">{quantity.value.toLocaleString("ru-RU")} {quantity.unit || quantity.quantityType}</span>
+                    </div>
+                  )) : <div className="text-slate-500">Количества не извлечены</div>}
                 </div>
-                <div>
-                  <div className="text-slate-500">GlobalId</div>
-                  <div className="break-all font-mono text-slate-300">{selectedElement.globalId}</div>
-                </div>
-                <div>
-                  <div className="text-slate-500">Геометрия</div>
-                  <div className="text-slate-200">{geometryElementIds.has(selectedElement.globalId) ? "Загружена" : "Не предоставлена"}</div>
-                </div>
-                {selectedElement.materialNames.length > 0 && (
-                  <div>
-                    <div className="text-slate-500">Материалы IFC</div>
-                    <div className="text-slate-200">{selectedElement.materialNames.join(", ")}</div>
-                  </div>
-                )}
               </div>
             </div>
           )}
