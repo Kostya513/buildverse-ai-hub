@@ -31,6 +31,8 @@ const IfcModelWorkspace = () => {
   const activeProject = useAppStore((state) => state.activeProject);
   const { user } = useAuth();
   const modelIdRef = useRef<string>(globalThis.crypto.randomUUID());
+  const revisionIdRef = useRef<string | null>(null);
+  const sourceFileRef = useRef<File | null>(null);
   const currentRevisionRef = useRef<string | null>(null);
   const revisionNumberRef = useRef(1);
   const [progress, setProgress] = useState<IfcImportProgress | null>(null);
@@ -40,10 +42,22 @@ const IfcModelWorkspace = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
+  useEffect(() => {
+    modelIdRef.current = globalThis.crypto.randomUUID();
+    revisionIdRef.current = null;
+    currentRevisionRef.current = null;
+    revisionNumberRef.current = 1;
+    sourceFileRef.current = null;
+    setResult(null);
+    setSavedRevisionId(null);
+  }, [activeProject.id]);
 
   const importFile = async (file?: File) => {
     if (!file) return;
     controllerRef.current?.abort();
+    sourceFileRef.current = file;
+    const revisionId = globalThis.crypto.randomUUID();
+    revisionIdRef.current = revisionId;
     const controller = new AbortController();
     controllerRef.current = controller;
     setBusy(true);
@@ -53,7 +67,7 @@ const IfcModelWorkspace = () => {
     setProgress({ stage: "validating_file", completed: 0, total: 4 });
     try {
       const imported = await runIfcImportPipeline(file, {
-        modelRevisionId: globalThis.crypto.randomUUID(),
+        modelRevisionId: revisionId,
         includeGeometry: true,
         signal: controller.signal,
         onProgress: setProgress,
@@ -79,10 +93,11 @@ const IfcModelWorkspace = () => {
     if (result.model.validationIssues.some((issue) => issue.severity === "error")) { setError("Сохранение заблокировано: IFC-модель содержит критические ошибки проверки."); return; }
     setSaving(true); setError(null);
     try {
-      const file = fileInputRef.current?.files?.[0];
+      const file = sourceFileRef.current;
       if (!file) throw new Error("Исходный IFC-файл больше недоступен. Загрузите его повторно.");
       const sourceBytes = new Uint8Array(await file.arrayBuffer());
-      const revisionId = globalThis.crypto.randomUUID();
+      const revisionId = revisionIdRef.current;
+      if (!revisionId) throw new Error("Идентификатор IFC-ревизии отсутствует. Загрузите файл повторно.");
       const repository = new HttpBimRevisionRepository({ csrfToken: getCurrentCsrfToken });
       const committed = await persistImportedBimRevision({
         ownerId: user.id, projectId: activeProject.id, modelId: modelIdRef.current, revisionId,
