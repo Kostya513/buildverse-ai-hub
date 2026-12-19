@@ -403,6 +403,9 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
       elements: imported.elements.map((element) => ({
         ...element,
         modelRevisionId: secondRevisionId,
+        geometryAssetKey: element.geometryAssetKey
+          ? `${secondRevisionId}:${element.globalId}`
+          : undefined,
       })),
       geometryAssets: (imported.geometryAssets ?? []).map((asset) => ({
         ...asset,
