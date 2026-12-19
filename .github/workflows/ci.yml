@@ -18,7 +18,21 @@ jobs:
   quality:
     name: Typecheck, lint, test, build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: buildverse_test
+          POSTGRES_PASSWORD: buildverse_test_only
+          POSTGRES_DB: buildverse_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U buildverse_test -d buildverse_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout
@@ -39,8 +53,10 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Tests
+      - name: Tests (including isolated PostgreSQL integration)
         run: npm test
+        env:
+          BUILDVERSE_TEST_DATABASE_URL: postgres://buildverse_test:buildverse_test_only@127.0.0.1:5432/buildverse_test
 
       - name: Production build
         run: npm run build
