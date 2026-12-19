@@ -1,7 +1,8 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Environment, Grid, OrbitControls } from "@react-three/drei";
-import * as THREE from "three";
+import { Color, DoubleSide } from "three";
+import type { BufferGeometry } from "three";
 import { Box, ChevronDown, ChevronRight, Eye, EyeOff, Layers3, MousePointer2, Search } from "lucide-react";
 import type { BimElement } from "@/domain/bim/BimModel";
 import { buildBimSpatialTree, type BimSpatialTreeNode } from "@/domain/bim/BimSpatialTree";
@@ -64,8 +65,8 @@ const filterSpatialTree = (nodes: BimSpatialTreeNode[], query: string): BimSpati
 
 interface RenderPiece {
   globalId: string;
-  geometry: THREE.BufferGeometry;
-  color: THREE.Color;
+  geometry: BufferGeometry;
+  color: Color;
   opacity: number;
 }
 
@@ -96,7 +97,7 @@ const IfcModel = ({
           metalness={0.04}
           transparent={piece.opacity < 1}
           opacity={piece.opacity}
-          side={THREE.DoubleSide}
+          side={DoubleSide}
           emissive={selectedGlobalId === piece.globalId ? "#0d9488" : "#000000"}
           emissiveIntensity={selectedGlobalId === piece.globalId ? 0.32 : 0}
         />
@@ -124,8 +125,8 @@ const Viewer3D = ({
         const metadata = geometry.userData.ifc as IfcGeometryRenderMetadata | undefined;
         const sourceColor = metadata?.color;
         const color = sourceColor
-          ? new THREE.Color(sourceColor.r, sourceColor.g, sourceColor.b)
-          : new THREE.Color("#a8b7c5");
+          ? new Color(sourceColor.r, sourceColor.g, sourceColor.b)
+          : new Color("#a8b7c5");
         result.push({
           globalId: asset.globalId,
           geometry,
