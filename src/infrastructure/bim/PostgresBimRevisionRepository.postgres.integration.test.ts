@@ -198,11 +198,11 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
     // The failed transaction must leave no partial revision or current pointer.
     await admin.unsafe(`
       CREATE FUNCTION ${schema}.reject_bim_audit_insert()
-      RETURNS trigger LANGUAGE plpgsql AS $
+      RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
         RAISE EXCEPTION 'integration audit failure';
       END;
-      $;
+      $$;
       CREATE TRIGGER reject_bim_audit_insert
       BEFORE INSERT ON ${schema}.bim_audit_events
       FOR EACH ROW EXECUTE FUNCTION ${schema}.reject_bim_audit_insert();
