@@ -124,10 +124,23 @@ const normalizeSets = (sets: unknown[], getTypeName: (typeCode: number) => strin
       if (!field) continue;
       const value = primitive(quantity[field]);
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
+      const quantityTypeByField: Record<string, string> = {
+        LengthValue: "IfcQuantityLength",
+        AreaValue: "IfcQuantityArea",
+        VolumeValue: "IfcQuantityVolume",
+        CountValue: "IfcQuantityCount",
+        WeightValue: "IfcQuantityWeight",
+        TimeValue: "IfcQuantityTime",
+      };
+      const declaredType = typeof quantity.type === "string"
+        ? quantity.type
+        : typeof quantity.type === "number"
+          ? getTypeName(quantity.type)
+          : quantityTypeByField[field] ?? field.replace("Value", "").toLowerCase();
       quantities.push({
         name: stringValue(quantity.Name) ?? "Unnamed quantity",
         value,
-        quantityType: typeof quantity.type === "string" ? quantity.type : field.replace("Value", "").toLowerCase(),
+        quantityType: declaredType,
         unit: unitName(quantity.Unit),
       });
     }
