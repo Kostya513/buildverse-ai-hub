@@ -51,12 +51,28 @@ export class PostgresProjectMembershipService {
         throw new Error("Forbidden: admins may grant only editor or viewer roles");
       }
 
+      const accountResult = await client.query<{ user_id: string }>(
+        `SELECT user_id FROM buildverse_account_credentials
+          WHERE user_id = $1 AND status = 'active' LIMIT 1`, [target]);
+      if (!accountResult.rows[0]) throw new Error("Target account is not active");
+
+      if (model) {
+        const projectMembership = await client.query<{ membership_id: string | number }>(
+          `SELECT membership_id FROM buildverse_project_memberships
+            WHERE project_id = $1 AND user_id = $2 AND model_id IS NULL AND revoked_at IS NULL
+            LIMIT 1`, [project, target]);
+        if (!projectMembership.rows[0]) throw new Error("Model membership requires active project membership");
+      }
+
       const scopeResult = await client.query<MembershipRow>(
         `SELECT membership_id, role FROM buildverse_project_memberships
           WHERE project_id = $1 AND user_id = $2 AND revoked_at IS NULL
             AND model_id IS NOT DISTINCT FROM $3
           LIMIT 1`, [project, target, model]);
       const previous = scopeResult.rows[0];
+      if (actorRole === "admin" && previous && (previous.role === "owner" || previous.role === "admin")) {
+        throw new Error("Forbidden: admins cannot change owner or admin memberships");
+      }
       if (previous?.role === "owner" && input.role !== "owner") {
         const owners = await client.query<{ owner_count: number | string }>(
           `SELECT COUNT(*) AS owner_count FROM buildverse_project_memberships
@@ -121,6 +137,22 @@ export class PostgresProjectMembershipService {
       await client.query(
         "UPDATE buildverse_project_memberships SET revoked_at = now() WHERE membership_id = $1 AND revoked_at IS NULL",
         [membership.membership_id]);
+      if (!model) {
+        const modelMemberships = await client.query<MembershipRow>(
+          `SELECT membership_id, role FROM buildverse_project_memberships
+            WHERE project_id = $1 AND user_id = $2 AND model_id IS NOT NULL AND revoked_at IS NULL`,
+          [project, target]);
+        for (const modelMembership of modelMemberships.rows) {
+          await client.query(
+            "UPDATE buildverse_project_memberships SET revoked_at = now() WHERE membership_id = $1 AND revoked_at IS NULL",
+            [modelMembership.membership_id]);
+          await client.query(
+            `INSERT INTO buildverse_membership_audit
+              (project_id, model_id, actor_user_id, target_user_id, action, previous_role, new_role)
+             VALUES ($1, (SELECT model_id FROM buildverse_project_memberships WHERE membership_id = $2), $3, $4, 'revoke', $5, NULL)`,
+            [project, modelMembership.membership_id, actor, target, modelMembership.role]);
+        }
+      }
       await client.query(
         `INSERT INTO buildverse_membership_audit
           (project_id, model_id, actor_user_id, target_user_id, action, previous_role, new_role)

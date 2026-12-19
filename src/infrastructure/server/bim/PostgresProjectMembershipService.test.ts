@@ -57,4 +57,35 @@ describe("PostgresProjectMembershipService", () => {
     await expect(service.grant({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2", role: "owner", modelId: "model-1" })).rejects.toThrow(/cannot be model-scoped/);
     expect(db.query).not.toHaveBeenCalled();
   });
+  it("prevents an admin from demoting an existing project owner", async () => {
+    const db = setup([
+      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "admin" }] },
+      { match: "SELECT user_id FROM buildverse_account_credentials", rows: [{ user_id: "owner-2" }] },
+      { match: "SELECT membership_id, role", rows: [{ membership_id: 12, role: "owner" }] },
+    ]);
+    const service = new PostgresProjectMembershipService(db.pool);
+    await expect(service.grant({ actorUserId: "admin-1", projectId: "project-1", targetUserId: "owner-2", role: "viewer" })).rejects.toThrow(/cannot change owner or admin/);
+    expect(db.query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO buildverse_project_memberships"))).toBe(false);
+  });
+
+  it("rejects grants to disabled or missing accounts", async () => {
+    const db = setup([
+      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] },
+      { match: "SELECT user_id FROM buildverse_account_credentials", rows: [] },
+    ]);
+    const service = new PostgresProjectMembershipService(db.pool);
+    await expect(service.grant({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "disabled-user", role: "viewer" })).rejects.toThrow(/Target account is not active/);
+    expect(db.query.mock.calls.some(([sql]) => sql.startsWith("INSERT INTO buildverse_project_memberships"))).toBe(false);
+  });
+
+  it("requires active project membership before granting model membership", async () => {
+    const db = setup([
+      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] },
+      { match: "SELECT user_id FROM buildverse_account_credentials", rows: [{ user_id: "user-2" }] },
+      { match: "SELECT membership_id FROM buildverse_project_memberships", rows: [] },
+    ]);
+    const service = new PostgresProjectMembershipService(db.pool);
+    await expect(service.grant({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2", role: "editor", modelId: "model-1" })).rejects.toThrow(/requires active project membership/);
+  });
+
 });

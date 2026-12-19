@@ -137,7 +137,16 @@ export class PostgresBimRevisionAccessControl implements BimRevisionAccessContro
           WHERE user_id = $1
             AND project_id = $2
             AND revoked_at IS NULL
-            AND (model_id IS NULL OR model_id = $3)
+            AND (model_id IS NULL OR (
+              model_id = $3
+              AND EXISTS (
+                SELECT 1 FROM buildverse_project_memberships AS project_membership
+                 WHERE project_membership.project_id = buildverse_project_memberships.project_id
+                   AND project_membership.user_id = buildverse_project_memberships.user_id
+                   AND project_membership.model_id IS NULL
+                   AND project_membership.revoked_at IS NULL
+              )
+            ))
           ORDER BY
             CASE WHEN model_id = $3 THEN 1 ELSE 0 END DESC,
             CASE role
