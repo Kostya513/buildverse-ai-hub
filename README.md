@@ -24,10 +24,11 @@ The active BIM implementation currently includes:
 
 The following dependencies are not yet connected or verified as live production infrastructure:
 
-- The browser authentication hook now calls the session, login and logout API contracts; it no longer creates a local demo identity. However, those API handlers are not mounted in a deployed server runtime, and no authoritative account credential verifier or distributed rate limiter is connected. Registration and profile management remain unavailable.
-- The account and BIM request handlers now have a unified Fetch API router with route-dispatch tests. This is an application composition point only: it is not yet mounted in a deployed Node/serverless runtime.
-- A PostgreSQL driver/connection and the BIM migration have not been provisioned or applied to a live database.
-- PostgreSQL-backed project/model membership checks and their migration are implemented and covered by adapter tests, but no authoritative project membership provisioning/administration service is connected to the platform account/project lifecycle.
+- The browser authentication hook now calls the session, login and logout API contracts; it no longer creates a local demo identity. PostgreSQL-backed credential verification, session issuance/revocation, CSRF validation and shared rate limiting are implemented and covered by tests. Trusted account provisioning, password reset, email verification, recovery and account lifecycle administration are not yet connected to a production identity workflow.
+- The account and BIM request handlers have a unified Fetch API router and a Node HTTP runtime composition root. The runtime has been exercised against a real local HTTP listener, but there is not yet an executable production entry point with deployment configuration validation, process signal handling and managed dependency shutdown.
+- A PostgreSQL driver adapter exists and is exercised against an isolated PostgreSQL 16 CI service. No live production database has been provisioned, migrated or connected.
+- PostgreSQL-backed project/model membership checks and membership administration adapters are implemented and tested, but authoritative membership provisioning/administration is not yet connected to the platform project lifecycle.
+- Reverse-proxy client identity uses the actual TCP peer and an explicit exact-IP trust list. CIDR ranges are not supported. Deployment must configure every trusted proxy address and ensure each trusted proxy appends the immediate upstream address to X-Forwarded-For; direct client-supplied forwarding headers are not trusted.
 - Backup/restore, operational monitoring, deployment secrets and production end-to-end acceptance are not yet verified.
 - Real-file integration coverage currently proves IFC2X3. IFC4 and IFC4X3 still require independent real-file integration fixtures.
 - The visible BIM workspace is not yet connected to a selected authenticated project and the new HTTP repository.
