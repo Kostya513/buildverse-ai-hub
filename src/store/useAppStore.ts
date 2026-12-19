@@ -21,7 +21,7 @@ export const useAppStore = create<AppStore>()(persist((set) => ({
   setActiveProject: (project) => set((state) => ({ activeProject: project ? { ...state.activeProject, ...project } : initialProject })),
   setUILoading: (loading) => set((state) => ({ ui: { ...state.ui, loading } })),
   setTheme: (theme) => set((state) => ({ ui: { ...state.ui, theme } })),
-  pushToast: (toast) => set((state) => ({ ui: { ...state.ui, toasts: [...state.ui.toasts, { ...toast, id: crypto.randomUUID() }] })),
+  pushToast: (toast) => set((state) => ({ ui: { ...state.ui, toasts: [...state.ui.toasts, { ...toast, id: crypto.randomUUID() }] } })),
   removeToast: (id) => set((state) => ({ ui: { ...state.ui, toasts: state.ui.toasts.filter((t) => t.id !== id) } })),
 }), {
   name: "buildverse-app-store", storage: createJSONStorage(() => localStorage),
