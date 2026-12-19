@@ -46,10 +46,10 @@ describe("PostgresBimSessionAuthenticator", () => {
       origin: "https://app.buildverse.test",
       "x-csrf-token": "csrf-token-012345678901234567890123456789",
     };
-    expect(db.query.mock.calls[0][0]).toContain("buildverse_account_credentials");
-    expect(db.query.mock.calls[0][0]).toContain("account.status = 'active'");
     await expect(auth.authenticate(new Request("https://app.buildverse.test/api/v1/bim", { headers }), "write"))
       .resolves.toEqual({ ownerId: "user-1" });
+    expect(db.query.mock.calls[0][0]).toContain("buildverse_account_credentials");
+    expect(db.query.mock.calls[0][0]).toContain("account.status = 'active'");
     await expect(auth.authenticate(new Request("https://app.buildverse.test/api/v1/bim", {
       headers: { ...headers, "x-csrf-token": "wrong-token" },
     }), "write")).resolves.toBeNull();
