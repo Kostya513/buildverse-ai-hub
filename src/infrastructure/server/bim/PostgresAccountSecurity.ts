@@ -101,13 +101,14 @@ export class WebCryptoPasswordHashVerifier implements PasswordHashVerifier {
       !!expected && expected.length === 32;
     // Corrupt/unsupported stored hashes must not become a fast account-enumeration
     // path. Perform the same minimum PBKDF2 work as a normal credential check.
-    const workSalt = validFormat ? salt : decode("AAECAwQFBgcICQoLDA0ODw")!;
+    const workSalt = validFormat ? salt! : decode("AAECAwQFBgcICQoLDA0ODw")!;
     const workIterations = validFormat ? iterations : 310000;
-    const workExpected = validFormat ? expected : new Uint8Array(32);
+    const workExpected = validFormat ? expected! : new Uint8Array(32);
     const key = await this.cryptoProvider.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
     const bits = await this.cryptoProvider.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: workSalt, iterations: workIterations }, key, 256);
     const actual = new Uint8Array(bits);
     let difference = 0;
     for (let index = 0; index < 32; index += 1) difference |= actual[index] ^ workExpected[index];
     return validFormat && difference === 0;
-  }}
+  }
+}
