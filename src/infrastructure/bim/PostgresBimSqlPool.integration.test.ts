@@ -212,6 +212,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       expect(persisted.rows[0]).toEqual({ name: "Updated integration project", revision: 2 });
     } finally {
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id = $1", [projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [ownerId]);
     }
