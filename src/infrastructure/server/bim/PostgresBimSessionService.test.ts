@@ -10,7 +10,7 @@ const setup = (rows: unknown[] = []) => {
   const pool: BimSqlPool = { connect: async () => client };
   return { pool, query, release };
 };
-const digest = { digest: async (value: string) => value === "token" ? "a".repeat(64) : "b".repeat(64) };
+const digest = { digest: async (value: string) => value === "token" ? "a".repeat(64) : value.startsWith("buildverse-csrf-v1:") ? "b".repeat(64) : "c".repeat(64) };
 let randomSequence = 0;
 const randomBytes = (length: number) => new Uint8Array(length).fill(++randomSequence);
 
@@ -29,7 +29,7 @@ describe("PostgresBimSessionService", () => {
     expect(db.query).toHaveBeenCalledTimes(1);
     const [sql, values] = db.query.mock.calls[0];
     expect(sql).toContain("INSERT INTO buildverse_auth_sessions");
-    expect(values).toEqual(["b".repeat(64), "verified-user", "b".repeat(64), "2026-12-19T12:00:00.000Z", "2026-12-19T13:00:00.000Z"]);
+    expect(values).toEqual(["c".repeat(64), "verified-user", "c".repeat(64), "2026-12-19T12:00:00.000Z", "2026-12-19T13:00:00.000Z"]);
     expect(values).not.toContain(issued.sessionToken);
     expect(values).not.toContain(issued.csrfToken);
     expect(db.release).toHaveBeenCalledOnce();
