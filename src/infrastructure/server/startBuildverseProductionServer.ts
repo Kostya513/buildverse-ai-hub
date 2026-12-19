@@ -86,23 +86,27 @@ export const startBuildverseProductionServer = async (
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => {
     closing ??= (async () => {
+      let httpCloseFailed = false;
       let httpCloseError: unknown;
       try {
         // Stop accepting requests and drain the HTTP server before closing its database pool.
         await http!.http.close();
       } catch (error) {
+        httpCloseFailed = true;
         httpCloseError = error;
       }
 
       try {
         await database.end({ timeout: 10 });
       } catch (databaseCloseError) {
-        if (httpCloseError !== undefined) {
-          throw new AggregateError([httpCloseError, databaseCloseError], "BUILDVERSE HTTP and database shutdown both failed");
+        if (httpCloseFailed) {
+          const shutdownError = new Error("BUILDVERSE HTTP and database shutdown both failed");
+          Object.assign(shutdownError, { causes: [httpCloseError, databaseCloseError] });
+          throw shutdownError;
         }
         throw databaseCloseError;
       }
-      if (httpCloseError !== undefined) throw httpCloseError;
+      if (httpCloseFailed) throw httpCloseError;
     })();
     return closing;
   };
