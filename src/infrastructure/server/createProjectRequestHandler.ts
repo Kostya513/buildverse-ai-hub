@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ProjectRepository } from "@/application/ports/ProjectRepository";
+import type { CreateProjectInput } from "@/domain/projects/Project";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 const locationSchema=z.object({country:z.string().max(120).optional(),region:z.string().max(160).optional(),city:z.string().max(160).optional(),address:z.string().max(500).optional(),latitude:z.number().min(-90).max(90).optional(),longitude:z.number().min(-180).max(180).optional(),cadastralNumber:z.string().max(100).optional()});
 const createSchema=z.object({name:z.string().trim().min(1).max(200),description:z.string().max(10000).optional(),type:z.enum(["private_house","residential","commercial","industrial","infrastructure","other"]),location:locationSchema.optional(),areaSqm:z.number().positive().max(100000000).nullable().optional(),plannedStartDate:z.string().date().nullable().optional(),plannedEndDate:z.string().date().nullable().optional()}).refine(v=>!v.plannedStartDate||!v.plannedEndDate||v.plannedEndDate>=v.plannedStartDate,{message:"Project end date cannot precede start date"});
@@ -17,7 +18,8 @@ export const createProjectRequestHandler=(options:ProjectRequestHandlerOptions)=
    if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
    let body:unknown;try{body=await request.json();}catch{return json({code:"INVALID_PROJECT"},400);}
    const parsed=createSchema.safeParse(body);if(!parsed.success)return json({code:"INVALID_PROJECT",message:"Project data is invalid."},400);
-   const project=await options.projects.create({...parsed.data,ownerId:identity.ownerId});return json({project},201);
+   const input:CreateProjectInput={ownerId:identity.ownerId,name:parsed.data.name!,type:parsed.data.type,description:parsed.data.description,location:parsed.data.location,areaSqm:parsed.data.areaSqm,plannedStartDate:parsed.data.plannedStartDate,plannedEndDate:parsed.data.plannedEndDate};
+   const project=await options.projects.create(input);return json({project},201);
   }
   const match=path.match(/^\/api\/v1\/projects\/([^/]+)$/);
   if(match){
