@@ -37,7 +37,7 @@ export class PostgresBimSessionService {
     // secret. Session bootstrap is therefore idempotent across tabs and races.
     return validDigest(await this.digest.digest(`buildverse-csrf-v1:${sessionToken}`));
   }
-  async issueForAuthenticatedUser(userId: string): Promise<IssuedBimSession> {
+  async issueForAuthenticatedUser(userId: string, expectedCredentialVersion?: string): Promise<IssuedBimSession> {
     const subject = userId.trim();
     if (!subject || subject.length > 256) throw new Error("A verified account user ID is required");
     const sessionToken = this.createToken(); const csrfToken = await this.deriveCsrfToken(sessionToken);
@@ -50,10 +50,11 @@ export class PostgresBimSessionService {
       const account = await client.query<{ user_id: string }>(
         `SELECT user_id FROM buildverse_account_credentials
           WHERE user_id = $1 AND status = 'active'
+            AND ($2::text IS NULL OR password_hash = $2)
           LIMIT 1 FOR SHARE`,
-        [subject],
+        [subject, expectedCredentialVersion ?? null],
       );
-      if (!account.rows[0]) throw new Error("An active account is required to issue a session");
+      if (!account.rows[0]) throw new Error("The account is inactive or its credentials changed during authentication");
       await client.query(`INSERT INTO buildverse_auth_sessions (token_hash, user_id, csrf_token_hash, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)`,
         [tokenHash, subject, csrfHash, createdAt.toISOString(), expiresAt.toISOString()]);
       await client.query("COMMIT");

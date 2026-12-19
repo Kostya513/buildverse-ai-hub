@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { PostgresBimSessionService } from "./PostgresBimSessionService";
 import { buildverseSessionCookie } from "./PostgresBimSessionService";
-export interface VerifiedAccountIdentity { userId: string }
+export interface VerifiedAccountIdentity { userId: string; credentialVersion?: string }
 export interface AccountCredentialVerifier { verify(email: string, password: string): Promise<VerifiedAccountIdentity | null> }
 export interface AuthRateLimiter { consume(key: string): Promise<boolean> }
 export interface BimAuthRequestHandlerOptions {
@@ -78,7 +78,7 @@ export const createBimAuthRequestHandler = (options: BimAuthRequestHandlerOption
         return json({ code: "AUTH_INVALID_CREDENTIALS", message: "Email or password is incorrect." }, 401);
       }
       try {
-        const session = await options.sessions.issueForAuthenticatedUser(identity.userId);
+        const session = await options.sessions.issueForAuthenticatedUser(identity.userId, identity.credentialVersion);
         const maxAge = Math.floor((Date.parse(session.expiresAt) - Date.now()) / 1000);
         if (!Number.isFinite(maxAge) || maxAge <= 0) { await options.sessions.revokeSession(session.sessionToken, session.csrfToken); return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
         return json({ authenticated: true, userId: session.userId, csrfToken: session.csrfToken, expiresAt: session.expiresAt }, 200, { "Set-Cookie": buildverseSessionCookie(session.sessionToken, maxAge) });

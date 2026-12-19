@@ -4,13 +4,13 @@ import type { PostgresBimSessionService } from "./PostgresBimSessionService";
 import { createBimAuthRequestHandler } from "./createBimAuthRequestHandler";
 
 const createHarness = (overrides: Partial<{
-  verify: (email: string, password: string) => Promise<{ userId: string } | null>;
+  verify: (email: string, password: string) => Promise<{ userId: string; credentialVersion?: string } | null>;
   consume: (key: string) => Promise<boolean>;
-  issue: (userId: string) => Promise<{ sessionToken: string; csrfToken: string; userId: string; expiresAt: string }>;
+  issue: (userId: string, credentialVersion?: string) => Promise<{ sessionToken: string; csrfToken: string; userId: string; expiresAt: string }>;
   revoke: (token: string, csrf: string) => Promise<boolean>;
   refresh: (token: string) => Promise<{ csrfToken: string; userId: string; expiresAt: string } | null>;
 }> = {}) => {
-  const verify = vi.fn(overrides.verify ?? (async () => ({ userId: "verified-user" })));
+  const verify = vi.fn(overrides.verify ?? (async () => ({ userId: "verified-user", credentialVersion: "credential-hash-v1" })));
   const consume = vi.fn(overrides.consume ?? (async () => true));
   const issue = vi.fn(overrides.issue ?? (async () => ({
     sessionToken: "a".repeat(64),
@@ -49,7 +49,7 @@ describe("BIM account session HTTP handler", () => {
     const response = await deps.login({ email: "USER@example.com", password: "correct-password" });
     expect(response.status).toBe(200);
     expect(deps.verify).toHaveBeenCalledWith("user@example.com", "correct-password");
-    expect(deps.issue).toHaveBeenCalledWith("verified-user");
+    expect(deps.issue).toHaveBeenCalledWith("verified-user", "credential-hash-v1");
     expect(response.headers.get("set-cookie")).toContain("__Host-buildverse_session=");
     expect(response.headers.get("set-cookie")).toContain("HttpOnly");
     expect(response.headers.get("set-cookie")).toContain("Secure");

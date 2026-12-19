@@ -22,13 +22,15 @@ describe("PostgresBimSessionService", () => {
       now: () => new Date("2026-12-19T12:00:00.000Z"),
       sessionTtlSeconds: 3600,
     });
-    const issued = await service.issueForAuthenticatedUser("verified-user");
+    const issued = await service.issueForAuthenticatedUser("verified-user", "credential-hash-v1");
     expect(issued.sessionToken).toHaveLength(64);
     expect(issued.csrfToken).toHaveLength(64);
     expect(issued.expiresAt).toBe("2026-12-19T13:00:00.000Z");
     expect(db.query).toHaveBeenCalledTimes(4);
     expect(db.query.mock.calls[0][0]).toBe("BEGIN");
     expect(db.query.mock.calls[1][0]).toContain("status = 'active'");
+    expect(db.query.mock.calls[1][0]).toContain("password_hash = $2");
+    expect(db.query.mock.calls[1][1]).toEqual(["verified-user", "credential-hash-v1"]);
     expect(db.query.mock.calls[1][0]).toContain("FOR SHARE");
     const [sql, values] = db.query.mock.calls[2];
     expect(sql).toContain("INSERT INTO buildverse_auth_sessions");

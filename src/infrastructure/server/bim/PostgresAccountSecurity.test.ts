@@ -20,7 +20,7 @@ describe("PostgreSQL account security adapters", () => {
     const encoded = `bv-pbkdf2-sha256$310000$${base64url(salt)}$${base64url(new Uint8Array(bits))}`;
     const harness = createPool([{ user_id: "account-1", password_hash: encoded, status: "active" }]);
     const verifier = new PostgresAccountCredentialVerifier({ pool: harness.pool, passwords: new WebCryptoPasswordHashVerifier() });
-    await expect(verifier.verify("USER@example.com", "correct horse battery staple")).resolves.toEqual({ userId: "account-1" });
+    await expect(verifier.verify("USER@example.com", "correct horse battery staple")).resolves.toEqual({ userId: "account-1", credentialVersion: encoded });
     await expect(verifier.verify("user@example.com", "wrong password")).resolves.toBeNull();
     expect(harness.query).toHaveBeenCalledWith(expect.stringContaining("buildverse_account_credentials"), ["user@example.com"]);
     expect(harness.release).toHaveBeenCalledTimes(2);

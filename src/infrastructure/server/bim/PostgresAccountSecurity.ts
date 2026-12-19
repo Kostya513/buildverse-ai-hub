@@ -29,7 +29,7 @@ export class PostgresAccountCredentialVerifier implements AccountCredentialVerif
         return null;
       }
       const valid = await this.options.passwords.verify(password, account.password_hash);
-      return valid && account.user_id.trim() ? { userId: account.user_id } : null;
+      return valid && account.user_id.trim() ? { userId: account.user_id, credentialVersion: account.password_hash } : null;
     } finally { client.release(); }
   }
 }
