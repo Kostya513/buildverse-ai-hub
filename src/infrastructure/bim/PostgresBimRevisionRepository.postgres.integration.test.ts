@@ -356,5 +356,84 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
       element.globalId === "0000000000000000000001"
     )).toBe(true);
     expect(e2eReopened!.geometryAssets.length).toBeGreaterThan(0);
+
+    // Repeating the same HTTP save must be idempotent and must not create
+    // another revision or alter the current-revision pointer.
+    const replayedHttpCommit = await httpRepository.commitImportedRevision(e2eInput);
+    expect(replayedHttpCommit.outcome).toBe("replayed");
+    expect(replayedHttpCommit.revision.id).toBe(e2eRevisionId);
+
+    // A competing write based on a stale current revision must be rejected
+    // by the repository transaction and surfaced as HTTP 409.
+    const conflictingHttpCommit = await httpRepository.commitImportedRevision({
+      ...e2eInput,
+      revision: {
+        ...e2eRevision,
+        id: "http-e2e-conflicting-revision",
+        revisionNumber: 2,
+        sourceDocumentRevisionId: "http-e2e-conflicting-document-revision",
+      },
+      idempotencyKey: "http-e2e-ifc-conflict",
+    }).then(
+      () => { throw new Error("Expected stale HTTP BIM revision to be rejected"); },
+      (error: unknown) => error,
+    );
+    expect(conflictingHttpCommit).toMatchObject({
+      name: "BimRevisionApiError",
+      status: 409,
+      code: "BIM_REVISION_CONFLICT",
+    });
+
+    // A valid next revision advances the model pointer while retaining the
+    // original immutable revision and its source/geometry payload.
+    const secondRevisionId = "http-e2e-revision-2";
+    const secondRevision = {
+      ...e2eRevision,
+      id: secondRevisionId,
+      revisionNumber: 2,
+      sourceDocumentRevisionId: "http-e2e-document-revision-2",
+      createdAt: "2026-12-19T10:11:00.000Z",
+      completedAt: "2026-12-19T10:11:00.000Z",
+    };
+    const secondRevisionInput = {
+      ...e2eInput,
+      expectedCurrentRevisionId: e2eRevisionId,
+      idempotencyKey: "http-e2e-ifc-upload-2",
+      revision: secondRevision,
+      elements: imported.elements.map((element) => ({
+        ...element,
+        modelRevisionId: secondRevisionId,
+      })),
+      geometryAssets: (imported.geometryAssets ?? []).map((asset) => ({
+        ...asset,
+        key: `${secondRevisionId}:${asset.globalId}`,
+      })),
+    };
+    const secondHttpCommit = await httpRepository.commitImportedRevision(secondRevisionInput);
+    expect(secondHttpCommit.outcome).toBe("created");
+    expect(secondHttpCommit.model.currentRevisionId).toBe(secondRevisionId);
+
+    const reopenedSecondRevision = await httpRepository.getRevision(
+      e2eOwnerId, e2eProjectId, e2eModelId, secondRevisionId,
+    );
+    expect(reopenedSecondRevision).not.toBeNull();
+    await verifyPersistedBimRevision({
+      expectedModelId: e2eModelId,
+      expectedRevisionId: secondRevisionId,
+      expectedChecksum: e2eChecksum,
+      expectedSourceBytes: realIfcBytes,
+      expectedElements: secondRevisionInput.elements,
+      expectedGeometryAssets: secondRevisionInput.geometryAssets,
+      ...reopenedSecondRevision!,
+    }, async (bytes) => digest(bytes));
+
+    const finalHttpModels = await httpRepository.listModels(e2eOwnerId, e2eProjectId);
+    expect(finalHttpModels).toHaveLength(1);
+    expect(finalHttpModels[0].currentRevisionId).toBe(secondRevisionId);
+    const originalHttpRevision = await httpRepository.getRevision(
+      e2eOwnerId, e2eProjectId, e2eModelId, e2eRevisionId,
+    );
+    expect(originalHttpRevision?.revision.id).toBe(e2eRevisionId);
+    expect(originalHttpRevision?.source.checksum).toBe(e2eChecksum);
   });
 });
