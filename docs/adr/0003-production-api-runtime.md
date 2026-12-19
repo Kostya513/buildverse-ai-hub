@@ -16,6 +16,18 @@ The production composition root is `startBuildverseProductionServer`. It require
 - Database migrations remain an explicit deployment step. API startup never mutates schema.
 - The process supervisor must call the returned `close()` on termination. A hosting deployment must provide external health checks, TLS, secret injection, backups and monitoring.
 
+## Build and launch
+
+The server is built independently from the browser bundle and launched as a Node.js process:
+
+```sh
+npm ci
+npm run build:server
+npm run start:server
+```
+
+The server entry point installs SIGINT/SIGTERM shutdown handlers and closes the HTTP listener and PostgreSQL pool. The Node runtime must be version 20 or newer. The deployed WASM directory must contain the WebIFC 0.0.81 `web-ifc.wasm` binary.
+
 ## Required environment
 
 - `NODE_ENV=production`

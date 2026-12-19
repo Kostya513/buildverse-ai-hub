@@ -58,5 +58,8 @@ jobs:
         env:
           BUILDVERSE_TEST_DATABASE_URL: postgres://buildverse_test:buildverse_test_only@127.0.0.1:5432/buildverse_test
 
-      - name: Production build
+      - name: Production client build
         run: npm run build
+
+      - name: Production server build
+        run: npm run build:server
