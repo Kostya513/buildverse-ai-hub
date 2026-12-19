@@ -140,8 +140,22 @@ describe("BIM HTTP revision lifecycle with real IFC parser", () => {
       source: { sizeBytes: number; checksum: string };
     };
     expect(reopenedPayload.revision.id).toBe("integration-revision-1");
-    expect(reopenedPayload.elements).toHaveLength(1);
-    expect(reopenedPayload.geometryAssets[0].pieces[0].vertexData.length).toBeGreaterThan(0);
+    // The IFC contains both an IfcProject spatial root and a product. Assert the
+    // product explicitly instead of assuming the parser returns only one element.
+    expect(reopenedPayload.elements).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        globalId: "0000000000000000000001",
+        ifcType: expect.stringMatching(/IFCBUILDINGELEMENTPROXY/i),
+      }),
+    ]));
+    expect(reopenedPayload.geometryAssets).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        globalId: "0000000000000000000001",
+        pieces: expect.arrayContaining([
+          expect.objectContaining({ vertexData: expect.arrayContaining([expect.any(Number)]) }),
+        ]),
+      }),
+    ]));
 
     const source = await handler(new Request(
       `${base}/models/${modelId}/revisions/integration-revision-1/source?projectId=${projectId}`,
