@@ -41,10 +41,20 @@ export class PostgresProjectRepository implements ProjectRepository {
     } finally { client.release(); }
   }
   async get(ownerId: string, projectId: string): Promise<Project | null> {
-    if (!await this.membership(ownerId, projectId)) return null;
+    if (!ownerId.trim() || !projectId.trim()) return null;
     const client = await this.pool.connect();
     try {
-      const result = await client.query<ProjectRow>("SELECT * FROM buildverse_projects WHERE id = $1", [projectId]);
+      // Authorization and project retrieval share one PostgreSQL statement
+      // snapshot, so a separate membership pre-check cannot go stale.
+      const result = await client.query<ProjectRow>(
+        `SELECT p.* FROM buildverse_projects p
+          WHERE p.id = $2 AND EXISTS (
+            SELECT 1 FROM buildverse_project_memberships m
+            WHERE m.project_id = p.id AND m.user_id = $1
+              AND m.model_id IS NULL AND m.revoked_at IS NULL
+          )`,
+        [ownerId, projectId],
+      );
       return result.rows[0] ? mapProject(result.rows[0]) : null;
     } finally { client.release(); }
   }
