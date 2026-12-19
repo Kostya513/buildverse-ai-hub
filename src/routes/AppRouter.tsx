@@ -15,7 +15,8 @@ const RedirectAfterAuth = () => {
     const params = new URLSearchParams(location.search);
     const redirect = params.get("redirect");
     if (redirect) {
-      navigate(decodeURIComponent(redirect), { replace: true });
+      const safeRedirect = redirect.startsWith("/") && !redirect.startsWith("//") ? redirect : "/app";
+      navigate(safeRedirect, { replace: true });
     }
   }, [isAuthenticated, location.search, navigate]);
 

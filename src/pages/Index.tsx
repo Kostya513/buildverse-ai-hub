@@ -10,10 +10,12 @@ import AuthModal from "@/components/buildverse/AuthModal";
 import { useAuth } from "@/hooks/useAuth";
 import { useChats } from "@/hooks/useChats";
 import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 
 const Index = () => {
   const [activeSection, setActiveSection] = useState("chat");
   const { user, profile } = useAuth();
+  const location = useLocation();
   const chatHook = useChats();
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -34,6 +36,12 @@ const Index = () => {
   useEffect(() => {
     if (user) chatHook.loadChats();
   }, [user]);
+
+  useEffect(() => {
+    if (location.pathname === "/login" || location.pathname === "/register") {
+      setAuthModalOpen(true);
+    }
+  }, [location.pathname]);
 
   const isHomePage = activeSection === "chat";
 
