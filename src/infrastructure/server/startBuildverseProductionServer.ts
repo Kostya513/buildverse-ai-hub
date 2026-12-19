@@ -13,19 +13,23 @@ export interface BuildverseProductionEnvironment extends Record<string, string |
   BUILDVERSE_HTTP_PORT?: string;
 }
 
-/**
- * Production composition root. Schema migrations are intentionally a separate
- * deployment operation and are never run implicitly during API startup.
- */
-export const startBuildverseProductionServer = async (
-  env: BuildverseProductionEnvironment,
-): Promise<RunningBuildverseApi & { close(): Promise<void> }> => {
-  const databaseConfig = readPostgresDatabaseConfig(env);
+export interface BuildverseProductionConfig {
+  database: ReturnType<typeof readPostgresDatabaseConfig>;
+  expectedOrigin: string;
+  wasmDirectory: string;
+  trustedProxyAddresses: string[];
+  host: string;
+  port: number;
+}
+
+export const readBuildverseProductionConfig = (env: BuildverseProductionEnvironment): BuildverseProductionConfig => {
+  const database = readPostgresDatabaseConfig(env);
+  if (env.NODE_ENV !== "production") throw new Error("NODE_ENV=production is required by the production API runtime");
   const expectedOrigin = env.BUILDVERSE_PUBLIC_ORIGIN?.trim();
   if (!expectedOrigin) throw new Error("BUILDVERSE_PUBLIC_ORIGIN is required");
   const parsedOrigin = new URL(expectedOrigin);
-  if (parsedOrigin.origin !== expectedOrigin || (parsedOrigin.protocol !== "https:" && parsedOrigin.hostname !== "localhost" && parsedOrigin.hostname !== "127.0.0.1")) {
-    throw new Error("BUILDVERSE_PUBLIC_ORIGIN must be an HTTPS origin (localhost is allowed for development)");
+  if (parsedOrigin.origin !== expectedOrigin || parsedOrigin.protocol !== "https:") {
+    throw new Error("BUILDVERSE_PUBLIC_ORIGIN must be an HTTPS origin");
   }
   const wasmDirectory = env.BUILDVERSE_IFC_WASM_DIRECTORY?.trim();
   if (!wasmDirectory) throw new Error("BUILDVERSE_IFC_WASM_DIRECTORY is required");
@@ -34,12 +38,32 @@ export const startBuildverseProductionServer = async (
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("BUILDVERSE_HTTP_PORT must be an integer from 1 to 65535");
   const trustedProxyAddresses = (env.BUILDVERSE_TRUSTED_PROXY_ADDRESSES ?? "")
     .split(",").map((address) => address.trim()).filter(Boolean);
+  if (trustedProxyAddresses.length === 0) {
+    throw new Error("BUILDVERSE_TRUSTED_PROXY_ADDRESSES must identify the trusted immediate reverse proxy in production");
+  }
+  return {
+    database,
+    expectedOrigin,
+    wasmDirectory,
+    trustedProxyAddresses,
+    host: env.BUILDVERSE_HTTP_HOST?.trim() || "127.0.0.1",
+    port,
+  };
+};
 
-  const database = postgres(databaseConfig.connectionString, {
-    max: databaseConfig.maxConnections,
-    idle_timeout: databaseConfig.idleTimeoutSeconds,
-    connect_timeout: databaseConfig.connectTimeoutSeconds,
-    ssl: databaseConfig.ssl ? "require" : false,
+/**
+ * Production composition root. Schema migrations are intentionally a separate
+ * deployment operation and are never run implicitly during API startup.
+ */
+export const startBuildverseProductionServer = async (
+  env: BuildverseProductionEnvironment,
+): Promise<RunningBuildverseApi & { close(): Promise<void> }> => {
+  const config = readBuildverseProductionConfig(env);
+  const database = postgres(config.database.connectionString, {
+    max: config.database.maxConnections,
+    idle_timeout: config.database.idleTimeoutSeconds,
+    connect_timeout: config.database.connectTimeoutSeconds,
+    ssl: "require",
     onnotice: () => undefined,
   });
   let http: RunningBuildverseApi | undefined;
@@ -48,11 +72,11 @@ export const startBuildverseProductionServer = async (
     const pool = createPostgresBimSqlPool(database);
     http = await startBuildverseApiServer({
       pool,
-      parser: createNodeWebIfcParser({ wasmDirectory }),
-      expectedOrigin,
-      trustedProxyAddresses,
-      host: env.BUILDVERSE_HTTP_HOST?.trim() || "127.0.0.1",
-      port,
+      parser: createNodeWebIfcParser({ wasmDirectory: config.wasmDirectory }),
+      expectedOrigin: config.expectedOrigin,
+      trustedProxyAddresses: config.trustedProxyAddresses,
+      host: config.host,
+      port: config.port,
     });
   } catch (error) {
     await database.end({ timeout: 5 });

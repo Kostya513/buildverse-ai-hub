@@ -4,15 +4,15 @@
 
 BUILDVERSE runs its server API in a Node.js process using the existing Fetch-handler composition, the supported `postgres` driver and the server-side WebIFC parser factory.
 
-The production composition root is `startBuildverseProductionServer`. It validates the database settings, public origin, IFC WASM directory and HTTP port before accepting traffic. It verifies database connectivity before opening the HTTP listener. The database pool and HTTP listener are closed through the returned idempotent `close()` operation.
+The production composition root is `startBuildverseProductionServer`. It requires `NODE_ENV=production`, validates database settings, an HTTPS public origin, the deployed IFC WASM directory, the trusted immediate reverse proxy addresses and the HTTP port before accepting traffic. It verifies database connectivity before opening the HTTP listener. The database pool and HTTP listener are closed through the returned idempotent `close()` operation.
 
 ## Security and operations
 
-- The public origin must be HTTPS outside localhost development.
-- TLS termination belongs to the hosting edge/reverse proxy. The Node listener should remain private and must not be exposed directly to the public network.
-- `BUILDVERSE_TRUSTED_PROXY_ADDRESSES` must contain the exact IP addresses of trusted immediate proxies. Do not trust arbitrary forwarded headers.
+- The public origin must use HTTPS.
+- TLS termination belongs to the hosting edge/reverse proxy. The Node listener defaults to loopback and should not be exposed directly to the public network.
+- `BUILDVERSE_TRUSTED_PROXY_ADDRESSES` is mandatory and must contain exact IP addresses of trusted immediate proxies. Do not trust arbitrary forwarded headers.
 - `BUILDVERSE_DATABASE_SSL` defaults to `require`; production rejects disabling TLS.
-- `BUILDVERSE_IFC_WASM_DIRECTORY` must point to the deployed Node WebIFC WASM asset directory. Browser/Vite WASM URL imports are not used by the server parser.
+- `BUILDVERSE_IFC_WASM_DIRECTORY` must point to a deployed directory containing `web-ifc.wasm`. Browser/Vite WASM URL imports are not used by the server parser.
 - Database migrations remain an explicit deployment step. API startup never mutates schema.
 - The process supervisor must call the returned `close()` on termination. A hosting deployment must provide external health checks, TLS, secret injection, backups and monitoring.
 
