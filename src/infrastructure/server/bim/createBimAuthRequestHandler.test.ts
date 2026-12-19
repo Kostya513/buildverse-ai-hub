@@ -15,7 +15,7 @@ const createHarness = (overrides: Partial<{
   const issue = vi.fn(overrides.issue ?? (async () => ({
     sessionToken: "a".repeat(64),
     csrfToken: "b".repeat(64),
-    userId,
+    userId: "verified-user",
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
   })));
   const revoke = vi.fn(overrides.revoke ?? (async () => true));
