@@ -48,7 +48,7 @@ describe("PostgresBimSessionService", () => {
       pool: db.pool, digest, randomBytes,
       now: () => new Date("2026-12-19T12:00:00.000Z"),
     });
-    await service.revokeSession("valid-session-token-with-sufficient-length");
+    await expect(service.revokeSession("valid-session-token-with-sufficient-length", "valid-csrf-token-with-sufficient-length")).resolves.toBe(true);
     expect(db.query).toHaveBeenCalledOnce();
     expect(db.query.mock.calls[0][0]).toContain("UPDATE buildverse_auth_sessions");
     expect(db.release).toHaveBeenCalledOnce();

@@ -16,10 +16,8 @@ const json = (body: unknown, status = 200, headers?: HeadersInit): Response => {
 };
 const readCookie = (header: string | null, name: string): string | null => {
   if (!header) return null;
-  for (const part of header.split(";")) {
-    const i = part.indexOf("="); if (i < 0 || part.slice(0, i).trim() !== name) continue;
-    try { return decodeURIComponent(part.slice(i + 1).trim()) || null; } catch { return null; }
-  }
+  for (const part of header.split(";")) { const i = part.indexOf("="); if (i < 0 || part.slice(0, i).trim() !== name) continue;
+    try { return decodeURIComponent(part.slice(i + 1).trim()) || null; } catch { return null; } }
   return null;
 };
 const clearCookie = (): string => "__Host-buildverse_session=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax";
@@ -38,15 +36,14 @@ export const createBimAuthRequestHandler = (options: BimAuthRequestHandlerOption
       try {
         const session = await options.sessions.refreshCsrfToken(token);
         if (!session) return json({ authenticated: false }, 401, { "Set-Cookie": clearCookie() });
-        return json({ authenticated: true, csrfToken: session.csrfToken, expiresAt: session.expiresAt });
+        return json({ authenticated: true, userId: session.userId, csrfToken: session.csrfToken, expiresAt: session.expiresAt });
       } catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
     }
     if (path === "/api/v1/auth/login" && request.method === "POST") {
       if (request.headers.get("origin") !== expectedOrigin) return json({ code: "ORIGIN_REJECTED", message: "Request origin is not allowed." }, 403);
       if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return json({ code: "JSON_REQUIRED", message: "A JSON request body is required." }, 415);
       let payload: unknown; try { payload = await request.json(); } catch { return json({ code: "INVALID_REQUEST", message: "Email or password is invalid." }, 400); }
-      const parsed = loginSchema.safeParse(payload);
-      if (!parsed.success) return json({ code: "INVALID_REQUEST", message: "Email or password is invalid." }, 400);
+      const parsed = loginSchema.safeParse(payload); if (!parsed.success) return json({ code: "INVALID_REQUEST", message: "Email or password is invalid." }, 400);
       const clientKey = options.trustedClientKey(request)?.trim();
       if (!clientKey || clientKey.length > 128) return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503);
       const email = parsed.data.email.toLowerCase(); let allowed: boolean;
@@ -60,14 +57,18 @@ export const createBimAuthRequestHandler = (options: BimAuthRequestHandlerOption
       try {
         const session = await options.sessions.issueForAuthenticatedUser(identity.userId);
         const maxAge = Math.floor((Date.parse(session.expiresAt) - Date.now()) / 1000);
-        if (!Number.isFinite(maxAge) || maxAge <= 0) { await options.sessions.revokeSession(session.sessionToken); return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
-        return json({ authenticated: true, csrfToken: session.csrfToken, expiresAt: session.expiresAt }, 200, { "Set-Cookie": buildverseSessionCookie(session.sessionToken, maxAge) });
+        if (!Number.isFinite(maxAge) || maxAge <= 0) { await options.sessions.revokeSession(session.sessionToken, session.csrfToken); return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
+        return json({ authenticated: true, userId: session.userId, csrfToken: session.csrfToken, expiresAt: session.expiresAt }, 200, { "Set-Cookie": buildverseSessionCookie(session.sessionToken, maxAge) });
       } catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
     }
     if (path === "/api/v1/auth/logout" && request.method === "POST") {
       if (request.headers.get("origin") !== expectedOrigin) return json({ code: "ORIGIN_REJECTED", message: "Request origin is not allowed." }, 403);
-      const token = readCookie(request.headers.get("cookie"), "__Host-buildverse_session");
-      if (token) { try { await options.sessions.revokeSession(token); } catch { return json({ code: "AUTH_UNAVAILABLE", message: "Could not revoke the current session." }, 503); } }
+      const token = readCookie(request.headers.get("cookie"), "__Host-buildverse_session"); const csrfToken = request.headers.get("x-csrf-token");
+      if (!token || !csrfToken) return json({ code: "CSRF_REJECTED", message: "A valid session and CSRF token are required." }, 403);
+      try {
+        const revoked = await options.sessions.revokeSession(token, csrfToken);
+        if (!revoked) return json({ code: "CSRF_REJECTED", message: "The session or CSRF token is invalid." }, 403);
+      } catch { return json({ code: "AUTH_UNAVAILABLE", message: "Could not revoke the current session." }, 503); }
       return new Response(null, { status: 204, headers: { "Cache-Control": "no-store, private", "Set-Cookie": clearCookie() } });
     }
     return json({ code: "AUTH_ROUTE_NOT_FOUND", message: "Route not found." }, 404);

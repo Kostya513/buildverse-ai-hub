@@ -6,19 +6,20 @@ import { createBimAuthRequestHandler } from "./createBimAuthRequestHandler";
 const createHarness = (overrides: Partial<{
   verify: (email: string, password: string) => Promise<{ userId: string } | null>;
   consume: (key: string) => Promise<boolean>;
-  issue: (userId: string) => Promise<{ sessionToken: string; csrfToken: string; expiresAt: string }>;
-  revoke: (token: string) => Promise<void>;
-  refresh: (token: string) => Promise<{ csrfToken: string; expiresAt: string } | null>;
+  issue: (userId: string) => Promise<{ sessionToken: string; csrfToken: string; userId: string; expiresAt: string }>;
+  revoke: (token: string, csrf: string) => Promise<boolean>;
+  refresh: (token: string) => Promise<{ csrfToken: string; userId: string; expiresAt: string } | null>;
 }> = {}) => {
   const verify = vi.fn(overrides.verify ?? (async () => ({ userId: "verified-user" })));
   const consume = vi.fn(overrides.consume ?? (async () => true));
   const issue = vi.fn(overrides.issue ?? (async () => ({
     sessionToken: "a".repeat(64),
     csrfToken: "b".repeat(64),
+    userId,
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
   })));
-  const revoke = vi.fn(overrides.revoke ?? (async () => undefined));
-  const refresh = vi.fn(overrides.refresh ?? (async () => ({ csrfToken: "d".repeat(64), expiresAt: new Date(Date.now() + 3600_000).toISOString() })));
+  const revoke = vi.fn(overrides.revoke ?? (async () => true));
+  const refresh = vi.fn(overrides.refresh ?? (async () => ({ csrfToken: "d".repeat(64), userId: "verified-user", expiresAt: new Date(Date.now() + 3600_000).toISOString() })));
   const sessions = {
     issueForAuthenticatedUser: issue,
     revokeSession: revoke,
@@ -84,7 +85,7 @@ describe("BIM account session HTTP handler", () => {
     }));
     expect(response.status).toBe(200);
     expect(deps.refresh).toHaveBeenCalledWith("c".repeat(64));
-    expect(await response.json()).toMatchObject({ authenticated: true, csrfToken: "d".repeat(64) });
+    expect(await response.json()).toMatchObject({ authenticated: true, userId: "verified-user", csrfToken: "d".repeat(64) });
     expect(response.headers.get("cache-control")).toContain("no-store");
   });
 
@@ -110,10 +111,11 @@ describe("BIM account session HTTP handler", () => {
       headers: {
         origin: "https://app.buildverse.test",
         cookie: `__Host-buildverse_session=${"c".repeat(64)}`,
+        "x-csrf-token": "d".repeat(64),
       },
     }));
     expect(response.status).toBe(204);
-    expect(deps.revoke).toHaveBeenCalledWith("c".repeat(64));
+    expect(deps.revoke).toHaveBeenCalledWith("c".repeat(64), "d".repeat(64));
     expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(response.headers.get("set-cookie")).toContain("HttpOnly");
   });

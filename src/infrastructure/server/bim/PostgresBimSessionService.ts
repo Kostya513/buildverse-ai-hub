@@ -1,8 +1,8 @@
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import type { BimSessionDigest } from "./PostgresBimAccessControl";
 export interface PostgresBimSessionServiceOptions { pool: BimSqlPool; digest: BimSessionDigest; randomBytes?: (length: number) => Uint8Array; now?: () => Date; sessionTtlSeconds?: number }
-export interface IssuedBimSession { sessionToken: string; csrfToken: string; expiresAt: string }
-export interface RefreshedBimSession { csrfToken: string; expiresAt: string }
+export interface IssuedBimSession { sessionToken: string; csrfToken: string; userId: string; expiresAt: string }
+export interface RefreshedBimSession { csrfToken: string; userId: string; expiresAt: string }
 const secureRandomBytes = (length: number): Uint8Array => {
   if (!globalThis.crypto?.getRandomValues) throw new Error("A cryptographically secure random source is required");
   return globalThis.crypto.getRandomValues(new Uint8Array(length));
@@ -11,6 +11,12 @@ const toHex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.to
 const validDigest = (value: string): string => {
   if (!/^[a-f0-9]{64}$/i.test(value)) throw new Error("Session digest provider must return a SHA-256 hex digest");
   return value.toLowerCase();
+};
+const safeEqual = (left: string, right: string): boolean => {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i += 1) difference |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return difference === 0;
 };
 /** Server-side lifecycle for opaque sessions; credentials are verified by the account service. */
 export class PostgresBimSessionService {
@@ -31,8 +37,7 @@ export class PostgresBimSessionService {
     if (!subject || subject.length > 256) throw new Error("A verified account user ID is required");
     const sessionToken = this.createToken(); const csrfToken = this.createToken();
     if (sessionToken === csrfToken) throw new Error("Session and CSRF tokens must be independent");
-    const tokenHash = validDigest(await this.digest.digest(sessionToken));
-    const csrfHash = validDigest(await this.digest.digest(csrfToken));
+    const tokenHash = validDigest(await this.digest.digest(sessionToken)); const csrfHash = validDigest(await this.digest.digest(csrfToken));
     const createdAt = this.now(); const expiresAt = new Date(createdAt.getTime() + this.ttl * 1000);
     if (!Number.isFinite(expiresAt.getTime())) throw new Error("Session expiry is invalid");
     const client = await this.pool.connect();
@@ -40,30 +45,33 @@ export class PostgresBimSessionService {
       await client.query(`INSERT INTO buildverse_auth_sessions (token_hash, user_id, csrf_token_hash, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)`,
         [tokenHash, subject, csrfHash, createdAt.toISOString(), expiresAt.toISOString()]);
     } finally { client.release(); }
-    return { sessionToken, csrfToken, expiresAt: expiresAt.toISOString() };
+    return { sessionToken, csrfToken, userId: subject, expiresAt: expiresAt.toISOString() };
   }
-  /** Rotates CSRF only for a currently valid opaque session. */
   async refreshCsrfToken(sessionToken: string): Promise<RefreshedBimSession | null> {
     if (!sessionToken || sessionToken.length < 32 || sessionToken.length > 512) return null;
-    const tokenHash = validDigest(await this.digest.digest(sessionToken));
-    const csrfToken = this.createToken(); const csrfHash = validDigest(await this.digest.digest(csrfToken));
+    const tokenHash = validDigest(await this.digest.digest(sessionToken)); const csrfToken = this.createToken();
+    const csrfHash = validDigest(await this.digest.digest(csrfToken)); const now = this.now().toISOString();
     const client = await this.pool.connect();
     try {
-      const result = await client.query<{ expires_at: string | Date }>(
+      const result = await client.query<{ user_id: string; expires_at: string | Date }>(
         `UPDATE buildverse_auth_sessions SET csrf_token_hash = $2, last_seen_at = $3
-          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > $3 RETURNING expires_at`,
-        [tokenHash, csrfHash, this.now().toISOString()]);
+          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > $3 RETURNING user_id, expires_at`,
+        [tokenHash, csrfHash, now]);
       const row = result.rows[0];
-      if (!row) return null;
-      return { csrfToken, expiresAt: new Date(row.expires_at).toISOString() };
+      if (!row?.user_id?.trim()) return null;
+      return { csrfToken, userId: row.user_id, expiresAt: new Date(row.expires_at).toISOString() };
     } finally { client.release(); }
   }
-  async revokeSession(sessionToken: string): Promise<void> {
-    if (!sessionToken || sessionToken.length < 32 || sessionToken.length > 512) return;
-    const tokenHash = validDigest(await this.digest.digest(sessionToken)); const client = await this.pool.connect();
+  async revokeSession(sessionToken: string, csrfToken: string): Promise<boolean> {
+    if (!sessionToken || sessionToken.length < 32 || sessionToken.length > 512 || !csrfToken || csrfToken.length < 32 || csrfToken.length > 512) return false;
+    const tokenHash = validDigest(await this.digest.digest(sessionToken)); const csrfHash = validDigest(await this.digest.digest(csrfToken));
+    const client = await this.pool.connect();
     try {
-      await client.query(`UPDATE buildverse_auth_sessions SET revoked_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL`,
-        [tokenHash, this.now().toISOString()]);
+      const result = await client.query(
+        `UPDATE buildverse_auth_sessions SET revoked_at = $3
+          WHERE token_hash = $1 AND csrf_token_hash = $2 AND revoked_at IS NULL AND expires_at > $3`,
+        [tokenHash, csrfHash, this.now().toISOString()]);
+      return result.rowCount === 1;
     } finally { client.release(); }
   }
 }
