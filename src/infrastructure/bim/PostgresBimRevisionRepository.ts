@@ -53,6 +53,7 @@ interface RevisionRow {
   revision_json: BimModelRevision | string;
   elements_json: BimElement[] | string;
   geometry_assets_json: SerializedGeometryAsset[] | string;
+  geometry_buffers: Uint8Array;
   source_bytes: Uint8Array;
   source_file_name: string;
   source_file_size: number | string;
@@ -62,8 +63,10 @@ interface RevisionRow {
 interface SerializedGeometryPiece {
   geometryExpressId: number;
   geometryType: number;
-  vertexData: number[];
-  indexData: number[];
+  vertexByteOffset: number;
+  vertexByteLength: number;
+  indexByteOffset: number;
+  indexByteLength: number;
   transform: number[];
   color: IfcGeometryAsset["pieces"][number]["color"];
   hasColor: boolean;
@@ -78,35 +81,71 @@ interface SerializedGeometryAsset {
 const iso = (value: string | Date): string =>
   value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 
-const serializeGeometry = (assets: readonly IfcGeometryAsset[]): SerializedGeometryAsset[] =>
-  assets.map((asset) => ({
-    key: asset.key,
-    globalId: asset.globalId,
-    pieces: asset.pieces.map((piece) => ({
-      geometryExpressId: piece.geometryExpressId,
-      geometryType: piece.geometryType,
-      vertexData: Array.from(piece.vertexData),
-      indexData: Array.from(piece.indexData),
-      transform: [...piece.transform],
-      color: { ...piece.color },
-      hasColor: piece.hasColor,
-    })),
-  }));
+interface SerializedGeometryPayload {
+  manifest: SerializedGeometryAsset[];
+  bytes: Uint8Array;
+}
 
-const deserializeGeometry = (assets: SerializedGeometryAsset[]): IfcGeometryAsset[] =>
-  assets.map((asset) => ({
+const serializeGeometry = (assets: readonly IfcGeometryAsset[]): SerializedGeometryPayload => {
+  const chunks: Buffer[] = [];
+  let offset = 0;
+  const manifest = assets.map((asset) => ({
     key: asset.key,
     globalId: asset.globalId,
-    pieces: asset.pieces.map((piece) => ({
+    pieces: asset.pieces.map((piece) => {
+      const vertices = Buffer.from(
+        piece.vertexData.buffer, piece.vertexData.byteOffset, piece.vertexData.byteLength,
+      );
+      const indices = Buffer.from(
+        piece.indexData.buffer, piece.indexData.byteOffset, piece.indexData.byteLength,
+      );
+      const serialized = {
+        geometryExpressId: piece.geometryExpressId,
+        geometryType: piece.geometryType,
+        vertexByteOffset: offset,
+        vertexByteLength: vertices.byteLength,
+        indexByteOffset: offset + vertices.byteLength,
+        indexByteLength: indices.byteLength,
+        transform: [...piece.transform],
+        color: { ...piece.color },
+        hasColor: piece.hasColor,
+      };
+      chunks.push(vertices, indices);
+      offset += vertices.byteLength + indices.byteLength;
+      return serialized;
+    }),
+  }));
+  return { manifest, bytes: Buffer.concat(chunks) };
+};
+
+const deserializeGeometry = (
+  assets: SerializedGeometryAsset[],
+  bytes: Uint8Array,
+): IfcGeometryAsset[] => assets.map((asset) => ({
+  key: asset.key,
+  globalId: asset.globalId,
+  pieces: asset.pieces.map((piece) => {
+    const vertexBytes = Uint8Array.from(bytes.subarray(
+      piece.vertexByteOffset, piece.vertexByteOffset + piece.vertexByteLength,
+    ));
+    const indexBytes = Uint8Array.from(bytes.subarray(
+      piece.indexByteOffset, piece.indexByteOffset + piece.indexByteLength,
+    ));
+    if (vertexBytes.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0 ||
+        indexBytes.byteLength % Uint32Array.BYTES_PER_ELEMENT !== 0) {
+      throw new Error("Stored BIM geometry buffer has an invalid byte length");
+    }
+    return {
       geometryExpressId: piece.geometryExpressId,
       geometryType: piece.geometryType,
-      vertexData: new Float32Array(piece.vertexData),
-      indexData: new Uint32Array(piece.indexData),
+      vertexData: new Float32Array(vertexBytes.buffer),
+      indexData: new Uint32Array(indexBytes.buffer),
       transform: [...piece.transform],
       color: { ...piece.color },
       hasColor: piece.hasColor,
-    })),
-  }));
+    };
+  }),
+}));
 
 const parseJson = <T>(value: T | string): T =>
   typeof value === "string" ? JSON.parse(value) as T : value;
@@ -123,7 +162,11 @@ const toModel = (row: ModelRow): BimModel => ({
   updatedAt: iso(row.updated_at),
 });
 
-const serializeFingerprintInput = (input: CommitBimRevisionInput): string => JSON.stringify({
+const serializeFingerprintInput = (
+  input: CommitBimRevisionInput,
+  geometryManifest: SerializedGeometryAsset[],
+  geometryChecksum: string,
+): string => JSON.stringify({
   ownerId: input.ownerId,
   projectId: input.projectId,
   modelId: input.modelId,
@@ -136,7 +179,8 @@ const serializeFingerprintInput = (input: CommitBimRevisionInput): string => JSO
   },
   revision: input.revision,
   elements: input.elements,
-  geometryAssets: serializeGeometry(input.geometryAssets),
+  geometryManifest,
+  geometryChecksum,
 });
 
 /**
@@ -208,7 +252,11 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
       throw new Error("Original IFC source bytes do not match the validated revision checksum");
     }
 
-    const fingerprintBytes = new TextEncoder().encode(serializeFingerprintInput(input));
+    const geometry = serializeGeometry(input.geometryAssets);
+    const geometryChecksum = (await this.checksum(geometry.bytes)).toLowerCase();
+    const fingerprintBytes = new TextEncoder().encode(
+      serializeFingerprintInput(input, geometry.manifest, geometryChecksum),
+    );
     const requestFingerprint = await this.checksum(fingerprintBytes);
     if (!/^[a-f0-9]{64}$/i.test(requestFingerprint)) {
       throw new Error("Idempotency fingerprint provider must return a SHA-256 hex digest");
@@ -295,8 +343,8 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
         `INSERT INTO bim_model_revisions
            (owner_id, project_id, model_id, revision_id, revision_number,
             source_bytes, source_file_name, source_file_size, source_file_last_modified,
-            revision_json, elements_json, geometry_assets_json)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb)`,
+            revision_json, elements_json, geometry_assets_json, geometry_buffers)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb, $13)`,
         [
           input.ownerId,
           input.projectId,
@@ -309,7 +357,8 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
           input.source.lastModified,
           JSON.stringify(input.revision),
           JSON.stringify(input.elements),
-          JSON.stringify(serializeGeometry(input.geometryAssets)),
+          JSON.stringify(geometry.manifest),
+          Buffer.from(geometry.bytes),
         ],
       );
 
@@ -402,7 +451,7 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
         [ownerId, projectId, modelId],
       );
       const revisionResult = await client.query<RevisionRow>(
-        `SELECT revision_json, elements_json, geometry_assets_json,
+        `SELECT revision_json, elements_json, geometry_assets_json, geometry_buffers,
                 source_bytes, source_file_name, source_file_size, source_file_last_modified
            FROM bim_model_revisions
           WHERE owner_id = $1 AND project_id = $2 AND model_id = $3 AND revision_id = $4`,
@@ -422,7 +471,9 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
           bytes: new Uint8Array(revisionRow.source_bytes),
         },
         elements: parseJson(revisionRow.elements_json),
-        geometryAssets: deserializeGeometry(parseJson(revisionRow.geometry_assets_json)),
+        geometryAssets: deserializeGeometry(
+          parseJson(revisionRow.geometry_assets_json), revisionRow.geometry_buffers,
+        ),
       };
     } finally {
       client.release();
