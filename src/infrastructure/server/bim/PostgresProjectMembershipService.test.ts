@@ -16,7 +16,7 @@ const setup = (responses: Array<{ match: string; rows?: unknown[]; rowCount?: nu
 
 describe("PostgresProjectMembershipService", () => {
   it("grants a role transactionally and records an audit event", async () => {
-    const db = setup([{ match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] }, { match: "SELECT user_id FROM buildverse_account_credentials", rows: [{ user_id: "user-2" }] }, { match: "SELECT membership_id, role", rows: [] }]);
+    const db = setup([{ match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "owner" }] }, { match: "SELECT user_id FROM buildverse_account_credentials", rows: [{ user_id: "user-2" }] }, { match: "SELECT membership_id, role", rows: [] }]);
     const service = new PostgresProjectMembershipService(db.pool);
     await expect(service.grant({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2", role: "editor" })).resolves.toBeUndefined();
     expect(db.query.mock.calls[0][0]).toBe("BEGIN");
@@ -32,7 +32,7 @@ describe("PostgresProjectMembershipService", () => {
   });
 
   it("prevents an admin from granting administrator or owner roles", async () => {
-    const db = setup([{ match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "admin" }] }]);
+    const db = setup([{ match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "admin" }] }]);
     const service = new PostgresProjectMembershipService(db.pool);
     await expect(service.grant({ actorUserId: "admin-1", projectId: "project-1", targetUserId: "user-2", role: "admin" })).rejects.toThrow(/admins may grant/);
     expect(db.query.mock.calls.some(([sql]) => sql === "ROLLBACK")).toBe(true);
@@ -40,14 +40,14 @@ describe("PostgresProjectMembershipService", () => {
   });
 
   it("prevents removal or demotion of the last project owner", async () => {
-    const db = setup([{ match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] }, { match: "SELECT membership_id, role", rows: [{ membership_id: 7, role: "owner" }] }, { match: "COUNT(*)", rows: [{ owner_count: "1" }] }]);
+    const db = setup([{ match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "owner" }] }, { match: "SELECT membership_id, role", rows: [{ membership_id: 7, role: "owner" }] }, { match: "COUNT(*)", rows: [{ owner_count: "1" }] }]);
     const service = new PostgresProjectMembershipService(db.pool);
     await expect(service.revoke({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "owner-1" })).rejects.toThrow(/at least one active owner/);
     expect(db.query.mock.calls.some(([sql]) => sql.startsWith("UPDATE buildverse_project_memberships"))).toBe(false);
   });
 
   it("allows an admin to revoke a viewer and commits the audit record", async () => {
-    const db = setup([{ match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "admin" }] }, { match: "SELECT membership_id, role", rows: [{ membership_id: 9, role: "viewer" }] }]);
+    const db = setup([{ match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "admin" }] }, { match: "SELECT membership_id, role", rows: [{ membership_id: 9, role: "viewer" }] }]);
     const service = new PostgresProjectMembershipService(db.pool);
     await expect(service.revoke({ actorUserId: "admin-1", projectId: "project-1", targetUserId: "viewer-1" })).resolves.toBeUndefined();
     const actorAccessQuery = db.query.mock.calls.find(([sql]) => sql.includes("JOIN buildverse_account_credentials AS account"));
@@ -65,7 +65,7 @@ describe("PostgresProjectMembershipService", () => {
   });
   it("prevents an admin from demoting an existing project owner", async () => {
     const db = setup([
-      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "admin" }] },
+      { match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "admin" }] },
       { match: "SELECT user_id FROM buildverse_account_credentials", rows: [{ user_id: "owner-2" }] },
       { match: "SELECT membership_id, role", rows: [{ membership_id: 12, role: "owner" }] },
     ]);
@@ -76,7 +76,7 @@ describe("PostgresProjectMembershipService", () => {
 
   it("rejects grants to disabled or missing accounts", async () => {
     const db = setup([
-      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] },
+      { match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "owner" }] },
       { match: "SELECT user_id FROM buildverse_account_credentials", rows: [] },
     ]);
     const service = new PostgresProjectMembershipService(db.pool);
@@ -86,7 +86,7 @@ describe("PostgresProjectMembershipService", () => {
 
   it("requires active project membership before granting model membership", async () => {
     const db = setup([
-      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] },
+      { match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "owner" }] },
       { match: "SELECT user_id FROM buildverse_account_credentials", rows: [{ user_id: "user-2" }] },
       { match: "SELECT membership_id FROM buildverse_project_memberships", rows: [] },
     ]);
@@ -96,7 +96,7 @@ describe("PostgresProjectMembershipService", () => {
 
   it("revokes all model-scoped memberships when project membership is revoked and audits each scope", async () => {
     const db = setup([
-      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] },
+      { match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "owner" }] },
       { match: "AND model_id IS NOT DISTINCT FROM $3", rows: [{ membership_id: 21, role: "editor" }] },
       { match: "model_id IS NOT NULL AND revoked_at IS NULL", rows: [
         { membership_id: 22, role: "viewer" }, { membership_id: 23, role: "editor" },
@@ -117,7 +117,7 @@ describe("PostgresProjectMembershipService", () => {
 
   it("prevents an admin from revoking another admin membership", async () => {
     const db = setup([
-      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "admin" }] },
+      { match: "JOIN buildverse_account_credentials AS account", rows: [{ role: "admin" }] },
       { match: "SELECT membership_id, role", rows: [{ membership_id: 31, role: "admin" }] },
     ]);
     const service = new PostgresProjectMembershipService(db.pool);
