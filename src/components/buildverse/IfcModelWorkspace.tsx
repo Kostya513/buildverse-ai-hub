@@ -7,6 +7,7 @@ import { useAppStore } from "@/store/useAppStore";
 import { useAuth, getCurrentCsrfToken } from "@/hooks/useAuth";
 import { HttpBimRevisionRepository } from "@/infrastructure/http/HttpBimRevisionRepository";
 import { persistImportedBimRevision } from "@/application/use-cases/PersistImportedBimRevision";
+import { verifyPersistedBimRevision } from "@/application/use-cases/VerifyPersistedBimRevision";
 import type { BimElement, BimModel, BimModelRevision } from "@/domain/bim/BimModel";
 import type { IfcGeometryAsset } from "@/application/ports/IfcParser";
 
@@ -160,9 +161,18 @@ const IfcModelWorkspace = () => {
       currentRevisionRef.current = committed.revision.id;
       revisionNumberRef.current = committed.revision.revisionNumber + 1;
       const reopened = await repository.getRevision(user.id, activeProject.id, modelIdRef.current, committed.revision.id);
-      if (!reopened || reopened.source.bytes.byteLength !== sourceBytes.byteLength || reopened.source.checksum !== result.model.sourceChecksum || reopened.elements.length !== result.model.elements.length) {
-        throw new Error("Сервер сохранил ревизию, но контрольное повторное чтение не подтвердило целостность.");
+      if (!reopened) {
+        throw new Error("Сервер сохранил ревизию, но не вернул её при контрольном повторном чтении.");
       }
+      await verifyPersistedBimRevision({
+        expectedModelId: modelIdRef.current,
+        expectedRevisionId: committed.revision.id,
+        expectedChecksum: result.model.sourceChecksum,
+        expectedSourceBytes: sourceBytes,
+        expectedElements: result.model.elements,
+        expectedGeometryAssets: result.model.geometryAssets ?? [],
+        ...reopened,
+      }, checksumSha256);
       setSavedRevisionId(reopened.revision.id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось сохранить BIM-ревизию на сервере."); }
     finally { setSaving(false); }
