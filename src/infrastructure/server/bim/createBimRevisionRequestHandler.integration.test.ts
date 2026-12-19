@@ -83,7 +83,7 @@ const checksum = async (bytes: Uint8Array): Promise<string> =>
 
 describe("BIM HTTP revision lifecycle with real IFC parser", () => {
   it("uploads, persists, reopens and commits a subsequent revision through authenticated HTTP routes", async () => {
-    const bytes = new Uint8Array(await readFile(new URL("../../../bim/fixtures/ifc2x3-block.ifc", import.meta.url)));
+    const bytes = new Uint8Array(await readFile(new URL("../../bim/fixtures/ifc2x3-block.ifc", import.meta.url)));
     const api = new IfcAPI();
     const parser = new WebIfcParserAdapter({
       api: api as unknown as WebIfcApi,
