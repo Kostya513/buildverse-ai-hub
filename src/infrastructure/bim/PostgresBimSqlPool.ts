@@ -1,4 +1,4 @@
-import postgres, { type Options, type Sql } from "postgres";
+import postgres, { type Sql } from "postgres";
 import type {
   BimSqlClient,
   BimSqlPool,
@@ -39,15 +39,14 @@ export class PostgresBimSqlPool implements BimSqlPool {
 
   constructor(options: PostgresBimSqlPoolOptions) {
     const connectionString = requiredConnectionString(options.connectionString);
-    const driverOptions: Options<Record<string, unknown>> = {
+    this.sql = postgres(connectionString, {
       max: options.maxConnections ?? 10,
       idle_timeout: options.idleTimeoutSeconds ?? 30,
       connect_timeout: options.connectTimeoutSeconds ?? 10,
       ssl: options.ssl === false ? false : "require",
       prepare: false,
       connection: { application_name: options.applicationName ?? "buildverse-api" },
-    };
-    this.sql = postgres(connectionString, driverOptions);
+    });
   }
 
   async connect(): Promise<BimSqlClient> {
@@ -62,7 +61,7 @@ export class PostgresBimSqlPool implements BimSqlPool {
         if (!statement.trim()) throw new Error("SQL statement must not be empty");
         const result = (values === undefined
           ? await reserved.unsafe(statement)
-          : await reserved.unsafe(statement, [...values])) as unknown as Row[] & { count: number };
+          : await reserved.unsafe(statement, [...values] as never[])) as unknown as Row[] & { count: number };
         return { rows: [...result], rowCount: result.count ?? result.length };
       },
       release: () => {
