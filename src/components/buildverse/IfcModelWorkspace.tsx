@@ -3,6 +3,10 @@ import { AlertCircle, CheckCircle2, FileUp, Loader2, XCircle } from "lucide-reac
 import { runIfcImportPipeline, type IfcImportProgress, type IfcImportPipelineResult } from "@/infrastructure/bim/IfcImportPipeline";
 import { WorkerIfcParser } from "@/infrastructure/bim/WorkerIfcParser";
 import Viewer3D from "./Viewer3D";
+import { useAppStore } from "@/store/useAppStore";
+import { useAuth, getCurrentCsrfToken } from "@/hooks/useAuth";
+import { HttpBimRevisionRepository } from "@/infrastructure/http/HttpBimRevisionRepository";
+import { persistImportedBimRevision } from "@/application/use-cases/PersistImportedBimRevision";
 
 const checksumSha256 = async (bytes: Uint8Array): Promise<string> => {
   if (!globalThis.crypto?.subtle) {
@@ -22,6 +26,13 @@ const stageLabels: Record<IfcImportProgress["stage"], string> = {
 
 const IfcModelWorkspace = () => {
   const [result, setResult] = useState<IfcImportPipelineResult | null>(null);
+  const [savedRevisionId, setSavedRevisionId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const activeProject = useAppStore((state) => state.activeProject);
+  const { user } = useAuth();
+  const modelIdRef = useRef<string>(globalThis.crypto.randomUUID());
+  const currentRevisionRef = useRef<string | null>(null);
+  const revisionNumberRef = useRef(1);
   const [progress, setProgress] = useState<IfcImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +49,7 @@ const IfcModelWorkspace = () => {
     setBusy(true);
     setError(null);
     setResult(null);
+    setSavedRevisionId(null);
     setProgress({ stage: "validating_file", completed: 0, total: 4 });
     try {
       const imported = await runIfcImportPipeline(file, {
@@ -62,6 +74,34 @@ const IfcModelWorkspace = () => {
     }
   };
 
+  const saveRevision = async () => {
+    if (!result || !activeProject.id || !user?.id) return;
+    if (result.model.validationIssues.some((issue) => issue.severity === "error")) { setError("Сохранение заблокировано: IFC-модель содержит критические ошибки проверки."); return; }
+    setSaving(true); setError(null);
+    try {
+      const file = fileInputRef.current?.files?.[0];
+      if (!file) throw new Error("Исходный IFC-файл больше недоступен. Загрузите его повторно.");
+      const sourceBytes = new Uint8Array(await file.arrayBuffer());
+      const revisionId = globalThis.crypto.randomUUID();
+      const repository = new HttpBimRevisionRepository({ csrfToken: getCurrentCsrfToken });
+      const committed = await persistImportedBimRevision({
+        ownerId: user.id, projectId: activeProject.id, modelId: modelIdRef.current, revisionId,
+        revisionNumber: revisionNumberRef.current, sourceDocumentId: "ifc-source-" + modelIdRef.current,
+        sourceDocumentRevisionId: revisionId, fileName: result.fileName, fileLastModified: result.lastModified,
+        sourceBytes, imported: result.model, expectedCurrentRevisionId: currentRevisionRef.current,
+        idempotencyKey: globalThis.crypto.randomUUID(), createdAt: new Date().toISOString(),
+      }, { revisions: repository, checksum: checksumSha256 });
+      const reopened = await repository.getRevision(user.id, activeProject.id, modelIdRef.current, committed.revision.id);
+      if (!reopened || reopened.source.bytes.byteLength !== sourceBytes.byteLength || reopened.source.checksum !== result.model.sourceChecksum || reopened.elements.length !== result.model.elements.length) {
+        throw new Error("Сервер сохранил ревизию, но контрольное повторное чтение не подтвердило целостность.");
+      }
+      currentRevisionRef.current = reopened.revision.id;
+      revisionNumberRef.current = reopened.revision.revisionNumber + 1;
+      setSavedRevisionId(reopened.revision.id);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось сохранить BIM-ревизию на сервере."); }
+    finally { setSaving(false); }
+  };
+
   const criticalIssues = result?.model.validationIssues.filter((issue) => issue.severity === "error") ?? [];
   const warnings = result?.model.validationIssues.filter((issue) => issue.severity === "warning") ?? [];
 
@@ -81,7 +121,7 @@ const IfcModelWorkspace = () => {
             accept=".ifc,application/x-step"
             className="sr-only"
             aria-label="Выбрать IFC-файл"
-            disabled={busy}
+            disabled={busy || !activeProject.id}
             onChange={(event) => {
               void importFile(event.target.files?.[0]);
               event.currentTarget.value = "";
@@ -90,7 +130,7 @@ const IfcModelWorkspace = () => {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={busy}
+            disabled={busy || !activeProject.id}
             className="inline-flex items-center gap-2 rounded-lg border border-teal-400/30 bg-teal-400/10 px-3 py-2 text-xs font-medium text-teal-200 transition hover:bg-teal-400/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />}
@@ -128,6 +168,7 @@ const IfcModelWorkspace = () => {
         </div>
       )}
 
+      {!activeProject.id && <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">Сначала выберите серверный проект в разделе «Мои проекты». IFC нельзя сохранить без подтверждённого проекта.</div>}
       {result && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-white/10 bg-[#0b1824]/80 px-3 py-2 text-[10px] text-slate-300">
           <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-teal-300" />{result.fileName}</span>
@@ -137,7 +178,9 @@ const IfcModelWorkspace = () => {
           <span className="font-mono text-slate-500">SHA-256 {result.model.sourceChecksum.slice(0, 12)}…</span>
           {criticalIssues.length > 0 && <span className="text-red-300">{criticalIssues.length} критических ошибок · публикация заблокирована</span>}
           {warnings.length > 0 && <span className="text-amber-200">{warnings.length} предупреждений</span>}
-          <span className="basis-full text-slate-500">Файл обработан в текущем сеансе. Для сохранения версии в проекте требуется подключённое серверное BIM-хранилище.</span>
+          <span className="basis-full text-slate-500">{savedRevisionId ? "Серверная ревизия " + savedRevisionId + " сохранена и повторно прочитана с проверкой исходного IFC." : "Модель проверена локально. Сохраните ревизию в выбранный серверный проект."}</span>
+          {savedRevisionId && <span className="text-teal-200">Серверное сохранение подтверждено</span>}
+          {!savedRevisionId && <button type="button" onClick={() => void saveRevision()} disabled={saving || !activeProject.id || criticalIssues.length > 0} className="mt-2 rounded-lg border border-teal-400/30 bg-teal-400/10 px-3 py-2 text-xs font-medium text-teal-100 disabled:opacity-40">{saving ? "Сохраняем и проверяем…" : "Сохранить BIM-ревизию в проект"}</button>}
         </div>
       )}
 

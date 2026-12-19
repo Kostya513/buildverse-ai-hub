@@ -34,6 +34,7 @@ interface RevisionResponse {
 export interface HttpBimRevisionRepositoryOptions {
   basePath?: string;
   fetcher?: typeof fetch;
+  csrfToken?: () => string | null;
 }
 
 export class BimRevisionApiError extends Error {
@@ -66,10 +67,12 @@ const hydrateGeometry = (assets: GeometryAssetWire[]): IfcGeometryAsset[] =>
 export class HttpBimRevisionRepository implements BimRevisionRepository {
   private readonly basePath: string;
   private readonly fetcher: typeof fetch;
+  private readonly csrfToken: () => string | null;
 
   constructor(options: HttpBimRevisionRepositoryOptions = {}) {
     this.basePath = (options.basePath ?? "/api/v1/bim").replace(/\/$/, "");
     this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
+    this.csrfToken = options.csrfToken ?? (() => null);
   }
 
   private async json<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -98,6 +101,8 @@ export class HttpBimRevisionRepository implements BimRevisionRepository {
   }
 
   async commitImportedRevision(input: CommitBimRevisionInput): Promise<CommitBimRevisionResult> {
+    const csrfToken = this.csrfToken();
+    if (!csrfToken) throw new BimRevisionApiError("A valid CSRF token is required to save a BIM revision", 403, "CSRF_REQUIRED");
     const form = new FormData();
     form.set("metadata", JSON.stringify({
       projectId: input.projectId,
@@ -114,7 +119,7 @@ export class HttpBimRevisionRepository implements BimRevisionRepository {
     const path = `${this.basePath}/models/${encodeURIComponent(input.modelId)}/revisions`;
     return this.json<CommitBimRevisionResult>(path, {
       method: "POST",
-      headers: { "Idempotency-Key": input.idempotencyKey },
+      headers: { "Idempotency-Key": input.idempotencyKey, "x-csrf-token": csrfToken },
       body: form,
     });
   }
