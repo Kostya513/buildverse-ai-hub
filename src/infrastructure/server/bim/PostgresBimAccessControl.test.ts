@@ -17,9 +17,9 @@ const createPool = (rows: unknown[]) => {
   return { pool, query: queryMock, release };
 };
 
-const digest = { digest: async (value: string) => value === "session-token-012345678901234567890123456789"
+const digest = { digest: async (value: string) => value === "session-token-012345678901234567890123456789-012345678901234567890123456789"
   ? "a".repeat(64)
-  : value === "csrf-token-012345678901234567890123456789" ? "b".repeat(64) : "c".repeat(64) };
+  : value === "csrf-token-012345678901234567890123456789-012345678901234567890123456789" ? "b".repeat(64) : "c".repeat(64) };
 
 describe("PostgresBimSessionAuthenticator", () => {
   it("rejects a write with an absent or foreign Origin before querying sessions", async () => {
@@ -29,7 +29,7 @@ describe("PostgresBimSessionAuthenticator", () => {
       now: () => new Date("2026-12-19T12:00:00Z"),
     });
     const request = new Request("https://app.buildverse.test/api/v1/bim", {
-      headers: { cookie: "__Host-buildverse_session=session-token", origin: "https://evil.test", "x-csrf-token": "csrf-token-012345678901234567890123456789" },
+      headers: { cookie: "__Host-buildverse_session=session-token-012345678901234567890123456789", origin: "https://evil.test", "x-csrf-token-012345678901234567890123456789": "csrf-token-012345678901234567890123456789-012345678901234567890123456789" },
     });
     await expect(auth.authenticate(request, "write")).resolves.toBeNull();
     expect(db.query).not.toHaveBeenCalled();
@@ -42,14 +42,14 @@ describe("PostgresBimSessionAuthenticator", () => {
       now: () => new Date("2026-12-19T12:00:00Z"),
     });
     const headers = {
-      cookie: "__Host-buildverse_session=session-token",
+      cookie: "__Host-buildverse_session=session-token-012345678901234567890123456789",
       origin: "https://app.buildverse.test",
-      "x-csrf-token": "csrf-token-012345678901234567890123456789",
+      "x-csrf-token-012345678901234567890123456789": "csrf-token-012345678901234567890123456789-012345678901234567890123456789",
     };
     await expect(auth.authenticate(new Request("https://app.buildverse.test/api/v1/bim", { headers }), "write"))
       .resolves.toEqual({ ownerId: "user-1" });
     await expect(auth.authenticate(new Request("https://app.buildverse.test/api/v1/bim", {
-      headers: { ...headers, "x-csrf-token": "wrong-token" },
+      headers: { ...headers, "x-csrf-token-012345678901234567890123456789": "wrong-token" },
     }), "write")).resolves.toBeNull();
     expect(db.release).toHaveBeenCalledTimes(2);
   });
@@ -61,7 +61,7 @@ describe("PostgresBimSessionAuthenticator", () => {
       now: () => new Date("2026-12-19T12:00:00Z"),
     });
     await expect(auth.authenticate(new Request("https://app.buildverse.test", {
-      headers: { cookie: "__Host-buildverse_session=session-token" },
+      headers: { cookie: "__Host-buildverse_session=session-token-012345678901234567890123456789" },
     }), "read")).resolves.toBeNull();
     expect(db.release).toHaveBeenCalledTimes(1);
   });
@@ -73,14 +73,14 @@ describe("PostgresBimSessionAuthenticator", () => {
       now: () => new Date("2026-12-19T12:00:00Z"),
     });
     await expect(auth.authenticate(new Request("https://app.buildverse.test", {
-      headers: { cookie: "__Host-buildverse_session=session-token" },
+      headers: { cookie: "__Host-buildverse_session=session-token-012345678901234567890123456789" },
     }), "read")).resolves.toBeNull();
     const revoked = createPool([{ user_id: "user-1", csrf_token_hash: "b".repeat(64), expires_at: "2027-01-01T00:00:00Z", revoked_at: "2026-12-18T00:00:00Z" }]);
     const revokedAuth = new PostgresBimSessionAuthenticator({
       pool: revoked.pool, digest, expectedOrigin: "https://app.buildverse.test",
     });
     await expect(revokedAuth.authenticate(new Request("https://app.buildverse.test", {
-      headers: { cookie: "__Host-buildverse_session=session-token" },
+      headers: { cookie: "__Host-buildverse_session=session-token-012345678901234567890123456789" },
     }), "read")).resolves.toBeNull();
   });
 });
