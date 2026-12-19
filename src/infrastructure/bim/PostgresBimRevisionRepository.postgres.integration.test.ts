@@ -5,6 +5,13 @@ import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import { createPostgresBimSqlPool } from "./createPostgresBimSqlPool";
 import { PostgresBimRevisionRepository } from "./PostgresBimRevisionRepository";
+import { IfcAPI } from "web-ifc";
+import { fileURLToPath } from "node:url";
+import { WebIfcParserAdapter, type WebIfcApi } from "./WebIfcParserAdapter";
+import { HttpBimRevisionRepository } from "@/infrastructure/http/HttpBimRevisionRepository";
+import { createBimRevisionRequestHandler } from "@/infrastructure/server/bim/createBimRevisionRequestHandler";
+import { importIfcModel } from "@/application/use-cases/ImportIfcModel";
+import { verifyPersistedBimRevision } from "@/application/use-cases/VerifyPersistedBimRevision";
 
 const databaseUrl = process.env.BUILDVERSE_TEST_DATABASE_URL;
 const integrationDescribe = databaseUrl ? describe : describe.skip;
@@ -251,5 +258,103 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
     expect(retried.revision.id).toBe(rollbackRevisionId);
     const afterRetry = await repository.listModels(input.ownerId, input.projectId);
     expect(afterRetry[0].currentRevisionId).toBe(rollbackRevisionId);
+
+    // Exercise the complete HTTP -> authenticated handler -> real PostgreSQL ->
+    // HTTP read-back path using a real IFC file and independent server parser.
+    const realIfcBytes = new Uint8Array(await readFile(
+      new URL("./fixtures/ifc2x3-block.ifc", import.meta.url),
+    ));
+    const wasmDirectory = fileURLToPath(new URL("../../../node_modules/web-ifc/", import.meta.url));
+    const createRealParser = () => new WebIfcParserAdapter({
+      api: new IfcAPI() as unknown as WebIfcApi,
+      wasmPath: wasmDirectory,
+    });
+    const clientParser = createRealParser();
+    const serverParser = createRealParser();
+    const imported = await importIfcModel({
+      bytes: realIfcBytes,
+      modelRevisionId: "http-e2e-revision",
+      includeGeometry: true,
+    }, { parser: clientParser, checksum: async (bytes) => digest(bytes) });
+    const e2eModelId = "http-e2e-model";
+    const e2eRevisionId = "http-e2e-revision";
+    const e2eProjectId = "http-e2e-project";
+    const e2eOwnerId = "http-e2e-owner";
+    const e2eCreatedAt = "2026-12-19T10:10:00.000Z";
+    const e2eHandler = createBimRevisionRequestHandler({
+      authenticator: {
+        authenticate: async () => ({ ownerId: e2eOwnerId }),
+      },
+      revisions: repository,
+      parser: serverParser,
+      checksum: async (bytes) => digest(bytes),
+      now: () => e2eCreatedAt,
+    });
+    const e2eFetcher: typeof fetch = async (input, init) => {
+      const requestUrl = new URL(String(input), "https://buildverse.test");
+      return e2eHandler(new Request(requestUrl, init));
+    };
+    const httpRepository = new HttpBimRevisionRepository({
+      fetcher: e2eFetcher,
+      csrfToken: () => "integration-csrf-token",
+    });
+    const e2eChecksum = digest(realIfcBytes);
+    const e2eRevision = {
+      id: e2eRevisionId,
+      modelId: e2eModelId,
+      revisionNumber: 1,
+      sourceDocumentId: "http-e2e-document",
+      sourceDocumentRevisionId: "http-e2e-document-revision",
+      sourceChecksum: e2eChecksum,
+      ifcSchema: imported.headerSchema,
+      importer: imported.importer,
+      importerVersion: imported.importerVersion,
+      status: imported.validationIssues.some((issue) => issue.severity === "error")
+        ? "failed" as const
+        : imported.validationIssues.some((issue) => issue.severity === "warning")
+          ? "ready_with_warnings" as const
+          : "ready" as const,
+      elementCount: imported.elements.length,
+      validationIssues: imported.validationIssues,
+      createdAt: e2eCreatedAt,
+      completedAt: e2eCreatedAt,
+    };
+    const e2eInput = {
+      ownerId: e2eOwnerId,
+      projectId: e2eProjectId,
+      modelId: e2eModelId,
+      expectedCurrentRevisionId: null,
+      idempotencyKey: "http-e2e-ifc-upload-1",
+      source: {
+        fileName: "ifc2x3-block.ifc",
+        sizeBytes: realIfcBytes.byteLength,
+        lastModified: 1_797_686_400_000,
+        checksum: e2eChecksum,
+        bytes: realIfcBytes,
+      },
+      revision: e2eRevision,
+      elements: imported.elements,
+      geometryAssets: imported.geometryAssets ?? [],
+    };
+    const e2eCommit = await httpRepository.commitImportedRevision(e2eInput);
+    expect(e2eCommit.outcome).toBe("created");
+    expect(e2eCommit.model.currentRevisionId).toBe(e2eRevisionId);
+    const e2eReopened = await httpRepository.getRevision(
+      e2eOwnerId, e2eProjectId, e2eModelId, e2eRevisionId,
+    );
+    expect(e2eReopened).not.toBeNull();
+    await verifyPersistedBimRevision({
+      expectedModelId: e2eModelId,
+      expectedRevisionId: e2eRevisionId,
+      expectedChecksum: e2eChecksum,
+      expectedSourceBytes: realIfcBytes,
+      expectedElements: imported.elements,
+      expectedGeometryAssets: imported.geometryAssets ?? [],
+      ...e2eReopened!,
+    }, async (bytes) => digest(bytes));
+    expect(e2eReopened!.elements.some((element) =>
+      element.globalId === "0000000000000000000001"
+    )).toBe(true);
+    expect(e2eReopened!.geometryAssets.length).toBeGreaterThan(0);
   });
 });
