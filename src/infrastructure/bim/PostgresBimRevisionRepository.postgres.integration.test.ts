@@ -12,7 +12,7 @@ const integrationDescribe = databaseUrl ? describe : describe.skip;
 integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
   const schema = `bv_bim_it_${randomUUID().replace(/-/g, "")}`;
   const admin = postgres(databaseUrl!, { max: 1 });
-  const database = postgres(databaseUrl!, { max: 2 });
+  const database = postgres(databaseUrl!, { max: 2, connection: { search_path: schema } });
   const digest = (bytes: Uint8Array) =>
     createHash("sha256").update(bytes).digest("hex");
 
