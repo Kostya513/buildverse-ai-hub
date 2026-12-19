@@ -130,6 +130,10 @@ export class PostgresBimRevisionAccessControl implements BimRevisionAccessContro
     if (!userId.trim() || !projectId.trim() || !modelId.trim()) {
       throw new Error("Forbidden: project access scope is invalid");
     }
+    // Membership administration takes the matching exclusive project advisory lock.
+    // Holding the shared variant until the caller's transaction ends serializes
+    // both grants and revocations against BIM reads and writes.
+    await client.query("SELECT pg_advisory_xact_lock_shared(hashtext($1))", [projectId]);
     const projectResult = await client.query<{ role: string }>(
       `SELECT role
          FROM buildverse_project_memberships
