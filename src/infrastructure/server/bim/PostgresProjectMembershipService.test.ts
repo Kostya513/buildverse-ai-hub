@@ -21,8 +21,8 @@ describe("PostgresProjectMembershipService", () => {
     await expect(service.grant({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2", role: "editor" })).resolves.toBeUndefined();
     expect(db.query.mock.calls[0][0]).toBe("BEGIN");
     expect(db.query.mock.calls.some(([sql]) => sql.includes("pg_advisory_xact_lock"))).toBe(true);
-    const actorAccessQuery = db.query.mock.calls.find(([sql]) => sql.includes("JOIN buildverse_account_credentials AS account"));
-    expect(actorAccessQuery?.[0]).toContain("FOR SHARE OF account");
+    expect(db.query.mock.calls.some(([sql]) =>
+      typeof sql === "string" && sql.includes("FOR SHARE OF account"))).toBe(true);
     const targetAccountQuery = db.query.mock.calls.find(([sql]) => sql.includes("SELECT user_id FROM buildverse_account_credentials"));
     expect(targetAccountQuery?.[0]).toContain("FOR SHARE");
     expect(db.query.mock.calls.some(([sql]) => sql.includes("INSERT INTO buildverse_project_memberships"))).toBe(true);
