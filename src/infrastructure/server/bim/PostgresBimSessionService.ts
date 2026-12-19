@@ -32,11 +32,15 @@ export class PostgresBimSessionService {
     if (!/^[a-f0-9]{64}$/i.test(token)) throw new Error("Secure random source returned an invalid token");
     return token;
   }
+  private async deriveCsrfToken(sessionToken: string): Promise<string> {
+    // Derive a stable, domain-separated CSRF token from the 256-bit session
+    // secret. Session bootstrap is therefore idempotent across tabs and races.
+    return validDigest(await this.digest.digest(`buildverse-csrf-v1:${sessionToken}`));
+  }
   async issueForAuthenticatedUser(userId: string): Promise<IssuedBimSession> {
     const subject = userId.trim();
     if (!subject || subject.length > 256) throw new Error("A verified account user ID is required");
-    const sessionToken = this.createToken(); const csrfToken = this.createToken();
-    if (sessionToken === csrfToken) throw new Error("Session and CSRF tokens must be independent");
+    const sessionToken = this.createToken(); const csrfToken = await this.deriveCsrfToken(sessionToken);
     const tokenHash = validDigest(await this.digest.digest(sessionToken)); const csrfHash = validDigest(await this.digest.digest(csrfToken));
     const createdAt = this.now(); const expiresAt = new Date(createdAt.getTime() + this.ttl * 1000);
     if (!Number.isFinite(expiresAt.getTime())) throw new Error("Session expiry is invalid");
@@ -49,7 +53,7 @@ export class PostgresBimSessionService {
   }
   async refreshCsrfToken(sessionToken: string): Promise<RefreshedBimSession | null> {
     if (!sessionToken || sessionToken.length < 32 || sessionToken.length > 512) return null;
-    const tokenHash = validDigest(await this.digest.digest(sessionToken)); const csrfToken = this.createToken();
+    const tokenHash = validDigest(await this.digest.digest(sessionToken)); const csrfToken = await this.deriveCsrfToken(sessionToken);
     const csrfHash = validDigest(await this.digest.digest(csrfToken)); const now = this.now().toISOString();
     const client = await this.pool.connect();
     try {

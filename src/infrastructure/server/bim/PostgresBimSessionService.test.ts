@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import { buildverseSessionCookie, PostgresBimSessionService } from "./PostgresBimSessionService";
 
-const setup = () => {
-  const query = vi.fn(async (_sql: string, _values?: readonly unknown[]) => ({ rows: [], rowCount: 1 }));
+const setup = (rows: unknown[] = []) => {
+  const query = vi.fn(async (_sql: string, _values?: readonly unknown[]) => ({ rows, rowCount: 1 }));
   const release = vi.fn();
   const client: BimSqlClient = { query: query as unknown as BimSqlClient["query"], release };
   const pool: BimSqlPool = { connect: async () => client };
@@ -33,6 +33,27 @@ describe("PostgresBimSessionService", () => {
     expect(values).not.toContain(issued.sessionToken);
     expect(values).not.toContain(issued.csrfToken);
     expect(db.release).toHaveBeenCalledOnce();
+  });
+
+
+  it("returns a stable CSRF token on repeated session bootstrap", async () => {
+    const db = setup([{ user_id: "verified-user", expires_at: "2026-12-19T13:00:00.000Z" }]);
+    const service = new PostgresBimSessionService({
+      pool: db.pool, digest, randomBytes,
+      now: () => new Date("2026-12-19T12:00:00.000Z"),
+      sessionTtlSeconds: 3600,
+    });
+    const issued = await service.issueForAuthenticatedUser("verified-user");
+    const first = await service.refreshCsrfToken(issued.sessionToken);
+    const second = await service.refreshCsrfToken(issued.sessionToken);
+    expect(first?.csrfToken).toBe(issued.csrfToken);
+    expect(second?.csrfToken).toBe(issued.csrfToken);
+    expect(db.query).toHaveBeenCalledTimes(3);
+    const insertValues = db.query.mock.calls[0][1];
+    const firstRefreshValues = db.query.mock.calls[1][1];
+    const secondRefreshValues = db.query.mock.calls[2][1];
+    expect(firstRefreshValues?.[1]).toBe(insertValues?.[2]);
+    expect(secondRefreshValues?.[1]).toBe(insertValues?.[2]);
   });
 
   it("rejects an empty or untrusted account subject", async () => {
