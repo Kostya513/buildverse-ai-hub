@@ -43,9 +43,11 @@ export class PostgresProjectMembershipService {
         `SELECT role FROM buildverse_project_memberships
           JOIN buildverse_account_credentials AS account
             ON account.user_id = buildverse_project_memberships.user_id AND account.status = 'active'
-          WHERE project_id = $1 AND user_id = $2 AND revoked_at IS NULL
-            AND model_id IS NULL
-          ORDER BY CASE role WHEN 'owner' THEN 2 WHEN 'admin' THEN 1 ELSE 0 END DESC
+          WHERE buildverse_project_memberships.project_id = $1
+            AND buildverse_project_memberships.user_id = $2
+            AND buildverse_project_memberships.revoked_at IS NULL
+            AND buildverse_project_memberships.model_id IS NULL
+          ORDER BY CASE buildverse_project_memberships.role WHEN 'owner' THEN 2 WHEN 'admin' THEN 1 ELSE 0 END DESC
           LIMIT 1
           FOR SHARE OF account`, [project, actor]);
       const actorRole = actorResult.rows[0]?.role;
@@ -119,8 +121,11 @@ export class PostgresProjectMembershipService {
         `SELECT role FROM buildverse_project_memberships
           JOIN buildverse_account_credentials AS account
             ON account.user_id = buildverse_project_memberships.user_id AND account.status = 'active'
-          WHERE project_id = $1 AND user_id = $2 AND revoked_at IS NULL AND model_id IS NULL
-          ORDER BY CASE role WHEN 'owner' THEN 2 WHEN 'admin' THEN 1 ELSE 0 END DESC
+          WHERE buildverse_project_memberships.project_id = $1
+            AND buildverse_project_memberships.user_id = $2
+            AND buildverse_project_memberships.revoked_at IS NULL
+            AND buildverse_project_memberships.model_id IS NULL
+          ORDER BY CASE buildverse_project_memberships.role WHEN 'owner' THEN 2 WHEN 'admin' THEN 1 ELSE 0 END DESC
           LIMIT 1
           FOR SHARE OF account`,
         [project, actor]);
