@@ -47,15 +47,26 @@ export const createBimAuthRequestHandler = (options: BimAuthRequestHandlerOption
       const clientKey = options.trustedClientKey(request)?.trim();
       if (!clientKey || clientKey.length > 128) return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503);
       const email = parsed.data.email.toLowerCase();
-      let clientAllowed: boolean; let accountAllowed: boolean;
+      let clientAllowed: boolean; let accountAllowed: boolean; let clientAccountAllowed: boolean;
       try {
-        // Enforce both a client-wide ceiling and a per-client/account ceiling.
-        // Email-only key rotation must not bypass the shared client limit.
-        clientAllowed = await options.rateLimiter.consume(`login-client:${clientKey}`);
+        // Hash identifiers before persistence: rate-limit storage must not retain
+        // raw IP/client identifiers or email addresses.
+        const digestIdentifier = async (value: string): Promise<string> => {
+          if (!globalThis.crypto?.subtle) throw new Error("Web Crypto is required for authentication rate limiting");
+          const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+          return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        };
+        const clientDigest = await digestIdentifier(clientKey);
+        const accountDigest = await digestIdentifier(email);
+        // Enforce a client-wide ceiling, a global per-account ceiling (resists
+        // IP rotation), and a client/account ceiling. Persist only SHA-256 IDs.
+        clientAllowed = await options.rateLimiter.consume(`login-client:${clientDigest}`);
         if (!clientAllowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
-        accountAllowed = await options.rateLimiter.consume(`login-account:${clientKey}:${email}`);
+        accountAllowed = await options.rateLimiter.consume(`login-account:${accountDigest}`);
+        if (!accountAllowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
+        clientAccountAllowed = await options.rateLimiter.consume(`login-client-account:${clientDigest}:${accountDigest}`);
       } catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
-      if (!accountAllowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
+      if (!clientAccountAllowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
       let identity: VerifiedAccountIdentity | null;
       try { identity = await options.credentials.verify(email, parsed.data.password); }
       catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
