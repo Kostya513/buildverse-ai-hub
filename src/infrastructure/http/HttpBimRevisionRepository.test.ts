@@ -39,6 +39,7 @@ describe("HttpBimRevisionRepository", () => {
       code: "PROJECT_FORBIDDEN",
       message: "Project access denied",
     } satisfies Partial<BimRevisionApiError>);
+  });
 
   it("uploads the original IFC with CSRF and idempotency headers without sending browser owner identity", async () => {
     let capturedUrl = "";
@@ -175,6 +176,5 @@ describe("HttpBimRevisionRepository", () => {
     expect(fetcher.mock.calls.every(([url]) => !String(url).includes("browser-owner"))).toBe(true);
     expect(fetcher.mock.calls[1][1]?.credentials).toBe("include");
     expect(fetcher.mock.calls[1][1]?.cache).toBe("no-store");
-  });
   });
 });
