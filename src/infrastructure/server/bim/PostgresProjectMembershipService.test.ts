@@ -88,4 +88,65 @@ describe("PostgresProjectMembershipService", () => {
     await expect(service.grant({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2", role: "editor", modelId: "model-1" })).rejects.toThrow(/requires active project membership/);
   });
 
+  it("revokes all model-scoped memberships when project membership is revoked and audits each scope", async () => {
+    const db = setup([
+      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] },
+      { match: "SELECT membership_id, role", rows: [{ membership_id: 21, role: "editor" }] },
+      { match: "SELECT membership_id, role FROM buildverse_project_memberships", rows: [
+        { membership_id: 22, role: "viewer" }, { membership_id: 23, role: "editor" },
+      ] },
+    ]);
+    const service = new PostgresProjectMembershipService(db.pool);
+    await expect(service.revoke({
+      actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2",
+    })).resolves.toBeUndefined();
+    const updates = db.query.mock.calls.filter(([sql]) =>
+      sql.startsWith("UPDATE buildverse_project_memberships"));
+    expect(updates).toHaveLength(3);
+    const auditInserts = db.query.mock.calls.filter(([sql]) =>
+      sql.includes("INSERT INTO buildverse_membership_audit"));
+    expect(auditInserts).toHaveLength(3);
+    expect(db.query.mock.calls.at(-1)?.[0]).toBe("COMMIT");
+  });
+
+  it("prevents an admin from revoking another admin membership", async () => {
+    const db = setup([
+      { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "admin" }] },
+      { match: "SELECT membership_id, role", rows: [{ membership_id: 31, role: "admin" }] },
+    ]);
+    const service = new PostgresProjectMembershipService(db.pool);
+    await expect(service.revoke({
+      actorUserId: "admin-1", projectId: "project-1", targetUserId: "admin-2",
+    })).rejects.toThrow(/admins cannot revoke owner or admin/);
+    expect(db.query.mock.calls.some(([sql]) =>
+      sql.startsWith("UPDATE buildverse_project_memberships"))).toBe(false);
+  });
+
+  it("rolls back membership changes when the audit insert fails", async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes("INSERT INTO buildverse_membership_audit")) {
+        throw new Error("audit storage unavailable");
+      }
+      if (sql.includes("SELECT role FROM buildverse_project_memberships")) {
+        return { rows: [{ role: "owner" }] as never[], rowCount: 1 };
+      }
+      if (sql.includes("buildverse_account_credentials")) {
+        return { rows: [{ user_id: "user-2" }] as never[], rowCount: 1 };
+      }
+      return { rows: [] as never[], rowCount: 1 };
+    });
+    const release = vi.fn();
+    const client: BimSqlClient = {
+      query: query as unknown as BimSqlClient["query"], release,
+    };
+    const pool: BimSqlPool = { connect: async () => client };
+    const service = new PostgresProjectMembershipService(pool);
+    await expect(service.grant({
+      actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2", role: "viewer",
+    })).rejects.toThrow("audit storage unavailable");
+    expect(query.mock.calls.some(([sql]) => sql === "ROLLBACK")).toBe(true);
+    expect(query.mock.calls.some(([sql]) => sql === "COMMIT")).toBe(false);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
 });
