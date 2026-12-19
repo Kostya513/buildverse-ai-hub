@@ -29,6 +29,7 @@ const setup = () => {
     }, revision: input.revision };
   });
   const revisions: BimRevisionRepository = {
+    listModels: vi.fn(async () => []),
     commitImportedRevision,
     getRevision: vi.fn(async () => null),
   };
