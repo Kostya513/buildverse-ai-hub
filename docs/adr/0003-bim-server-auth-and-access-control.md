@@ -12,7 +12,9 @@ BIM read and write permissions are checked on every repository operation
 against `buildverse_project_memberships`. Project/model roles are explicit:
 owner, admin, editor and viewer. Viewers may read; only owner/admin/editor may
 write. A null model scope grants the role at project level; a non-null scope
-limits it to one BIM model.
+limits it to one BIM model. When both scopes match, the explicit model-level
+membership takes precedence over the inherited project-level role, including
+when the model-level role is more restrictive.
 
 ## Implemented foundation
 

@@ -95,6 +95,17 @@ describe("PostgresBimRevisionAccessControl", () => {
     expect(db.release).toHaveBeenCalledTimes(2);
   });
 
+  it("prioritizes an explicit model membership over inherited project membership", async () => {
+    const db = createPool([{ role: "viewer" }]);
+    const access = new PostgresBimRevisionAccessControl(db.pool);
+    await expect(access.assertCanWrite("user-1", "project-1", "model-1")).rejects.toThrow(/Forbidden/);
+    const sql = db.query.mock.calls[0][0];
+    const modelScopeOrder = sql.indexOf("CASE WHEN model_id = $3 THEN 1 ELSE 0 END DESC");
+    const roleOrder = sql.indexOf("CASE role");
+    expect(modelScopeOrder).toBeGreaterThanOrEqual(0);
+    expect(roleOrder).toBeGreaterThan(modelScopeOrder);
+  });
+
   it("denies missing project membership", async () => {
     const db = createPool([]);
     const access = new PostgresBimRevisionAccessControl(db.pool);
