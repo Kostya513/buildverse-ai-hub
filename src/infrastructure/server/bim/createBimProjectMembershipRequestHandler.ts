@@ -66,7 +66,7 @@ export const createBimProjectMembershipRequestHandler = (options: BimProjectMemb
       const message = error instanceof Error ? error.message : "";
       if (message.startsWith("Forbidden:")) return json({ code: "FORBIDDEN", message: "You do not have permission to change project membership." }, 403);
       if (message === "Membership not found") return json({ code: "MEMBERSHIP_NOT_FOUND", message }, 404);
-      if (/invalid|must retain|cannot be model-scoped/i.test(message)) return json({ code: "INVALID_MEMBERSHIP_CHANGE", message }, 400);
+      if (/invalid|must retain|cannot be model-scoped|requires active project membership|target account is not active/i.test(message)) return json({ code: "INVALID_MEMBERSHIP_CHANGE", message }, 400);
       return json({ code: "MEMBERSHIP_OPERATION_FAILED", message: "Membership could not be changed." }, 500);
     }
   };
