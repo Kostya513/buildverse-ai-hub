@@ -1,0 +1,48 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import { PostgresAccountCredentialVerifier, PostgresAuthRateLimiter, WebCryptoPasswordHashVerifier } from "./PostgresAccountSecurity";
+
+const createPool = (rows: unknown[] = [], rowCount = rows.length) => {
+  const query = vi.fn(async <Row = Record<string, unknown>>() => ({ rows: rows as Row[], rowCount }));
+  const release = vi.fn();
+  const client: BimSqlClient = { query: query as unknown as BimSqlClient["query"], release };
+  const pool: BimSqlPool = { connect: async () => client };
+  return { pool, query, release };
+};
+
+describe("PostgreSQL account security adapters", () => {
+  it("verifies active account credentials using the stored PBKDF2-SHA-256 hash", async () => {
+    const salt = new Uint8Array(16).fill(7);
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("correct horse battery staple"), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 310000 }, key, 256);
+    const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+    const encoded = `bv-pbkdf2-sha256$310000$${base64url(salt)}$${base64url(new Uint8Array(bits))}`;
+    const harness = createPool([{ user_id: "account-1", password_hash: encoded, status: "active" }]);
+    const verifier = new PostgresAccountCredentialVerifier({ pool: harness.pool, passwords: new WebCryptoPasswordHashVerifier() });
+    await expect(verifier.verify("USER@example.com", "correct horse battery staple")).resolves.toEqual({ userId: "account-1" });
+    await expect(verifier.verify("user@example.com", "wrong password")).resolves.toBeNull();
+    expect(harness.query).toHaveBeenCalledWith(expect.stringContaining("buildverse_account_credentials"), ["user@example.com"]);
+    expect(harness.release).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not authenticate pending accounts or malformed password hashes", async () => {
+    const pending = createPool([{ user_id: "account-1", password_hash: "not-a-hash", status: "pending" }]);
+    const verifier = new PostgresAccountCredentialVerifier({ pool: pending.pool, passwords: new WebCryptoPasswordHashVerifier() });
+    await expect(verifier.verify("user@example.com", "password")).resolves.toBeNull();
+    await expect(new WebCryptoPasswordHashVerifier().verify("password", "malformed")).resolves.toBe(false);
+  });
+
+  it("uses an atomic database upsert and enforces the shared attempt threshold", async () => {
+    const harness = createPool([{ attempt_count: 1 }]);
+    const limiter = new PostgresAuthRateLimiter({ pool: harness.pool, maxAttempts: 2, windowSeconds: 900, now: () => new Date("2026-12-19T12:07:00.000Z") });
+    await expect(limiter.consume("login:trusted-proxy:user@example.com")).resolves.toBe(true);
+    expect(harness.query).toHaveBeenCalledWith(expect.stringContaining("ON CONFLICT"), [
+      "login:trusted-proxy:user@example.com",
+      "2026-12-19T12:00:00.000Z",
+      "2026-12-19T12:15:00.000Z",
+    ]);
+    const limited = createPool([{ attempt_count: 3 }]);
+    await expect(new PostgresAuthRateLimiter({ pool: limited.pool, maxAttempts: 2 }).consume("login:key")).resolves.toBe(false);
+  });
+});
