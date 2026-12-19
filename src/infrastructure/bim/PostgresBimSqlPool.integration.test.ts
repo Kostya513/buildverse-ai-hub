@@ -1,6 +1,10 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BimModelRevision } from "@/domain/bim/BimModel";
+import type { IfcGeometryAsset } from "@/application/ports/IfcParser";
+import { PostgresBimRevisionRepository } from "./PostgresBimRevisionRepository";
 import { PostgresBimSqlPool } from "./PostgresBimSqlPool";
 import { runPostgresMigrations, type PostgresMigration } from "@/infrastructure/server/PostgresMigrationRunner";
 
@@ -22,6 +26,9 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     sql: await readFile(resolve(process.cwd(), "db/migrations", file), "utf8"),
   })));
 };
+
+const sha256 = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
 
 describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () => {
   beforeAll(async () => {
@@ -63,12 +70,103 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "SELECT payload, metadata FROM buildverse_driver_probe",
       );
       expect([...result.rows[0].payload]).toEqual([...bytes]);
-      // postgres.js returns JSONB text from unsafe(); the BIM repository
-      // deliberately normalizes both parsed objects and JSON text on reads.
       expect(JSON.parse(result.rows[0].metadata)).toEqual({ schema: "IFC4X3", verified: true });
     } finally {
       client.release();
     }
+  });
+
+  it("persists and reloads a complete BIM revision through the real PostgreSQL repository", async () => {
+    const sourceBytes = new TextEncoder().encode("ISO-10303-21;\nEND-ISO-10303-21;");
+    const checksum = sha256(sourceBytes);
+    const revision: BimModelRevision = {
+      id: "live-postgres-revision-1",
+      modelId: "live-postgres-model-1",
+      revisionNumber: 1,
+      sourceDocumentId: "live-postgres-document-1",
+      sourceDocumentRevisionId: "live-postgres-document-revision-1",
+      sourceChecksum: checksum,
+      ifcSchema: "IFC4",
+      importer: "web-ifc",
+      importerVersion: "0.0.81",
+      status: "ready",
+      elementCount: 1,
+      validationIssues: [],
+      createdAt: "2026-12-19T17:00:00.000Z",
+      completedAt: "2026-12-19T17:00:00.000Z",
+    };
+    const geometry: IfcGeometryAsset[] = [{
+      key: "live-postgres-revision-1:0A1_b2C3d4E5f6G7h8I9jK",
+      globalId: "0A1_b2C3d4E5f6G7h8I9jK",
+      pieces: [{
+        geometryExpressId: 7,
+        geometryType: 0,
+        vertexData: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+        indexData: new Uint32Array([0, 1, 2]),
+        transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+        color: { x: 0.5, y: 0.6, z: 0.7, w: 1 },
+        hasColor: true,
+      }],
+    }];
+    const accessControl = {
+      assertCanWrite: async () => undefined,
+      assertCanRead: async () => undefined,
+    };
+    const repository = new PostgresBimRevisionRepository({
+      pool: pool!,
+      accessControl,
+      checksum: async (bytes) => sha256(bytes),
+    });
+    const input = {
+      ownerId: "live-postgres-owner",
+      projectId: "live-postgres-project",
+      modelId: revision.modelId,
+      expectedCurrentRevisionId: null,
+      idempotencyKey: "live-postgres-import-1",
+      source: {
+        fileName: "live-building.ifc",
+        sizeBytes: sourceBytes.byteLength,
+        lastModified: 1_797_700_000_000,
+        checksum,
+        bytes: sourceBytes,
+      },
+      revision,
+      elements: [{
+        modelRevisionId: revision.id,
+        globalId: "0A1_b2C3d4E5f6G7h8I9jK",
+        ifcType: "IfcWall",
+        name: "Live PostgreSQL wall",
+        description: null,
+        propertySets: [{ name: "Pset_Test", properties: [{ name: "FireRating", value: "REI60" }] }],
+        quantities: [],
+        materialNames: ["Concrete"],
+      }],
+      geometryAssets: geometry,
+    };
+
+    const saved = await repository.commitImportedRevision(input);
+    expect(saved.outcome).toBe("created");
+    expect(saved.revision.id).toBe(revision.id);
+
+    const reopened = await repository.getRevision(
+      input.ownerId, input.projectId, input.modelId, revision.id,
+    );
+    expect(reopened).not.toBeNull();
+    expect([...reopened!.source.bytes]).toEqual([...sourceBytes]);
+    expect(reopened!.elements[0].name).toBe("Live PostgreSQL wall");
+    expect(reopened!.elements[0].propertySets[0].properties[0].value).toBe("REI60");
+    expect(reopened!.geometryAssets[0].pieces[0].vertexData).toBeInstanceOf(Float32Array);
+    expect([...reopened!.geometryAssets[0].pieces[0].indexData]).toEqual([0, 1, 2]);
+
+    const replay = await repository.commitImportedRevision(input);
+    expect(replay.outcome).toBe("replayed");
+    expect(replay.revision.id).toBe(revision.id);
+
+    const audit = await pool!.query<{ event_type: string }>(
+      "SELECT event_type FROM bim_audit_events WHERE owner_id = $1 AND project_id = $2 AND model_id = $3",
+      [input.ownerId, input.projectId, input.modelId],
+    );
+    expect(audit.rows.map((row) => row.event_type)).toEqual(["bim.revision.committed"]);
   });
 
   it("rolls back a failed transaction without leaving partial rows", async () => {
