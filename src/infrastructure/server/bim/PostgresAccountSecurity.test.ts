@@ -38,7 +38,9 @@ describe("PostgreSQL account security adapters", () => {
     const inactiveVerifier = new PostgresAccountCredentialVerifier({ pool: inactive.pool, passwords });
     await expect(inactiveVerifier.verify("pending@example.com", "password")).resolves.toBeNull();
     expect(passwords.verify).toHaveBeenCalledTimes(2);
-    await expect(new WebCryptoPasswordHashVerifier().verify("password", "malformed")).resolves.toBe(false);
+    const dummyHash = passwords.verify.mock.calls[0][1];
+    await expect(new WebCryptoPasswordHashVerifier().verify("password", dummyHash)).resolves.toBe(false);
+    await expect(new WebCryptoPasswordHashVerifier().verify("another password", dummyHash)).resolves.toBe(false);
   });
 
   it("uses an atomic database upsert and enforces the shared attempt threshold", async () => {
