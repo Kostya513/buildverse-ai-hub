@@ -50,6 +50,8 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
     const accessControl = {
       assertCanWrite: async () => undefined,
       assertCanRead: async () => undefined,
+      assertCanWriteWithinTransaction: async () => undefined,
+      assertCanReadWithinTransaction: async () => undefined,
     };
     const repository = new PostgresBimRevisionRepository({
       pool,
