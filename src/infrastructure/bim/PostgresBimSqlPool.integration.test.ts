@@ -115,6 +115,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const accessControl = {
       assertCanWrite: async () => undefined,
       assertCanRead: async () => undefined,
+      assertCanWriteWithinTransaction: async () => undefined,
+      assertCanReadWithinTransaction: async () => undefined,
     };
     const repository = new PostgresBimRevisionRepository({
       pool: pool!,

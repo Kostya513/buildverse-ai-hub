@@ -140,7 +140,8 @@ describe("PostgresBimRevisionRepository", () => {
     const models = await deps.repository.listModels("owner-1", "project-1");
     expect(models).toEqual([model]);
     expect(deps.accessControl.assertCanRead).toHaveBeenCalledWith("owner-1", "project-1", "model-1");
-    expect(deps.calls[0].sql).toContain("WHERE owner_id = $1 AND project_id = $2");
+    expect(deps.calls.find((call) => call.sql.includes("FROM bim_models"))?.sql)
+      .toContain("WHERE owner_id = $1 AND project_id = $2");
     expect(deps.pool.connect).toHaveBeenCalledOnce();
   });
 

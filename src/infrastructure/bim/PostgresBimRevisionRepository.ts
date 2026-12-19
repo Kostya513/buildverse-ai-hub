@@ -28,8 +28,8 @@ export interface BimSqlPool {
 export interface BimRevisionAccessControl {
   assertCanWrite(ownerId: string, projectId: string, modelId: string): Promise<void>;
   assertCanRead(ownerId: string, projectId: string, modelId: string): Promise<void>;
-  assertCanWriteWithinTransaction?(client: BimSqlClient, ownerId: string, projectId: string, modelId: string): Promise<void>;
-  assertCanReadWithinTransaction?(client: BimSqlClient, ownerId: string, projectId: string, modelId: string): Promise<void>;
+  assertCanWriteWithinTransaction(client: BimSqlClient, ownerId: string, projectId: string, modelId: string): Promise<void>;
+  assertCanReadWithinTransaction(client: BimSqlClient, ownerId: string, projectId: string, modelId: string): Promise<void>;
 }
 
 export interface PostgresBimRevisionRepositoryOptions {
@@ -268,11 +268,7 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
     try {
       await client.query("BEGIN");
       transactionOpen = true;
-      if (this.accessControl.assertCanWriteWithinTransaction) {
-        await this.accessControl.assertCanWriteWithinTransaction(client, input.ownerId, input.projectId, input.modelId);
-      } else {
-        await this.accessControl.assertCanWrite(input.ownerId, input.projectId, input.modelId);
-      }
+      await this.accessControl.assertCanWriteWithinTransaction(client, input.ownerId, input.projectId, input.modelId);
 
       // Serializes commits for one BIM model and idempotency scope.
       await client.query(
@@ -445,11 +441,7 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
       const accessible: BimModel[] = [];
       for (const row of result.rows) {
         try {
-          if (this.accessControl.assertCanReadWithinTransaction) {
-            await this.accessControl.assertCanReadWithinTransaction(client, ownerId, projectId, row.id);
-          } else {
-            await this.accessControl.assertCanRead(ownerId, projectId, row.id);
-          }
+          await this.accessControl.assertCanReadWithinTransaction(client, ownerId, projectId, row.id);
           accessible.push(toModel(row));
         } catch (error) {
           if (!(error instanceof Error) || !error.message.includes("Forbidden")) throw error;
@@ -490,11 +482,7 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
     try {
       await client.query("BEGIN");
       transactionOpen = true;
-      if (this.accessControl.assertCanReadWithinTransaction) {
-        await this.accessControl.assertCanReadWithinTransaction(client, ownerId, projectId, modelId);
-      } else {
-        await this.accessControl.assertCanRead(ownerId, projectId, modelId);
-      }
+      await this.accessControl.assertCanReadWithinTransaction(client, ownerId, projectId, modelId);
       const modelResult = await client.query<ModelRow>(
         `SELECT id, owner_id, project_id, title, source_document_id,
                 current_revision_id, status, created_at, updated_at
