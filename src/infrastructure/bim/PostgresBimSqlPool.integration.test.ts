@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import type { BimModelRevision } from "@/domain/bim/BimModel";
 import type { IfcGeometryAsset } from "@/application/ports/IfcParser";
 import { PostgresBimRevisionRepository } from "./PostgresBimRevisionRepository";
 import { PostgresBimSqlPool } from "./PostgresBimSqlPool";
+import { PostgresProjectRepository } from "@/infrastructure/server/PostgresProjectRepository";
 import { runPostgresMigrations, type PostgresMigration } from "@/infrastructure/server/PostgresMigrationRunner";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -169,6 +170,51 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       [input.ownerId, input.projectId, input.modelId],
     );
     expect(audit.rows.map((row) => row.event_type)).toEqual(["bim.revision.committed"]);
+  });
+
+  it("persists projects and enforces active membership through the real PostgreSQL repository", async () => {
+    const suffix = randomUUID();
+    const ownerId = `project-integration-${suffix}`;
+    const projectId = `project-${suffix}`;
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials
+        (user_id, email_normalized, password_hash, status)
+       VALUES ($1, $2, $3, 'active')`,
+      [ownerId, `${suffix}@buildverse.integration`, "a".repeat(64)],
+    );
+    const repository = new PostgresProjectRepository(pool!, () => projectId);
+    try {
+      const created = await repository.create({
+        ownerId,
+        name: "PostgreSQL integration project",
+        type: "private_house",
+        areaSqm: 145.5,
+      });
+      expect(created.id).toBe(projectId);
+      expect(created.revision).toBe(1);
+      expect((await repository.get(ownerId, projectId))?.name).toBe("PostgreSQL integration project");
+
+      const updated = await repository.update(ownerId, projectId, { name: "Updated integration project" }, 1);
+      expect(updated.revision).toBe(2);
+      expect(updated.name).toBe("Updated integration project");
+
+      await pool!.query(
+        `UPDATE buildverse_project_memberships
+            SET revoked_at = now()
+          WHERE project_id = $1 AND user_id = $2 AND model_id IS NULL AND revoked_at IS NULL`,
+        [projectId, ownerId],
+      );
+      expect(await repository.get(ownerId, projectId)).toBeNull();
+      await expect(repository.update(ownerId, projectId, { name: "Must not save" })).rejects.toThrow("Forbidden");
+      const persisted = await pool!.query<{ name: string; revision: number }>(
+        "SELECT name, revision FROM buildverse_projects WHERE id = $1",
+        [projectId],
+      );
+      expect(persisted.rows[0]).toEqual({ name: "Updated integration project", revision: 2 });
+    } finally {
+      await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [ownerId]);
+    }
   });
 
   it("rolls back a failed transaction without leaving partial rows", async () => {
