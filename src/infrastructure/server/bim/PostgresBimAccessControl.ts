@@ -85,9 +85,15 @@ export class PostgresBimSessionAuthenticator {
     const client = await this.pool.connect();
     try {
       const result = await client.query<SessionRow>(
-        `SELECT user_id, csrf_token_hash, expires_at, revoked_at
-           FROM buildverse_auth_sessions
-          WHERE token_hash = $1
+        `SELECT session.user_id, session.csrf_token_hash, session.expires_at, session.revoked_at
+           FROM buildverse_auth_sessions AS session
+          WHERE session.token_hash = $1
+            AND EXISTS (
+              SELECT 1
+                FROM buildverse_account_credentials AS account
+               WHERE account.user_id = session.user_id
+                 AND account.status = 'active'
+            )
           LIMIT 1`,
         [tokenHash.toLowerCase()],
       );

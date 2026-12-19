@@ -55,7 +55,16 @@ export class PostgresBimSessionService {
     try {
       const result = await client.query<{ user_id: string; expires_at: string | Date }>(
         `UPDATE buildverse_auth_sessions SET csrf_token_hash = $2, last_seen_at = $3
-          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > $3 RETURNING user_id, expires_at`,
+          WHERE token_hash = $1
+            AND revoked_at IS NULL
+            AND expires_at > $3
+            AND EXISTS (
+              SELECT 1
+                FROM buildverse_account_credentials AS account
+               WHERE account.user_id = buildverse_auth_sessions.user_id
+                 AND account.status = 'active'
+            )
+          RETURNING user_id, expires_at`,
         [tokenHash, csrfHash, now]);
       const row = result.rows[0];
       if (!row?.user_id?.trim()) return null;
