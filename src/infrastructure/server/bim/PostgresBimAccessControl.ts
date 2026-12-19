@@ -173,8 +173,16 @@ export class PostgresBimRevisionAccessControl implements BimRevisionAccessContro
     allowedRoles: readonly string[],
   ): Promise<void> {
     const client = await this.pool.connect();
+    let transactionOpen = false;
     try {
+      await client.query("BEGIN");
+      transactionOpen = true;
       await this.assertRoleWithinTransaction(client, userId, projectId, modelId, allowedRoles);
+      await client.query("COMMIT");
+      transactionOpen = false;
+    } catch (error) {
+      if (transactionOpen) await client.query("ROLLBACK");
+      throw error;
     } finally {
       client.release();
     }
