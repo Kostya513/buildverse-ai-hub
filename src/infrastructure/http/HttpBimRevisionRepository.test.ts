@@ -103,8 +103,15 @@ describe("HttpBimRevisionRepository", () => {
     });
     expect(JSON.stringify(metadata)).not.toContain("browser-owner");
     const uploaded = form.get("sourceFile");
-    expect(uploaded).toBeInstanceOf(File);
-    expect(new Uint8Array(await (uploaded as File).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(uploaded).toBeInstanceOf(Blob);
+    expect((uploaded as Blob).size).toBe(4);
+    const uploadedBytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(uploaded as Blob);
+    });
+    expect(new Uint8Array(uploadedBytes)).toEqual(new Uint8Array([1, 2, 3, 4]));
   });
 
   it("refuses a write before network access when the CSRF token is unavailable", async () => {
