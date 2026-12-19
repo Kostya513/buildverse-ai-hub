@@ -42,6 +42,7 @@ export interface StoredBimSource {
 }
 
 export interface BimRevisionRepository {
+  listModels(ownerId: string, projectId: string): Promise<BimModel[]>;
   commitImportedRevision(input: CommitBimRevisionInput): Promise<CommitBimRevisionResult>;
   getRevision(ownerId: string, projectId: string, modelId: string, revisionId: string): Promise<{
     model: BimModel;

@@ -100,6 +100,12 @@ export class HttpBimRevisionRepository implements BimRevisionRepository {
     return response.json() as Promise<T>;
   }
 
+  async listModels(_ownerId: string, projectId: string): Promise<BimModel[]> {
+    const params = new URLSearchParams({ projectId });
+    const payload = await this.json<{ models: BimModel[] }>(`${this.basePath}/models?${params.toString()}`);
+    return payload.models;
+  }
+
   async commitImportedRevision(input: CommitBimRevisionInput): Promise<CommitBimRevisionResult> {
     const csrfToken = this.csrfToken();
     if (!csrfToken) throw new BimRevisionApiError("A valid CSRF token is required to save a BIM revision", 403, "CSRF_REQUIRED");

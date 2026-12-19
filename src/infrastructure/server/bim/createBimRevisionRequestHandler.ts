@@ -130,6 +130,18 @@ export const createBimRevisionRequestHandler = (options: BimRevisionRequestHandl
     if (!parts || parts[0] !== "api" || parts[1] !== "v1" || parts[2] !== "bim" || parts[3] !== "models") {
       return json({ code: "BIM_ROUTE_NOT_FOUND", message: "Route not found" }, 404);
     }
+    if (request.method === "GET" && parts.length === 4) {
+      const session = await options.authenticator.authenticate(request, "read");
+      if (!session?.ownerId) return json({ code: "AUTH_REQUIRED", message: "Authentication required" }, 401);
+      const projectId = new URL(request.url).searchParams.get("projectId")?.trim();
+      if (!projectId) return json({ code: "BIM_PROJECT_REQUIRED", message: "Project ID is required" }, 400);
+      try {
+        return json({ models: await options.revisions.listModels(session.ownerId, projectId) });
+      } catch (error) {
+        return errorResponse(error);
+      }
+    }
+
     const modelId = parts[4];
     if (!modelId) return json({ code: "BIM_MODEL_REQUIRED", message: "Model ID is required" }, 400);
 

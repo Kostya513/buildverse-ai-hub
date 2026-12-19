@@ -422,6 +422,32 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
     }
   }
 
+  async listModels(ownerId: string, projectId: string): Promise<BimModel[]> {
+    const client = await this.pool.connect();
+    try {
+      const result = await client.query<ModelRow>(
+        `SELECT id, owner_id, project_id, title, source_document_id,
+                current_revision_id, status, created_at, updated_at
+           FROM bim_models
+          WHERE owner_id = $1 AND project_id = $2
+          ORDER BY updated_at DESC, id ASC`,
+        [ownerId, projectId],
+      );
+      const accessible: BimModel[] = [];
+      for (const row of result.rows) {
+        try {
+          await this.accessControl.assertCanRead(ownerId, projectId, row.id);
+          accessible.push(toModel(row));
+        } catch {
+          // A model without current read permission is intentionally omitted.
+        }
+      }
+      return accessible;
+    } finally {
+      client.release();
+    }
+  }
+
   async getRevision(
     ownerId: string,
     projectId: string,

@@ -7,6 +7,8 @@ import { useAppStore } from "@/store/useAppStore";
 import { useAuth, getCurrentCsrfToken } from "@/hooks/useAuth";
 import { HttpBimRevisionRepository } from "@/infrastructure/http/HttpBimRevisionRepository";
 import { persistImportedBimRevision } from "@/application/use-cases/PersistImportedBimRevision";
+import type { BimElement, BimModel, BimModelRevision } from "@/domain/bim/BimModel";
+import type { IfcGeometryAsset } from "@/application/ports/IfcParser";
 
 const checksumSha256 = async (bytes: Uint8Array): Promise<string> => {
   if (!globalThis.crypto?.subtle) {
@@ -27,6 +29,8 @@ const stageLabels: Record<IfcImportProgress["stage"], string> = {
 const IfcModelWorkspace = () => {
   const [result, setResult] = useState<IfcImportPipelineResult | null>(null);
   const [savedRevisionId, setSavedRevisionId] = useState<string | null>(null);
+  const [restored, setRestored] = useState<{ model: BimModel; revision: BimModelRevision; elements: BimElement[]; geometryAssets: IfcGeometryAsset[]; fileName: string } | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [saving, setSaving] = useState(false);
   const activeProject = useAppStore((state) => state.activeProject);
   const { user } = useAuth();
@@ -45,6 +49,7 @@ const IfcModelWorkspace = () => {
 
   useEffect(() => () => controllerRef.current?.abort(), []);
   useEffect(() => {
+    let cancelled = false;
     modelIdRef.current = globalThis.crypto.randomUUID();
     revisionIdRef.current = null;
     idempotencyKeyRef.current = null;
@@ -53,8 +58,41 @@ const IfcModelWorkspace = () => {
     revisionNumberRef.current = 1;
     sourceFileRef.current = null;
     setResult(null);
+    setRestored(null);
     setSavedRevisionId(null);
-  }, [activeProject.id]);
+    if (!activeProject.id || !user?.id) return () => { cancelled = true; };
+    const restore = async () => {
+      setRestoring(true);
+      try {
+        const repository = new HttpBimRevisionRepository({ csrfToken: getCurrentCsrfToken });
+        const models = await repository.listModels(user.id, activeProject.id);
+        const current = models.find((model) => model.currentRevisionId && model.status !== "failed" && model.status !== "archived");
+        if (!current?.currentRevisionId || cancelled) return;
+        const stored = await repository.getRevision(user.id, activeProject.id, current.id, current.currentRevisionId);
+        if (!stored || cancelled) return;
+        const actualChecksum = await checksumSha256(stored.source.bytes);
+        if (actualChecksum !== stored.source.checksum || actualChecksum !== stored.revision.sourceChecksum) {
+          throw new Error("Сохранённая IFC-модель не прошла проверку контрольной суммы.");
+        }
+        modelIdRef.current = current.id;
+        currentRevisionRef.current = stored.revision.id;
+        revisionNumberRef.current = stored.revision.revisionNumber + 1;
+        setRestored({
+          model: stored.model,
+          revision: stored.revision,
+          elements: stored.elements,
+          geometryAssets: stored.geometryAssets,
+          fileName: stored.source.fileName,
+        });
+      } catch (cause) {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : "Не удалось восстановить BIM-модель проекта.");
+      } finally {
+        if (!cancelled) setRestoring(false);
+      }
+    };
+    void restore();
+    return () => { cancelled = true; };
+  }, [activeProject.id, user?.id]);
 
   const importFile = async (file?: File) => {
     if (!file) return;
@@ -69,6 +107,7 @@ const IfcModelWorkspace = () => {
     setBusy(true);
     setError(null);
     setResult(null);
+    setRestored(null);
     setSavedRevisionId(null);
     setProgress({ stage: "validating_file", completed: 0, total: 4 });
     try {
@@ -194,6 +233,8 @@ const IfcModelWorkspace = () => {
       )}
 
       {!activeProject.id && <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">Сначала выберите серверный проект в разделе «Мои проекты». IFC нельзя сохранить без подтверждённого проекта.</div>}
+      {restoring && <div className="rounded-lg border border-white/10 bg-[#0b1824]/80 px-3 py-2 text-xs text-slate-300" role="status">Восстанавливаем BIM-модель и геометрию из серверного хранилища…</div>}
+      {restored && !result && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-400/20 bg-teal-400/5 px-3 py-2 text-xs text-slate-300"><CheckCircle2 className="h-4 w-4 text-teal-300" /><span>{restored.fileName}</span><span>{restored.elements.length.toLocaleString("ru-RU")} элементов</span><span>{restored.revision.ifcSchema}</span><span>Ревизия {restored.revision.revisionNumber}</span><span className="text-teal-200">Восстановлено из PostgreSQL · SHA-256 подтверждён</span></div>}
       {result && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-white/10 bg-[#0b1824]/80 px-3 py-2 text-[10px] text-slate-300">
           <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-teal-300" />{result.fileName}</span>
@@ -211,9 +252,9 @@ const IfcModelWorkspace = () => {
 
       <div className="min-h-[360px] flex-1">
         <Viewer3D
-          geometryAssets={result?.model.geometryAssets ?? []}
-          elements={result?.model.elements ?? []}
-          modelName={result?.fileName ?? "BIM Studio"}
+          geometryAssets={result?.model.geometryAssets ?? restored?.geometryAssets ?? []}
+          elements={result?.model.elements ?? restored?.elements ?? []}
+          modelName={result?.fileName ?? restored?.fileName ?? "BIM Studio"}
         />
       </div>
     </section>

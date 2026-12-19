@@ -55,6 +55,7 @@ const createHarness = (authenticated = true) => {
     geometryAssets: [],
   };
   const revisions: BimRevisionRepository = {
+    listModels: vi.fn(async () => [model]),
     commitImportedRevision,
     getRevision: vi.fn(async () => stored),
   };
@@ -106,6 +107,17 @@ describe("BIM revision request handler", () => {
       revision: expect.objectContaining({ status: "ready", importer: "web-ifc" }),
       source: expect.objectContaining({ fileName: "building.ifc", sizeBytes: sourceBytes.byteLength }),
     }));
+  });
+
+  it("lists only server-authorized BIM models for the authenticated project", async () => {
+    const deps = createHarness();
+    const response = await deps.handler(new Request(
+      "https://buildverse.test/api/v1/bim/models?projectId=project-1",
+    ));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ models: [model] });
+    expect(deps.revisions.listModels).toHaveBeenCalledWith("session-owner", "project-1");
+    expect(deps.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request), "read");
   });
 
   it("serves revision details and original IFC bytes only after read authentication", async () => {
