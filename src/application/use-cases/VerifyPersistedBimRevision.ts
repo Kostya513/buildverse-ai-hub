@@ -16,8 +16,18 @@ export interface VerifyPersistedBimRevisionInput {
   geometryAssets: readonly IfcGeometryAsset[];
 }
 
+const canonicalJson = (value: unknown): string => JSON.stringify(
+  value,
+  (_key, nested: unknown) => {
+    if (!nested || typeof nested !== "object" || Array.isArray(nested)) return nested;
+    return Object.fromEntries(
+      Object.entries(nested as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right)),
+    );
+  },
+);
+
 const equalJson = (left: unknown, right: unknown): boolean =>
-  JSON.stringify(left) === JSON.stringify(right);
+  canonicalJson(left) === canonicalJson(right);
 
 export const verifyPersistedBimRevision = async (
   input: VerifyPersistedBimRevisionInput,
