@@ -17,12 +17,11 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (
-            id.includes("/node_modules/three/") ||
-            id.includes("/node_modules/@react-three/") ||
-            id.includes("/node_modules/@react-spring/") ||
-            id.includes("/node_modules/maath/")
-          ) return "3d-vendor";
+          if (id.includes("/node_modules/three/")) return "three-core";
+          if (id.includes("/node_modules/@react-three/drei/")) return "react-three-drei";
+          if (id.includes("/node_modules/@react-three/fiber/")) return "react-three-fiber";
+          if (id.includes("/node_modules/@react-spring/")) return "react-spring";
+          if (id.includes("/node_modules/maath/")) return "maath";
           if (
             id.includes("/node_modules/react/") ||
             id.includes("/node_modules/react-dom/") ||
