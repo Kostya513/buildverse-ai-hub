@@ -60,6 +60,7 @@ export class PostgresBimSessionService {
     if (!subject || subject.length > 256) throw new Error("A verified account user ID is required");
     const sessionToken = toHex(this.randomBytes(32));
     const csrfToken = toHex(this.randomBytes(32));
+    if (sessionToken === csrfToken) throw new Error("Session and CSRF tokens must be independent");
     if (!/^[a-f0-9]{64}$/i.test(sessionToken) || !/^[a-f0-9]{64}$/i.test(csrfToken)) {
       throw new Error("Secure random source returned an invalid token");
     }

@@ -11,7 +11,8 @@ const setup = () => {
   return { pool, query, release };
 };
 const digest = { digest: async (value: string) => value === "token" ? "a".repeat(64) : "b".repeat(64) };
-const randomBytes = (length: number) => new Uint8Array(length).fill(7);
+let randomSequence = 0;
+const randomBytes = (length: number) => new Uint8Array(length).fill(++randomSequence);
 
 describe("PostgresBimSessionService", () => {
   it("issues high-entropy opaque session and CSRF tokens and persists only digests", async () => {
