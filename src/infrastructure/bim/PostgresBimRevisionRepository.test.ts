@@ -50,7 +50,7 @@ const input = () => ({
   ownerId: "owner-1",
   projectId: "project-1",
   modelId: "model-1",
-  expectedCurrentRevisionId: "revision-1",
+  expectedCurrentRevisionId: null,
   idempotencyKey: "import-2",
   source: {
     fileName: "building.ifc",
@@ -59,7 +59,7 @@ const input = () => ({
     checksum,
     bytes: new Uint8Array([1, 2, 3]),
   },
-  revision,
+  revision: { ...revision, revisionNumber: 1 },
   elements: [{
     modelRevisionId: "revision-2",
     globalId: "0A1_b2C3d4E5f6G7h8I9jK",
