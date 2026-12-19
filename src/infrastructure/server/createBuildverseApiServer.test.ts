@@ -36,7 +36,9 @@ describe("createBuildverseApiServer", () => {
     }));
 
     expect(response.status).toBe(401);
-    const clientRateLimitQuery = queries.find(({ sql }) => sql.includes("buildverse_auth_rate_limits"));
+    const clientRateLimitQuery = queries.find(({ sql }) =>
+      sql.includes("INSERT INTO buildverse_auth_rate_limits"),
+    );
     expect(clientRateLimitQuery).toBeDefined();
     const peerDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("203.0.113.8"));
     const peerKey = "login-client:" + Array.from(new Uint8Array(peerDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
