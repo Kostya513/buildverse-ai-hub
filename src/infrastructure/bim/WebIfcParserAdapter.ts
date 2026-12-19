@@ -204,9 +204,9 @@ export class WebIfcParserAdapter implements IfcParser {
       if (!type) continue;
       for (const rawReference of listOf(type.HasPropertySets)) {
         const reference = recordOf(rawReference);
-        const expressId = primitive(reference?.value);
+        const expressId = primitive(reference?.value ?? reference?.expressID);
         if (typeof expressId !== "number" || !Number.isInteger(expressId) || expressId <= 0) continue;
-        propertySets.push(this.api.GetLine(modelId, expressId, false, false));
+        propertySets.push(this.api.GetLine(modelId, expressId, true, false));
       }
     }
     return propertySets;
@@ -280,7 +280,7 @@ export class WebIfcParserAdapter implements IfcParser {
           const expressId = expressIdByGlobalId.get(element.globalId);
           if (expressId === undefined) return;
           const [instanceSets, typeSets, instanceMaterials, typeMaterials] = await Promise.all([
-            this.api.properties.getPropertySets(modelId, expressId, false, false),
+            this.api.properties.getPropertySets(modelId, expressId, true, false),
             this.getTypePropertySets(modelId, expressId),
             this.api.properties.getMaterialsProperties(modelId, expressId, true, false),
             this.api.properties.getMaterialsProperties(modelId, expressId, true, true),
