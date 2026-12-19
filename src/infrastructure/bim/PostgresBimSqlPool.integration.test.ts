@@ -10,6 +10,7 @@ import { PostgresBimSqlPool } from "./PostgresBimSqlPool";
 import { PostgresProjectRepository } from "@/infrastructure/server/PostgresProjectRepository";
 import { PostgresBimRevisionAccessControl } from "@/infrastructure/server/bim/PostgresBimAccessControl";
 import { PostgresProjectMembershipService } from "@/infrastructure/server/bim/PostgresProjectMembershipService";
+import { PostgresBimSessionService } from "@/infrastructure/server/bim/PostgresBimSessionService";
 import { runPostgresMigrations, type PostgresMigration } from "@/infrastructure/server/PostgresMigrationRunner";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -125,6 +126,37 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     }
   });
 
+  it("rejects session issuance when the password changes after credential verification", async () => {
+    const suffix = randomUUID();
+    const userId = "stale-login-" + suffix;
+    const oldPasswordHash = "c".repeat(64);
+    const newPasswordHash = "d".repeat(64);
+    try {
+      await pool!.query(
+        "INSERT INTO buildverse_account_credentials (user_id, email_normalized, password_hash, status) VALUES ($1, $2, $3, 'active')",
+        [userId, suffix + "@buildverse.stale-login", oldPasswordHash],
+      );
+      // Credential verification accepted the old hash before this password update committed.
+      await pool!.query(
+        "UPDATE buildverse_account_credentials SET password_hash = $2, updated_at = now() WHERE user_id = $1",
+        [userId, newPasswordHash],
+      );
+      const sessions = new PostgresBimSessionService({
+        pool: pool!,
+        digest: { digest: async (value) => createHash("sha256").update(value).digest("hex") },
+      });
+      await expect(sessions.issueForAuthenticatedUser(userId, oldPasswordHash))
+        .rejects.toThrow("credentials changed during authentication");
+      const persisted = await pool!.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM buildverse_auth_sessions WHERE user_id = $1",
+        [userId],
+      );
+      expect(persisted.rows[0]?.count).toBe("0");
+    } finally {
+      await pool!.query("DELETE FROM buildverse_auth_sessions WHERE user_id = $1", [userId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [userId]);
+    }
+  });
   it("round-trips PostgreSQL BYTEA and JSONB through the real driver", async () => {
     const client = await pool!.connect();
     try {
