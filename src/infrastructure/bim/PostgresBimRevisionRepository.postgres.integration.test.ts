@@ -150,5 +150,63 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
       ...input,
       source: { ...input.source, fileName: "different-name.ifc" },
     })).rejects.toThrow(/different BIM revision payload/);
+
+    const concurrentRevision = (id: string, idempotencyKey: string) => ({
+      ...input,
+      expectedCurrentRevisionId: revisionId,
+      idempotencyKey,
+      revision: {
+        ...input.revision,
+        id,
+        revisionNumber: 2,
+        sourceDocumentRevisionId: `${id}-document-revision`,
+        createdAt: "2026-12-19T10:01:00.000Z",
+        completedAt: "2026-12-19T10:01:00.000Z",
+      },
+      elements: input.elements.map((element) => ({ ...element, modelRevisionId: id })),
+      geometryAssets: geometry.map((asset) => ({
+        ...asset,
+        key: `${id}:${asset.globalId}`,
+      })),
+    });
+
+    const concurrentResults = await Promise.allSettled([
+      repository.commitImportedRevision(concurrentRevision("integration-revision-2a", "integration-import-2a")),
+      repository.commitImportedRevision(concurrentRevision("integration-revision-2b", "integration-import-2b")),
+    ]);
+    expect(concurrentResults.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(concurrentResults.filter((result) => result.status === "rejected")).toHaveLength(1);
+
+    const afterConcurrency = await repository.listModels(input.ownerId, input.projectId);
+    expect(afterConcurrency).toHaveLength(1);
+    const winningRevisionId = afterConcurrency[0].currentRevisionId;
+    expect(["integration-revision-2a", "integration-revision-2b"]).toContain(winningRevisionId);
+
+    const failedRevisionId = "integration-revision-failed";
+    const failedResult = await repository.commitImportedRevision({
+      ...input,
+      expectedCurrentRevisionId: winningRevisionId,
+      idempotencyKey: "integration-import-failed",
+      revision: {
+        ...input.revision,
+        id: failedRevisionId,
+        revisionNumber: 3,
+        sourceDocumentRevisionId: "integration-document-revision-failed",
+        status: "failed",
+        createdAt: "2026-12-19T10:02:00.000Z",
+        completedAt: "2026-12-19T10:02:00.000Z",
+      },
+      elements: input.elements.map((element) => ({
+        ...element,
+        modelRevisionId: failedRevisionId,
+      })),
+      geometryAssets: geometry.map((asset) => ({
+        ...asset,
+        key: `${failedRevisionId}:${asset.globalId}`,
+      })),
+    });
+    expect(failedResult.revision.id).toBe(failedRevisionId);
+    const afterFailedRevision = await repository.listModels(input.ownerId, input.projectId);
+    expect(afterFailedRevision[0].currentRevisionId).toBe(winningRevisionId);
   });
 });
