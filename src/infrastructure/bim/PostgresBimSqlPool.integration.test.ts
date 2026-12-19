@@ -57,7 +57,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261219_005_project_workspace",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(4);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(5);
   });
 
   it("round-trips PostgreSQL BYTEA and JSONB through the real driver", async () => {
