@@ -125,6 +125,8 @@ const setup = (options: { existingModel?: boolean; replayFingerprint?: string } 
   const accessControl = {
     assertCanWrite: vi.fn(async () => undefined),
     assertCanRead: vi.fn(async () => undefined),
+    assertCanWriteWithinTransaction: vi.fn(async () => undefined),
+    assertCanReadWithinTransaction: vi.fn(async () => undefined),
   };
   const repository = new PostgresBimRevisionRepository({
     pool,
@@ -139,7 +141,9 @@ describe("PostgresBimRevisionRepository", () => {
     const deps = setup();
     const models = await deps.repository.listModels("owner-1", "project-1");
     expect(models).toEqual([model]);
-    expect(deps.accessControl.assertCanRead).toHaveBeenCalledWith("owner-1", "project-1", "model-1");
+    expect(deps.accessControl.assertCanReadWithinTransaction).toHaveBeenCalledWith(
+      expect.anything(), "owner-1", "project-1", "model-1",
+    );
     expect(deps.calls.find((call) => call.sql.includes("FROM bim_models"))?.sql)
       .toContain("WHERE owner_id = $1 AND project_id = $2");
     expect(deps.pool.connect).toHaveBeenCalledOnce();
@@ -147,7 +151,7 @@ describe("PostgresBimRevisionRepository", () => {
 
   it("does not expose project models when the actor lacks read permission", async () => {
     const deps = setup();
-    deps.accessControl.assertCanRead.mockRejectedValue(new Error("Forbidden"));
+    deps.accessControl.assertCanReadWithinTransaction.mockRejectedValue(new Error("Forbidden"));
     await expect(deps.repository.listModels("owner-1", "project-1")).resolves.toEqual([]);
   });
 
@@ -162,7 +166,9 @@ describe("PostgresBimRevisionRepository", () => {
     expect(revisionInsert).toBeDefined();
     expect(Buffer.isBuffer(revisionInsert?.values?.[5])).toBe(true);
     expect(Buffer.isBuffer(revisionInsert?.values?.[12])).toBe(true);
-    expect(deps.accessControl.assertCanWrite).toHaveBeenCalledWith("owner-1", "project-1", "model-1");
+    expect(deps.accessControl.assertCanWriteWithinTransaction).toHaveBeenCalledWith(
+      expect.anything(), "owner-1", "project-1", "model-1",
+    );
   });
 
   it("rejects a reused idempotency key with a different payload and rolls back", async () => {
@@ -193,13 +199,17 @@ describe("PostgresBimRevisionRepository", () => {
     expect(Array.from(result!.source.bytes)).toEqual([1, 2, 3]);
     expect(result?.geometryAssets[0].pieces[0].vertexData).toBeInstanceOf(Float32Array);
     expect(Array.from(result!.geometryAssets[0].pieces[0].indexData)).toEqual([0, 1, 2]);
-    expect(deps.accessControl.assertCanRead).toHaveBeenCalledWith("owner-1", "project-1", "model-1");
+    expect(deps.accessControl.assertCanReadWithinTransaction).toHaveBeenCalledWith(
+      expect.anything(), "owner-1", "project-1", "model-1",
+    );
   });
 
   it("fails closed when the caller has no project write permission", async () => {
     const deps = setup();
-    deps.accessControl.assertCanWrite.mockRejectedValue(new Error("Forbidden"));
+    deps.accessControl.assertCanWriteWithinTransaction.mockRejectedValue(new Error("Forbidden"));
     await expect(deps.repository.commitImportedRevision(input())).rejects.toThrow("Forbidden");
-    expect(deps.pool.connect).not.toHaveBeenCalled();
+    expect(deps.calls.some((call) => call.sql === "BEGIN")).toBe(true);
+    expect(deps.calls.some((call) => call.sql === "ROLLBACK")).toBe(true);
+    expect(deps.calls.some((call) => call.sql === "COMMIT")).toBe(false);
   });
 });
