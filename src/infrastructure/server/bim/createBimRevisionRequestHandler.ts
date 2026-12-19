@@ -79,6 +79,34 @@ const serializeGeometry = (assets: IfcGeometryAsset[]) => assets.map((asset) => 
   })),
 }));
 
+const readLimitedBody = async (request: Request, maxBytes: number): Promise<Uint8Array> => {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("BIM upload body is missing");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("BIM upload exceeds the request size limit");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+};
+
 const decodePath = (pathname: string): string[] | null => {
   try {
     return pathname.split("/").filter(Boolean).map((part) => decodeURIComponent(part));
@@ -95,6 +123,7 @@ const decodePath = (pathname: string): string[] | null => {
 export const createBimRevisionRequestHandler = (options: BimRevisionRequestHandlerOptions) => {
   const now = options.now ?? (() => new Date().toISOString());
   const maxFileBytes = options.maxFileBytes ?? 100 * 1024 * 1024;
+  const maxRequestBytes = maxFileBytes + 1024 * 1024;
 
   return async (request: Request): Promise<Response> => {
     const parts = decodePath(new URL(request.url).pathname);
@@ -111,7 +140,18 @@ export const createBimRevisionRequestHandler = (options: BimRevisionRequestHandl
         if (!request.headers.get("content-type")?.toLowerCase().includes("multipart/form-data")) {
           return json({ code: "BIM_MULTIPART_REQUIRED", message: "A multipart IFC upload is required" }, 415);
         }
-        const form = await request.formData();
+        const contentLength = Number(request.headers.get("content-length"));
+        if (Number.isFinite(contentLength) && contentLength > maxRequestBytes) {
+          return json({ code: "BIM_FILE_TOO_LARGE", message: "IFC upload exceeds the server request size limit" }, 413);
+        }
+        // Enforce a streaming request-body limit before multipart parsing allocates the upload.
+        const requestBytes = await readLimitedBody(request, maxRequestBytes);
+        const uploadRequest = new Request(request.url, {
+          method: "POST",
+          headers: request.headers,
+          body: new Blob([requestBytes.buffer]),
+        });
+        const form = await uploadRequest.formData();
         const rawMetadata = form.get("metadata");
         const sourceFile = form.get("sourceFile");
         if (typeof rawMetadata !== "string" || !sourceFile || typeof sourceFile === "string" ||
