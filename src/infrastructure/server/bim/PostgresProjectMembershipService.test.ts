@@ -133,7 +133,7 @@ describe("PostgresProjectMembershipService", () => {
       if (sql.includes("INSERT INTO buildverse_membership_audit")) {
         throw new Error("audit storage unavailable");
       }
-      if (sql.includes("SELECT role FROM buildverse_project_memberships")) {
+      if (sql.includes("JOIN buildverse_account_credentials AS account")) {
         return { rows: [{ role: "owner" }] as never[], rowCount: 1 };
       }
       if (sql.includes("buildverse_account_credentials")) {
