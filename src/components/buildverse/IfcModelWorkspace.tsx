@@ -33,6 +33,7 @@ const IfcModelWorkspace = () => {
   const modelIdRef = useRef<string>(globalThis.crypto.randomUUID());
   const revisionIdRef = useRef<string | null>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
+  const createdAtRef = useRef<string | null>(null);
   const sourceFileRef = useRef<File | null>(null);
   const currentRevisionRef = useRef<string | null>(null);
   const revisionNumberRef = useRef(1);
@@ -47,6 +48,7 @@ const IfcModelWorkspace = () => {
     modelIdRef.current = globalThis.crypto.randomUUID();
     revisionIdRef.current = null;
     idempotencyKeyRef.current = null;
+    createdAtRef.current = null;
     currentRevisionRef.current = null;
     revisionNumberRef.current = 1;
     sourceFileRef.current = null;
@@ -61,6 +63,7 @@ const IfcModelWorkspace = () => {
     const revisionId = globalThis.crypto.randomUUID();
     revisionIdRef.current = revisionId;
     idempotencyKeyRef.current = globalThis.crypto.randomUUID();
+    createdAtRef.current = new Date().toISOString();
     const controller = new AbortController();
     controllerRef.current = controller;
     setBusy(true);
@@ -102,6 +105,8 @@ const IfcModelWorkspace = () => {
       const revisionId = revisionIdRef.current;
       if (!revisionId) throw new Error("Идентификатор IFC-ревизии отсутствует. Загрузите файл повторно.");
       const idempotencyKey = idempotencyKeyRef.current;
+      const createdAt = createdAtRef.current;
+      if (!createdAt) throw new Error("Время создания ревизии отсутствует. Загрузите файл повторно.");
       if (!idempotencyKey) throw new Error("Ключ безопасного повтора отсутствует. Загрузите файл повторно.");
       const repository = new HttpBimRevisionRepository({ csrfToken: getCurrentCsrfToken });
       const committed = await persistImportedBimRevision({
@@ -109,7 +114,7 @@ const IfcModelWorkspace = () => {
         revisionNumber: revisionNumberRef.current, sourceDocumentId: "ifc-source-" + modelIdRef.current,
         sourceDocumentRevisionId: revisionId, fileName: result.fileName, fileLastModified: result.lastModified,
         sourceBytes, imported: result.model, expectedCurrentRevisionId: currentRevisionRef.current,
-        idempotencyKey, createdAt: new Date().toISOString(),
+        idempotencyKey, createdAt,
       }, { revisions: repository, checksum: checksumSha256 });
       currentRevisionRef.current = committed.revision.id;
       revisionNumberRef.current = committed.revision.revisionNumber + 1;
