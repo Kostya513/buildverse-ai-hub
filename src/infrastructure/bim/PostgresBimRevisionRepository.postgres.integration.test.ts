@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
-import type { BimSqlClient, BimSqlPool } from "./PostgresBimRevisionRepository";
+import { createPostgresBimSqlPool } from "./createPostgresBimSqlPool";
 import { PostgresBimRevisionRepository } from "./PostgresBimRevisionRepository";
 
 const databaseUrl = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -39,22 +39,7 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
       migrationConnection.release();
     }
 
-    const pool: BimSqlPool = {
-      async connect() {
-        const connection = await database.reserve();
-        await connection.unsafe(`SET search_path TO ${schema}`);
-        const client: BimSqlClient = {
-          async query<Row = Record<string, unknown>>(sql: string, values?: readonly unknown[]) {
-            const result = await connection.unsafe(sql, values ? [...values] as never[] : []);
-            return { rows: Array.from(result) as Row[], rowCount: result.count };
-          },
-          release() {
-            connection.release();
-          },
-        };
-        return client;
-      },
-    };
+    const pool = createPostgresBimSqlPool(database);
     const accessControl = {
       assertCanWrite: async () => undefined,
       assertCanRead: async () => undefined,
