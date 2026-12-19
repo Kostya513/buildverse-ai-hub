@@ -16,7 +16,7 @@ const setup = (responses: Array<{ match: string; rows?: unknown[]; rowCount?: nu
 
 describe("PostgresProjectMembershipService", () => {
   it("grants a role transactionally and records an audit event", async () => {
-    const db = setup([{ match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] }, { match: "SELECT membership_id, role", rows: [] }]);
+    const db = setup([{ match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] }, { match: "SELECT user_id FROM buildverse_account_credentials", rows: [{ user_id: "user-2" }] }, { match: "SELECT membership_id, role", rows: [] }]);
     const service = new PostgresProjectMembershipService(db.pool);
     await expect(service.grant({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2", role: "editor" })).resolves.toBeUndefined();
     expect(db.query.mock.calls[0][0]).toBe("BEGIN");
