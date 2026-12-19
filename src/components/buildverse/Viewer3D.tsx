@@ -2,8 +2,9 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Environment, Grid, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { Box, Layers3, MousePointer2 } from "lucide-react";
+import { Box, ChevronDown, ChevronRight, Eye, EyeOff, Layers3, MousePointer2, Search } from "lucide-react";
 import type { BimElement } from "@/domain/bim/BimModel";
+import { buildBimSpatialTree, type BimSpatialTreeNode } from "@/domain/bim/BimSpatialTree";
 import type { IfcGeometryAsset } from "@/application/ports/IfcParser";
 import {
   createIfcAssetGeometries,
@@ -18,6 +19,48 @@ interface Viewer3DProps {
   elements?: BimElement[];
   modelName?: string;
 }
+
+interface SpatialTreeItemProps {
+  node: BimSpatialTreeNode; depth: number; selectedGlobalId: string | null;
+  visibleTypes: Record<string, boolean>; expandedIds: Set<string>;
+  onSelect: (id: string) => void; onToggleVisibility: (id: string) => void;
+  onToggleExpanded: (id: string) => void;
+}
+
+const SpatialTreeItem = ({ node, depth, selectedGlobalId, visibleTypes, expandedIds, onSelect, onToggleVisibility, onToggleExpanded }: SpatialTreeItemProps) => {
+  const { element } = node;
+  const expanded = expandedIds.has(element.globalId);
+  const hasChildren = node.children.length > 0;
+  const selected = selectedGlobalId === element.globalId;
+  const visible = visibleTypes[element.globalId] !== false;
+  return (
+    <div>
+      <div className={`group flex min-w-0 items-center gap-1 rounded-lg pr-1 transition ${selected ? "bg-teal-400/15 ring-1 ring-teal-400/30" : "hover:bg-white/5"}`} style={{ paddingLeft: 5 + depth * 12 }}>
+        <button type="button" className="shrink-0 rounded p-1 text-slate-500 hover:bg-white/10 disabled:opacity-20" onClick={() => onToggleExpanded(element.globalId)} disabled={!hasChildren} aria-label={expanded ? "Свернуть узел" : "Развернуть узел"} aria-expanded={hasChildren ? expanded : undefined}>
+          {hasChildren ? (expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />) : <span className="block h-3 w-3" />}
+        </button>
+        <button type="button" onClick={() => onSelect(element.globalId)} className="min-w-0 flex-1 py-2 text-left" aria-pressed={selected}>
+          <span className={`block truncate text-[11px] ${selected ? "font-semibold text-teal-200" : "text-slate-200"}`}>{element.name?.trim() || element.ifcType}</span>
+          <span className="block truncate text-[9px] text-slate-500">{element.ifcType} · {element.globalId.slice(0, 8)}</span>
+        </button>
+        <button type="button" onClick={() => onToggleVisibility(element.globalId)} className="shrink-0 rounded p-1 text-slate-500 opacity-70 hover:bg-white/10 hover:text-slate-200 group-hover:opacity-100" aria-label={visible ? "Скрыть геометрию элемента" : "Показать геометрию элемента"} aria-pressed={visible}>
+          {visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+        </button>
+      </div>
+      {hasChildren && expanded && <div>{node.children.map((child) => <SpatialTreeItem key={child.element.globalId} node={child} depth={depth + 1} selectedGlobalId={selectedGlobalId} visibleTypes={visibleTypes} expandedIds={expandedIds} onSelect={onSelect} onToggleVisibility={onToggleVisibility} onToggleExpanded={onToggleExpanded} />)}</div>}
+    </div>
+  );
+};
+
+const filterSpatialTree = (nodes: BimSpatialTreeNode[], query: string): BimSpatialTreeNode[] => {
+  if (!query) return nodes;
+  const needle = query.toLocaleLowerCase();
+  return nodes.flatMap((node) => {
+    const children = filterSpatialTree(node.children, query);
+    const ownMatch = [node.element.name, node.element.ifcType, node.element.globalId].some((value) => value?.toLocaleLowerCase().includes(needle));
+    return ownMatch || children.length > 0 ? [{ ...node, children }] : [];
+  });
+};
 
 interface RenderPiece {
   globalId: string;
@@ -70,6 +113,8 @@ const Viewer3D = ({
   const [selectedGlobalId, setSelectedGlobalId] = useState<string | null>(null);
   const [showExplorer, setShowExplorer] = useState(true);
   const [visibleTypes, setVisibleTypes] = useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   const pieces = useMemo<RenderPiece[]>(() => {
     const result: RenderPiece[] = [];
@@ -96,10 +141,17 @@ const Viewer3D = ({
     disposeIfcGeometries(pieces.map((piece) => piece.geometry));
   }, [pieces]);
 
-  const elementTypes = useMemo(
-    () => [...new Set(elements.map((element) => element.ifcType))].sort(),
-    [elements],
-  );
+  const spatialTree = useMemo(() => buildBimSpatialTree(elements), [elements]);
+  const filteredSpatialTree = useMemo(() => filterSpatialTree(spatialTree, searchQuery.trim()), [spatialTree, searchQuery]);
+  useEffect(() => {
+    const expanded = new Set<string>();
+    const visit = (nodes: BimSpatialTreeNode[]) => nodes.forEach((node) => {
+      if (node.children.length > 0 && node.relation === "spatial") expanded.add(node.element.globalId);
+      visit(node.children);
+    });
+    visit(spatialTree);
+    setExpandedIds(expanded);
+  }, [spatialTree]);
 
   const visiblePieces = useMemo(
     () => pieces.filter((piece) => visibleTypes[piece.globalId] !== false),
@@ -109,15 +161,12 @@ const Viewer3D = ({
   const selectedElement = elements.find((element) => element.globalId === selectedGlobalId) ?? null;
   const geometryElementIds = new Set(geometryAssets.map((asset) => asset.globalId));
 
-  const toggleType = (type: string) => {
-    const ids = elements.filter((element) => element.ifcType === type).map((element) => element.globalId);
-    const shouldShow = ids.some((id) => visibleTypes[id] === false);
-    setVisibleTypes((current) => {
-      const next = { ...current };
-      ids.forEach((id) => { next[id] = shouldShow; });
-      return next;
-    });
-  };
+  const toggleElementVisibility = (id: string) => setVisibleTypes((current) => ({ ...current, [id]: current[id] === false }));
+  const toggleExpanded = (id: string) => setExpandedIds((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   return (
     <div className="relative flex h-full min-h-[420px] w-full overflow-hidden rounded-2xl border border-white/10 bg-[#07111b]">
@@ -203,29 +252,17 @@ const Viewer3D = ({
       {showExplorer && (
         <aside className="absolute bottom-3 left-3 top-16 z-20 flex w-64 flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0b1824]/95 shadow-2xl backdrop-blur-xl md:static md:bottom-auto md:left-auto md:top-auto md:shrink-0 md:rounded-none md:border-y-0 md:border-r-0 md:border-l md:border-white/10">
           <div className="border-b border-white/10 px-3 py-3">
-            <div className="text-xs font-semibold text-slate-100">Структура модели</div>
-            <div className="mt-1 text-[10px] text-slate-500">IFC · GlobalId</div>
+            <div className="flex items-center justify-between gap-2"><div className="text-xs font-semibold text-slate-100">Структура модели</div><span className="text-[10px] tabular-nums text-slate-500">{elements.length.toLocaleString("ru-RU")}</span></div>
+            <div className="mt-1 text-[10px] text-slate-500">Пространственная структура IFC · GlobalId</div>
+            <label className="mt-3 flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-2">
+              <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+              <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Найти элемент или тип IFC" className="min-w-0 flex-1 bg-transparent text-[11px] text-slate-200 outline-none placeholder:text-slate-600" aria-label="Поиск по BIM-дереву" />
+            </label>
           </div>
-          <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-            {elementTypes.length === 0 ? (
-              <p className="px-2 py-3 text-xs leading-5 text-slate-500">Дерево элементов появится после импорта IFC-модели.</p>
-            ) : elementTypes.map((type) => {
-              const count = elements.filter((element) => element.ifcType === type).length;
-              const hidden = elements.filter((element) => element.ifcType === type)
-                .every((element) => visibleTypes[element.globalId] === false);
-              return (
-                <div key={type} className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleType(type)}
-                    className={`min-w-0 flex-1 rounded-lg px-2 py-2 text-left text-[11px] transition hover:bg-white/5 ${hidden ? "text-slate-500" : "text-slate-200"}`}
-                  >
-                    <span className="block truncate">{type}</span>
-                    <span className="text-[9px] text-slate-500">{count} элементов</span>
-                  </button>
-                </div>
-              );
-            })}
+          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            {filteredSpatialTree.length === 0 ? <p className="px-2 py-3 text-xs leading-5 text-slate-500">{elements.length === 0 ? "Дерево элементов появится после импорта IFC-модели." : "По вашему запросу элементы не найдены."}</p> : filteredSpatialTree.map((node) => (
+              <SpatialTreeItem key={node.element.globalId} node={node} depth={0} selectedGlobalId={selectedGlobalId} visibleTypes={visibleTypes} expandedIds={expandedIds} onSelect={setSelectedGlobalId} onToggleVisibility={toggleElementVisibility} onToggleExpanded={toggleExpanded} />
+            ))}
           </div>
           {selectedElement && (
             <div className="border-t border-white/10 p-3">
