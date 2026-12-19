@@ -1,4 +1,4 @@
-import { useState, Suspense, useEffect } from "react";
+import { lazy, useState, Suspense, useEffect } from "react";
 import { CHAT_INPUT_EVENT } from "@/lib/chatInputBus";
 import {
   MapPin, Cloud, Mountain, TreePine, Sun, Layers, Plus, Paperclip, Send,
@@ -29,7 +29,7 @@ import NotificationsPage from "./NotificationsPage";
 import { useAuth } from "@/hooks/useAuth";
 import type { useChats } from "@/hooks/useChats";
 
-import IfcModelWorkspace from "./IfcModelWorkspace";
+const IfcModelWorkspace = lazy(() => import("./IfcModelWorkspace"));
 
 /* ───── GEO TABS ───── */
 const geoTabs = [
