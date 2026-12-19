@@ -146,12 +146,16 @@ const Viewer3D = ({
   useEffect(() => {
     const expanded = new Set<string>();
     const visit = (nodes: BimSpatialTreeNode[]) => nodes.forEach((node) => {
-      if (node.children.length > 0 && node.relation === "spatial") expanded.add(node.element.globalId);
+      if (node.children.length > 0 && (searchQuery.trim() || node.relation === "spatial")) expanded.add(node.element.globalId);
       visit(node.children);
     });
     visit(spatialTree);
     setExpandedIds(expanded);
-  }, [spatialTree]);
+  }, [spatialTree, searchQuery]);
+
+  useEffect(() => {
+    if (selectedGlobalId && !elements.some((element) => element.globalId === selectedGlobalId)) setSelectedGlobalId(null);
+  }, [elements, selectedGlobalId]);
 
   const visiblePieces = useMemo(
     () => pieces.filter((piece) => visibleTypes[piece.globalId] !== false),
