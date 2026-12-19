@@ -28,6 +28,8 @@ export interface BimSqlPool {
 export interface BimRevisionAccessControl {
   assertCanWrite(ownerId: string, projectId: string, modelId: string): Promise<void>;
   assertCanRead(ownerId: string, projectId: string, modelId: string): Promise<void>;
+  assertCanWriteWithinTransaction?(client: BimSqlClient, ownerId: string, projectId: string, modelId: string): Promise<void>;
+  assertCanReadWithinTransaction?(client: BimSqlClient, ownerId: string, projectId: string, modelId: string): Promise<void>;
 }
 
 export interface PostgresBimRevisionRepositoryOptions {
@@ -234,7 +236,6 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
   }
 
   async commitImportedRevision(input: CommitBimRevisionInput): Promise<CommitBimRevisionResult> {
-    await this.accessControl.assertCanWrite(input.ownerId, input.projectId, input.modelId);
     if (input.revision.id.trim() === "" || input.revision.modelId !== input.modelId) {
       throw new Error("BIM revision identity does not match the target model");
     }
@@ -267,6 +268,11 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
     try {
       await client.query("BEGIN");
       transactionOpen = true;
+      if (this.accessControl.assertCanWriteWithinTransaction) {
+        await this.accessControl.assertCanWriteWithinTransaction(client, input.ownerId, input.projectId, input.modelId);
+      } else {
+        await this.accessControl.assertCanWrite(input.ownerId, input.projectId, input.modelId);
+      }
 
       // Serializes commits for one BIM model and idempotency scope.
       await client.query(
@@ -424,7 +430,10 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
 
   async listModels(ownerId: string, projectId: string): Promise<BimModel[]> {
     const client = await this.pool.connect();
+    let transactionOpen = false;
     try {
+      await client.query("BEGIN");
+      transactionOpen = true;
       const result = await client.query<ModelRow>(
         `SELECT id, owner_id, project_id, title, source_document_id,
                 current_revision_id, status, created_at, updated_at
@@ -436,13 +445,23 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
       const accessible: BimModel[] = [];
       for (const row of result.rows) {
         try {
-          await this.accessControl.assertCanRead(ownerId, projectId, row.id);
+          if (this.accessControl.assertCanReadWithinTransaction) {
+            await this.accessControl.assertCanReadWithinTransaction(client, ownerId, projectId, row.id);
+          } else {
+            await this.accessControl.assertCanRead(ownerId, projectId, row.id);
+          }
           accessible.push(toModel(row));
-        } catch {
+        } catch (error) {
+          if (!(error instanceof Error) || !error.message.includes("Forbidden")) throw error;
           // A model without current read permission is intentionally omitted.
         }
       }
+      await client.query("COMMIT");
+      transactionOpen = false;
       return accessible;
+    } catch (error) {
+      if (transactionOpen) await client.query("ROLLBACK");
+      throw error;
     } finally {
       client.release();
     }
@@ -466,9 +485,16 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
     elements: BimElement[];
     geometryAssets: IfcGeometryAsset[];
   } | null> {
-    await this.accessControl.assertCanRead(ownerId, projectId, modelId);
     const client = await this.pool.connect();
+    let transactionOpen = false;
     try {
+      await client.query("BEGIN");
+      transactionOpen = true;
+      if (this.accessControl.assertCanReadWithinTransaction) {
+        await this.accessControl.assertCanReadWithinTransaction(client, ownerId, projectId, modelId);
+      } else {
+        await this.accessControl.assertCanRead(ownerId, projectId, modelId);
+      }
       const modelResult = await client.query<ModelRow>(
         `SELECT id, owner_id, project_id, title, source_document_id,
                 current_revision_id, status, created_at, updated_at
@@ -485,8 +511,12 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
       );
       const modelRow = modelResult.rows[0];
       const revisionRow = revisionResult.rows[0];
-      if (!modelRow || !revisionRow) return null;
-      return {
+      if (!modelRow || !revisionRow) {
+        await client.query("COMMIT");
+        transactionOpen = false;
+        return null;
+      }
+      const reopened = {
         model: toModel(modelRow),
         revision: parseJson(revisionRow.revision_json),
         source: {
@@ -501,6 +531,12 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
           parseJson(revisionRow.geometry_assets_json), revisionRow.geometry_buffers,
         ),
       };
+      await client.query("COMMIT");
+      transactionOpen = false;
+      return reopened;
+    } catch (error) {
+      if (transactionOpen) await client.query("ROLLBACK");
+      throw error;
     } finally {
       client.release();
     }

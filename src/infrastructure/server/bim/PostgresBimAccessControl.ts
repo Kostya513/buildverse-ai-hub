@@ -120,7 +120,8 @@ export class PostgresBimSessionAuthenticator {
 export class PostgresBimRevisionAccessControl implements BimRevisionAccessControl {
   constructor(private readonly pool: BimSqlPool) {}
 
-  private async assertRole(
+  private async assertRoleWithinTransaction(
+    client: import("@/infrastructure/bim/PostgresBimRevisionRepository").BimSqlClient,
     userId: string,
     projectId: string,
     modelId: string,
@@ -129,42 +130,64 @@ export class PostgresBimRevisionAccessControl implements BimRevisionAccessContro
     if (!userId.trim() || !projectId.trim() || !modelId.trim()) {
       throw new Error("Forbidden: project access scope is invalid");
     }
+    const projectResult = await client.query<{ role: string }>(
+      `SELECT role
+         FROM buildverse_project_memberships
+        WHERE user_id = $1 AND project_id = $2
+          AND model_id IS NULL AND revoked_at IS NULL
+        ORDER BY CASE role
+          WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END DESC
+        LIMIT 1
+        FOR SHARE`,
+      [userId, projectId],
+    );
+    const projectMembership = projectResult.rows[0];
+    if (!projectMembership) {
+      throw new Error("Forbidden: active project membership is required");
+    }
+    const modelResult = await client.query<{ role: string }>(
+      `SELECT role
+         FROM buildverse_project_memberships
+        WHERE user_id = $1 AND project_id = $2
+          AND model_id = $3 AND revoked_at IS NULL
+        ORDER BY CASE role
+          WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END DESC
+        LIMIT 1
+        FOR SHARE`,
+      [userId, projectId, modelId],
+    );
+    const effectiveRole = modelResult.rows[0]?.role ?? projectMembership.role;
+    if (!allowedRoles.includes(effectiveRole)) {
+      throw new Error("Forbidden: project membership does not grant this BIM operation");
+    }
+  }
+
+  private async assertRole(
+    userId: string,
+    projectId: string,
+    modelId: string,
+    allowedRoles: readonly string[],
+  ): Promise<void> {
     const client = await this.pool.connect();
     try {
-      const result = await client.query<{ role: string }>(
-        `SELECT role
-           FROM buildverse_project_memberships
-          WHERE user_id = $1
-            AND project_id = $2
-            AND revoked_at IS NULL
-            AND (model_id IS NULL OR (
-              model_id = $3
-              AND EXISTS (
-                SELECT 1 FROM buildverse_project_memberships AS project_membership
-                 WHERE project_membership.project_id = buildverse_project_memberships.project_id
-                   AND project_membership.user_id = buildverse_project_memberships.user_id
-                   AND project_membership.model_id IS NULL
-                   AND project_membership.revoked_at IS NULL
-              )
-            ))
-          ORDER BY
-            CASE WHEN model_id = $3 THEN 1 ELSE 0 END DESC,
-            CASE role
-              WHEN 'owner' THEN 4
-              WHEN 'admin' THEN 3
-              WHEN 'editor' THEN 2
-              WHEN 'viewer' THEN 1
-              ELSE 0
-            END DESC
-          LIMIT 1`,
-        [userId, projectId, modelId],
-      );
-      if (!result.rows[0] || !allowedRoles.includes(result.rows[0].role)) {
-        throw new Error("Forbidden: project membership does not grant this BIM operation");
-      }
+      await this.assertRoleWithinTransaction(client, userId, projectId, modelId, allowedRoles);
     } finally {
       client.release();
     }
+  }
+
+  assertCanReadWithinTransaction(
+    client: import("@/infrastructure/bim/PostgresBimRevisionRepository").BimSqlClient,
+    userId: string, projectId: string, modelId: string,
+  ): Promise<void> {
+    return this.assertRoleWithinTransaction(client, userId, projectId, modelId, ["owner", "admin", "editor", "viewer"]);
+  }
+
+  assertCanWriteWithinTransaction(
+    client: import("@/infrastructure/bim/PostgresBimRevisionRepository").BimSqlClient,
+    userId: string, projectId: string, modelId: string,
+  ): Promise<void> {
+    return this.assertRoleWithinTransaction(client, userId, projectId, modelId, ["owner", "admin", "editor"]);
   }
 
   assertCanRead(userId: string, projectId: string, modelId: string): Promise<void> {
