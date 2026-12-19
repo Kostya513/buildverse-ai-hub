@@ -25,7 +25,7 @@ The active BIM implementation currently includes:
 The following dependencies are not yet connected or verified as live production infrastructure:
 
 - The browser authentication hook now calls the session, login and logout API contracts; it no longer creates a local demo identity. However, those API handlers are not mounted in a deployed server runtime, and no authoritative account credential verifier or distributed rate limiter is connected. Registration and profile management remain unavailable.
-- The BIM API handler has not yet been mounted in a deployed server runtime.
+- The account and BIM request handlers now have a unified Fetch API router with route-dispatch tests. This is an application composition point only: it is not yet mounted in a deployed Node/serverless runtime.
 - A PostgreSQL driver/connection and the BIM migration have not been provisioned or applied to a live database.
 - PostgreSQL-backed project/model membership checks and their migration are implemented and covered by adapter tests, but no authoritative project membership provisioning/administration service is connected to the platform account/project lifecycle.
 - Backup/restore, operational monitoring, deployment secrets and production end-to-end acceptance are not yet verified.
