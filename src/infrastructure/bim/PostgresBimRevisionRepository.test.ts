@@ -85,11 +85,16 @@ const revisionRow = () => ({
     globalId: geometry[0].globalId,
     pieces: [{
       geometryExpressId: 10, geometryType: 0,
-      vertexData: [0, 0, 0, 0, 1, 0], indexData: [0, 1, 2],
+      vertexByteOffset: 0, vertexByteLength: 24,
+      indexByteOffset: 24, indexByteLength: 12,
       transform: geometry[0].pieces[0].transform,
       color: geometry[0].pieces[0].color, hasColor: true,
     }],
   }],
+  geometry_buffers: Buffer.concat([
+    Buffer.from(geometry[0].pieces[0].vertexData.buffer),
+    Buffer.from(geometry[0].pieces[0].indexData.buffer),
+  ]),
   source_bytes: Buffer.from([1, 2, 3]),
   source_file_name: "building.ifc",
   source_file_size: 3,
@@ -140,6 +145,7 @@ describe("PostgresBimRevisionRepository", () => {
     const revisionInsert = deps.calls.find((call) => call.sql.includes("INSERT INTO bim_model_revisions"));
     expect(revisionInsert).toBeDefined();
     expect(Buffer.isBuffer(revisionInsert?.values?.[5])).toBe(true);
+    expect(Buffer.isBuffer(revisionInsert?.values?.[12])).toBe(true);
     expect(deps.accessControl.assertCanWrite).toHaveBeenCalledWith("owner-1", "project-1", "model-1");
   });
 

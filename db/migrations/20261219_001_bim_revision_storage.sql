@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS bim_model_revisions (
   revision_json JSONB NOT NULL,
   elements_json JSONB NOT NULL,
   geometry_assets_json JSONB NOT NULL,
+  geometry_buffers BYTEA NOT NULL,
   PRIMARY KEY (owner_id, project_id, model_id, revision_id),
   UNIQUE (owner_id, project_id, model_id, revision_number),
   FOREIGN KEY (owner_id, project_id, model_id)
