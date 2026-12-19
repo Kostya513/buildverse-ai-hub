@@ -60,6 +60,17 @@ export class PostgresAuthRateLimiter implements AuthRateLimiter {
     const windowStart = new Date(Math.floor(now.getTime() / (this.windowSeconds * 1000)) * this.windowSeconds * 1000);
     const client = await this.options.pool.connect();
     try {
+      // Opportunistically bound table growth without making login latency depend
+      // on a full-table cleanup. Each request removes at most 100 expired rows.
+      await client.query(
+        `DELETE FROM buildverse_auth_rate_limits
+          WHERE ctid IN (
+            SELECT ctid FROM buildverse_auth_rate_limits
+             WHERE expires_at <= $1
+             LIMIT 100
+          )`,
+        [now.toISOString()],
+      );
       const result = await client.query<{ attempt_count: number | string }>(
         `INSERT INTO buildverse_auth_rate_limits (rate_key, window_started_at, attempt_count, expires_at)
          VALUES ($1, $2, 1, $3)
