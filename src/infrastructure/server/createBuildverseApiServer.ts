@@ -1,7 +1,7 @@
 import type { IfcParser } from "@/application/ports/IfcParser";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import { PostgresAccountCredentialVerifier, PostgresAuthRateLimiter, WebCryptoPasswordHashVerifier, type PasswordHashVerifier } from "./bim/PostgresAccountSecurity";
-import { PostgresBimAccessControl, PostgresBimSessionAuthenticator } from "./bim/PostgresBimAccessControl";
+import { PostgresBimRevisionAccessControl, PostgresBimSessionAuthenticator } from "./bim/PostgresBimAccessControl";
 import { PostgresBimSessionService } from "./bim/PostgresBimSessionService";
 import { createBimAuthRequestHandler } from "./bim/createBimAuthRequestHandler";
 import { createBimRevisionServer } from "./bim/createBimRevisionServer";
