@@ -218,6 +218,71 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     }
   });
 
+  it("serializes project updates against concurrent membership revocation", async () => {
+    const suffix = randomUUID();
+    const ownerId = "project-race-" + suffix;
+    const projectId = "project-race-" + suffix;
+    await pool!.query(
+      "INSERT INTO buildverse_account_credentials (user_id, email_normalized, password_hash, status) VALUES ($1, $2, $3, 'active')",
+      [ownerId, suffix + "@buildverse.race.integration", "b".repeat(64)],
+    );
+    const repository = new PostgresProjectRepository(pool!, () => projectId);
+    let releaseMembershipLock!: () => void;
+    let signalMembershipLock!: () => void;
+    const membershipLocked = new Promise<void>((resolve) => { signalMembershipLock = resolve; });
+    const continueUpdate = new Promise<void>((resolve) => { releaseMembershipLock = resolve; });
+    let paused = false;
+    try {
+      await repository.create({ ownerId, name: "Concurrent revocation project", type: "private_house" });
+      const serializedPool = {
+        connect: async () => {
+          const client = await pool!.connect();
+          return {
+            query: async <Row = Record<string, unknown>>(sql: string, values?: readonly unknown[]) => {
+              const result = await client.query<Row>(sql, values);
+              if (!paused && sql.includes("SELECT role FROM buildverse_project_memberships")) {
+                paused = true;
+                signalMembershipLock();
+                await continueUpdate;
+              }
+              return result;
+            },
+            release: () => client.release(),
+          };
+        },
+      } as BimSqlPool;
+
+      const updateRepository = new PostgresProjectRepository(serializedPool);
+      const updatePromise = updateRepository.update(ownerId, projectId, { name: "Update holding membership lock" }, 1);
+      await membershipLocked;
+
+      const revocationClient = await pool!.connect();
+      try {
+        const revocationPromise = revocationClient.query(
+          "UPDATE buildverse_project_memberships SET revoked_at = now() WHERE project_id = $1 AND user_id = $2 AND model_id IS NULL AND revoked_at IS NULL",
+          [projectId, ownerId],
+        );
+        releaseMembershipLock();
+        const [updated, revoked] = await Promise.all([updatePromise, revocationPromise]);
+        expect(updated.name).toBe("Update holding membership lock");
+        expect(revoked.rowCount).toBe(1);
+      } finally {
+        revocationClient.release();
+      }
+
+      await expect(repository.update(ownerId, projectId, { name: "After revocation" })).rejects.toThrow("Forbidden");
+      const persisted = await pool!.query<{ name: string; revision: number }>(
+        "SELECT name, revision FROM buildverse_projects WHERE id = $1", [projectId],
+      );
+      expect(persisted.rows[0]).toEqual({ name: "Update holding membership lock", revision: 2 });
+    } finally {
+      releaseMembershipLock();
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [ownerId]);
+    }
+  });
+
   it("rolls back a failed transaction without leaving partial rows", async () => {
     const client = await pool!.connect();
     try {
