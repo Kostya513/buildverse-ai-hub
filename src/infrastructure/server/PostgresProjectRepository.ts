@@ -95,7 +95,7 @@ export class PostgresProjectRepository implements ProjectRepository {
           planned_start_date = CASE WHEN $11 THEN $12::date ELSE planned_start_date END,
           planned_end_date = CASE WHEN $13 THEN $14::date ELSE planned_end_date END,
           updated_at = now(), revision = revision + 1
-         WHERE id = $1 AND owner_id = $2 AND ($15::integer IS NULL OR revision = $15)
+         WHERE id = $1 AND ($15::integer IS NULL OR revision = $15)
          RETURNING *`,
         [projectId,ownerId,updates.name?.trim() ?? null,updates.description?.trim() ?? null,updates.type ?? null,updates.lifecycleStage ?? null,updates.status ?? null,updates.location ? JSON.stringify(updates.location) : null,updates.areaSqm !== undefined,updates.areaSqm ?? null,updates.plannedStartDate !== undefined,updates.plannedStartDate ?? null,updates.plannedEndDate !== undefined,updates.plannedEndDate ?? null,expectedRevision ?? null]);
       if (!result.rows[0]) throw new Error("Project not found, access denied, or revision conflict");
