@@ -27,12 +27,12 @@ describe("PostgreSQL account security adapters", () => {
   });
 
   it("performs dummy PBKDF2 verification for unknown and inactive accounts", async () => {
-    const passwords = { verify: vi.fn(async () => true) };
+    const passwords = { verify: vi.fn(async (_password: string, _encodedHash: string) => true) };
     const unknown = createPool([]);
     const verifier = new PostgresAccountCredentialVerifier({ pool: unknown.pool, passwords });
     await expect(verifier.verify("missing@example.com", "password")).resolves.toBeNull();
     expect(passwords.verify).toHaveBeenCalledOnce();
-    expect(passwords.verify.mock.calls[0][1]).toMatch(/^bv-pbkdf2-sha256\\$310000\\$/);
+    expect(passwords.verify.mock.calls[0][1].startsWith("bv-pbkdf2-sha256$310000$")).toBe(true);
 
     const inactive = createPool([{ user_id: "account-1", password_hash: "stored-hash", status: "pending" }]);
     const inactiveVerifier = new PostgresAccountCredentialVerifier({ pool: inactive.pool, passwords });
