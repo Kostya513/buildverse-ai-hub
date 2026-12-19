@@ -99,7 +99,7 @@ describe("PostgresBimRevisionAccessControl", () => {
     expect(db.release).toHaveBeenCalledTimes(2);
   });
 
-  it("prioritizes an explicit model membership over inherited project membership", async () => {
+  it("checks model-specific membership after locking project membership", async () => {
     const db = createPool([{ role: "viewer" }]);
     const access = new PostgresBimRevisionAccessControl(db.pool);
     await expect(access.assertCanWrite("user-1", "project-1", "model-1")).rejects.toThrow(/Forbidden/);

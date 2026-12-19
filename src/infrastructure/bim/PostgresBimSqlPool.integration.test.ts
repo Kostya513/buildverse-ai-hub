@@ -316,6 +316,66 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     }
   });
 
+  it("holds active account status through a BIM transaction and denies access after deactivation", async () => {
+    const suffix = randomUUID();
+    const ownerId = `bim-account-race-${suffix}`;
+    const projectId = `bim-account-project-${suffix}`;
+    const modelId = `bim-account-model-${suffix}`;
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials
+        (user_id, email_normalized, password_hash, status)
+       VALUES ($1, $2, $3, 'active')`,
+      [ownerId, `${suffix}@buildverse.account-race`, "e".repeat(64)],
+    );
+    const projects = new PostgresProjectRepository(pool!, () => projectId);
+    const access = new PostgresBimRevisionAccessControl(pool!);
+    try {
+      await projects.create({ ownerId, name: "BIM account lifecycle race", type: "private_house" });
+      const accessClient = await pool!.connect();
+      const deactivationClient = await pool!.connect();
+      try {
+        await accessClient.query("BEGIN");
+        await expect(access.assertCanReadWithinTransaction(accessClient, ownerId, projectId, modelId))
+          .resolves.toBeUndefined();
+
+        await deactivationClient.query("BEGIN");
+        const deactivation = deactivationClient.query(
+          "UPDATE buildverse_account_credentials SET status = 'disabled', updated_at = now() WHERE user_id = $1",
+          [ownerId],
+        );
+        // The account row is locked FOR SHARE by the BIM transaction.
+        // Deactivation must not finish until that transaction releases it.
+        let deactivationFinished = false;
+        void deactivation.then(() => { deactivationFinished = true; });
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        expect(deactivationFinished).toBe(false);
+
+        await accessClient.query("COMMIT");
+        await deactivation;
+        await deactivationClient.query("COMMIT");
+      } finally {
+        await accessClient.query("ROLLBACK").catch(() => undefined);
+        await deactivationClient.query("ROLLBACK").catch(() => undefined);
+        accessClient.release();
+        deactivationClient.release();
+      }
+
+      const deniedClient = await pool!.connect();
+      try {
+        await deniedClient.query("BEGIN");
+        await expect(access.assertCanReadWithinTransaction(deniedClient, ownerId, projectId, modelId))
+          .rejects.toThrow("Forbidden: active account is required");
+        await deniedClient.query("ROLLBACK");
+      } finally {
+        deniedClient.release();
+      }
+    } finally {
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [ownerId]);
+    }
+  });
+
   it("serializes project updates against concurrent membership revocation", async () => {
     const suffix = randomUUID();
     const ownerId = "project-race-" + suffix;

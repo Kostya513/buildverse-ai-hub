@@ -134,6 +134,20 @@ export class PostgresBimRevisionAccessControl implements BimRevisionAccessContro
     // Holding the shared variant until the caller's transaction ends serializes
     // both grants and revocations against BIM reads and writes.
     await client.query("SELECT pg_advisory_xact_lock_shared(hashtext($1))", [projectId]);
+    // Keep the account active for the full BIM transaction. Account lifecycle
+    // updates take a row-level write lock, so deactivation waits for in-flight
+    // reads/writes and every subsequent operation observes the disabled status.
+    const accountResult = await client.query<{ user_id: string }>(
+      `SELECT user_id
+         FROM buildverse_account_credentials
+        WHERE user_id = $1 AND status = 'active'
+        LIMIT 1
+        FOR SHARE`,
+      [userId],
+    );
+    if (!accountResult.rows[0]) {
+      throw new Error("Forbidden: active account is required");
+    }
     const projectResult = await client.query<{ role: string }>(
       `SELECT role
          FROM buildverse_project_memberships
