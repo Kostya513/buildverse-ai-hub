@@ -18,7 +18,7 @@ const createPool = (membershipRows: Array<{ role: string }>) => {
     if (sql.includes("SELECT role FROM buildverse_project_memberships")) {
       return { rows: membershipRows as Row[], rowCount: membershipRows.length };
     }
-    if (sql.includes("UPDATE buildverse_projects")) {
+    if (sql.includes("UPDATE buildverse_projects") || sql.includes("SELECT p.* FROM buildverse_projects")) {
       return { rows: [projectRow as Row], rowCount: 1 };
     }
     return { rows: [], rowCount: 0 };
@@ -52,5 +52,27 @@ describe("PostgresProjectRepository update authorization", () => {
     expect(calls.some((call) => call.sql.includes("UPDATE buildverse_projects"))).toBe(false);
     expect(calls.some((call) => call.sql === "ROLLBACK")).toBe(true);
     expect(calls.some((call) => call.sql === "COMMIT")).toBe(false);
+  });
+});
+
+describe("PostgresProjectRepository read authorization", () => {
+  it("retrieves a project and checks active membership in one SQL statement", async () => {
+    const { pool, calls } = createPool([]);
+    const repository = new PostgresProjectRepository(pool);
+    const project = await repository.get("user-1", "project-1");
+    expect(project?.id).toBe("project-1");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].sql).toContain("EXISTS");
+    expect(calls[0].sql).toContain("m.user_id = $1");
+    expect(calls[0].sql).toContain("m.revoked_at IS NULL");
+    expect(calls[0].values).toEqual(["user-1", "project-1"]);
+  });
+
+  it("does not query project data when identity or project scope is blank", async () => {
+    const { pool, calls } = createPool([]);
+    const repository = new PostgresProjectRepository(pool);
+    expect(await repository.get("", "project-1")).toBeNull();
+    expect(await repository.get("user-1", "")).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 });
