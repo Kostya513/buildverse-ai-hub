@@ -75,6 +75,21 @@ describe("WebIfcParserAdapter", () => {
     expect(api.CloseModel).toHaveBeenCalledWith(7);
   });
 
+  it("treats an absent optional HasPropertySets aggregate as an empty type-property collection", async () => {
+    const api = createApi([{
+      id: 2,
+      type: "IfcWall",
+      line: { GlobalId: { value: "1A1_b2C3d4E5f6G7h8I9jK" }, Name: { value: "Wall A" } },
+    }]);
+    vi.mocked(api.properties.getTypeProperties).mockResolvedValue([{ HasPropertySets: null }]);
+    const parsed = await new WebIfcParserAdapter({ api }).parse({
+      bytes: new Uint8Array([1]),
+      modelRevisionId: "revision-optional-type-sets",
+    });
+    expect(parsed.elements).toHaveLength(1);
+    expect(parsed.elements[0].propertySets).toEqual([]);
+  });
+
   it("extracts property sets, quantities, materials and spatial parents", async () => {
     const api = createApi([
       { id: 1, type: "IfcBuildingStorey", line: { GlobalId: { value: guid }, Name: { value: "Level 01" } } },
