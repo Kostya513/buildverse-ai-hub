@@ -13,6 +13,11 @@ type WorkerResponse =
   | { id: string; type: "result"; result: IfcParseResult }
   | { id: string; type: "error"; message: string; name?: string };
 
+const workerScope = self as unknown as {
+  addEventListener: (type: "message", listener: (event: MessageEvent<WorkerRequest>) => void) => void;
+  postMessage: (message: unknown, transfer?: Transferable[]) => void;
+};
+
 const transferablesFor = (result: IfcParseResult): Transferable[] => {
   const transferables: Transferable[] = [];
   for (const asset of result.geometryAssets ?? []) {
@@ -23,7 +28,7 @@ const transferablesFor = (result: IfcParseResult): Transferable[] => {
   return transferables;
 };
 
-self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
+workerScope.addEventListener("message", async (event) => {
   const request = event.data;
   if (!request || !request.id || !(request.bytes instanceof ArrayBuffer)) return;
   try {
@@ -33,15 +38,15 @@ self.addEventListener("message", async (event: MessageEvent<WorkerRequest>) => {
       includeGeometry: request.includeGeometry,
       onProgress: (progress) => {
         const response: WorkerResponse = { id: request.id, type: "progress", progress };
-        self.postMessage(response);
+        workerScope.postMessage(response);
       },
     };
     const result = await createWebIfcParser().parse(input);
     const response: WorkerResponse = { id: request.id, type: "result", result };
-    self.postMessage(response, transferablesFor(result));
+    workerScope.postMessage(response, transferablesFor(result));
   } catch (cause) {
     const error = cause instanceof Error ? cause : new Error("IFC worker failed");
     const response: WorkerResponse = { id: request.id, type: "error", message: error.message, name: error.name };
-    self.postMessage(response);
+    workerScope.postMessage(response);
   }
 });
