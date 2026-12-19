@@ -32,10 +32,10 @@ CREATE TABLE IF NOT EXISTS buildverse_project_memberships (
 
 CREATE UNIQUE INDEX IF NOT EXISTS buildverse_project_memberships_project_role_idx
   ON buildverse_project_memberships (project_id, user_id)
-  WHERE model_id IS NULL;
+  WHERE model_id IS NULL AND revoked_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS buildverse_project_memberships_model_role_idx
   ON buildverse_project_memberships (project_id, user_id, model_id)
-  WHERE model_id IS NOT NULL;
+  WHERE model_id IS NOT NULL AND revoked_at IS NULL;
 CREATE INDEX IF NOT EXISTS buildverse_project_memberships_user_scope_idx
   ON buildverse_project_memberships (user_id, project_id, model_id, role)
   WHERE revoked_at IS NULL;

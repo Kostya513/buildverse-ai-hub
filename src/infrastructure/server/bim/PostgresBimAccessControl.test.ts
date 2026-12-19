@@ -4,7 +4,7 @@ import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimR
 import { PostgresBimRevisionAccessControl, PostgresBimSessionAuthenticator } from "./PostgresBimAccessControl";
 
 const createPool = (rows: unknown[]) => {
-  const query = vi.fn(async () => ({ rows, rowCount: rows.length }));
+  const query = vi.fn(async <Row>() => ({ rows: rows as Row[], rowCount: rows.length }));
   const release = vi.fn();
   const client: BimSqlClient = { query, release };
   const pool: BimSqlPool = { connect: async () => client };
