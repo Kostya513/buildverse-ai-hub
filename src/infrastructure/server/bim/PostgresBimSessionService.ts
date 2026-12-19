@@ -46,8 +46,20 @@ export class PostgresBimSessionService {
     if (!Number.isFinite(expiresAt.getTime())) throw new Error("Session expiry is invalid");
     const client = await this.pool.connect();
     try {
+      await client.query("BEGIN");
+      const account = await client.query<{ user_id: string }>(
+        `SELECT user_id FROM buildverse_account_credentials
+          WHERE user_id = $1 AND status = 'active'
+          LIMIT 1 FOR SHARE`,
+        [subject],
+      );
+      if (!account.rows[0]) throw new Error("An active account is required to issue a session");
       await client.query(`INSERT INTO buildverse_auth_sessions (token_hash, user_id, csrf_token_hash, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)`,
         [tokenHash, subject, csrfHash, createdAt.toISOString(), expiresAt.toISOString()]);
+      await client.query("COMMIT");
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve the original failure */ }
+      throw error;
     } finally { client.release(); }
     return { sessionToken, csrfToken, userId: subject, expiresAt: expiresAt.toISOString() };
   }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import { buildverseSessionCookie, PostgresBimSessionService } from "./PostgresBimSessionService";
 
-const setup = (rows: unknown[] = []) => {
+const setup = (rows: unknown[] = [{ user_id: "verified-user" }]) => {
   const query = vi.fn(async (_sql: string, _values?: readonly unknown[]) => ({ rows, rowCount: 1 }));
   const release = vi.fn();
   const client: BimSqlClient = { query: query as unknown as BimSqlClient["query"], release };
@@ -26,9 +26,13 @@ describe("PostgresBimSessionService", () => {
     expect(issued.sessionToken).toHaveLength(64);
     expect(issued.csrfToken).toHaveLength(64);
     expect(issued.expiresAt).toBe("2026-12-19T13:00:00.000Z");
-    expect(db.query).toHaveBeenCalledTimes(1);
-    const [sql, values] = db.query.mock.calls[0];
+    expect(db.query).toHaveBeenCalledTimes(4);
+    expect(db.query.mock.calls[0][0]).toBe("BEGIN");
+    expect(db.query.mock.calls[1][0]).toContain("status = 'active'");
+    expect(db.query.mock.calls[1][0]).toContain("FOR SHARE");
+    const [sql, values] = db.query.mock.calls[2];
     expect(sql).toContain("INSERT INTO buildverse_auth_sessions");
+    expect(db.query.mock.calls[3][0]).toBe("COMMIT");
     expect(values).toEqual(["c".repeat(64), "verified-user", "c".repeat(64), "2026-12-19T12:00:00.000Z", "2026-12-19T13:00:00.000Z"]);
     expect(values).not.toContain(issued.sessionToken);
     expect(values).not.toContain(issued.csrfToken);
@@ -48,10 +52,10 @@ describe("PostgresBimSessionService", () => {
     const second = await service.refreshCsrfToken(issued.sessionToken);
     expect(first?.csrfToken).toBe(issued.csrfToken);
     expect(second?.csrfToken).toBe(issued.csrfToken);
-    expect(db.query).toHaveBeenCalledTimes(3);
-    const insertValues = db.query.mock.calls[0][1];
-    const firstRefreshValues = db.query.mock.calls[1][1];
-    const secondRefreshValues = db.query.mock.calls[2][1];
+    expect(db.query).toHaveBeenCalledTimes(6);
+    const insertValues = db.query.mock.calls[2][1];
+    const firstRefreshValues = db.query.mock.calls[4][1];
+    const secondRefreshValues = db.query.mock.calls[5][1];
     expect(firstRefreshValues?.[1]).toBe(insertValues?.[2]);
     expect(secondRefreshValues?.[1]).toBe(insertValues?.[2]);
   });

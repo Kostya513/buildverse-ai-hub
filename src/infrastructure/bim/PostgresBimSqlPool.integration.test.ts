@@ -25,6 +25,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261219_003_bim_account_security.sql",
     "20261219_004_bim_membership_audit.sql",
     "20261219_005_project_workspace.sql",
+    "20261220_006_revoke_sessions_on_account_security_change.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -58,9 +59,52 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261219_003_bim_account_security",
       "20261219_004_bim_membership_audit",
       "20261219_005_project_workspace",
+      "20261220_006_revoke_sessions_on_account_security_change",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(5);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(6);
+  });
+
+  it("permanently revokes sessions when an account is disabled and later reactivated", async () => {
+    const suffix = randomUUID();
+    const userId = `session-lifecycle-${suffix}`;
+    const tokenHash = createHash("sha256").update(`session-${suffix}`).digest("hex");
+    try {
+      await pool!.query(
+        `INSERT INTO buildverse_account_credentials
+          (user_id, email_normalized, password_hash, status)
+         VALUES ($1, $2, $3, 'active')`,
+        [userId, `${suffix}@buildverse.session-lifecycle`, "e".repeat(64)],
+      );
+      await pool!.query(
+        `INSERT INTO buildverse_auth_sessions
+          (token_hash, user_id, csrf_token_hash, expires_at)
+         VALUES ($1, $2, $3, now() + interval '1 day')`,
+        [tokenHash, userId, "f".repeat(64)],
+      );
+      await pool!.query(
+        "UPDATE buildverse_account_credentials SET status = 'disabled', updated_at = now() WHERE user_id = $1",
+        [userId],
+      );
+      const disabled = await pool!.query<{ revoked_at: Date | string | null }>(
+        "SELECT revoked_at FROM buildverse_auth_sessions WHERE token_hash = $1",
+        [tokenHash],
+      );
+      expect(disabled.rows[0]?.revoked_at).not.toBeNull();
+
+      await pool!.query(
+        "UPDATE buildverse_account_credentials SET status = 'active', updated_at = now() WHERE user_id = $1",
+        [userId],
+      );
+      const reactivated = await pool!.query<{ revoked_at: Date | string | null }>(
+        "SELECT revoked_at FROM buildverse_auth_sessions WHERE token_hash = $1",
+        [tokenHash],
+      );
+      expect(reactivated.rows[0]?.revoked_at).not.toBeNull();
+    } finally {
+      await pool!.query("DELETE FROM buildverse_auth_sessions WHERE token_hash = $1", [tokenHash]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [userId]);
+    }
   });
 
   it("round-trips PostgreSQL BYTEA and JSONB through the real driver", async () => {
