@@ -40,11 +40,13 @@ export class PostgresProjectMembershipService {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [project]);
       const actorResult = await client.query<RoleRow>(
-        `SELECT role FROM buildverse_project_memberships
-          WHERE project_id = $1 AND user_id = $2 AND revoked_at IS NULL
-            AND model_id IS NULL
-          ORDER BY CASE role WHEN 'owner' THEN 2 WHEN 'admin' THEN 1 ELSE 0 END DESC
-          LIMIT 1`, [project, actor]);
+        `SELECT membership.role FROM buildverse_project_memberships AS membership
+          JOIN buildverse_account_credentials AS account
+            ON account.user_id = membership.user_id AND account.status = 'active'
+          WHERE membership.project_id = $1 AND membership.user_id = $2
+            AND membership.revoked_at IS NULL AND membership.model_id IS NULL
+          ORDER BY CASE membership.role WHEN 'owner' THEN 2 WHEN 'admin' THEN 1 ELSE 0 END DESC
+          LIMIT 1 FOR SHARE OF account`, [project, actor]);
       const actorRole = actorResult.rows[0]?.role;
       if (actorRole !== "owner" && actorRole !== "admin") throw new Error("Forbidden: project owner or admin role required");
       if (actorRole === "admin" && (input.role === "owner" || input.role === "admin")) {
@@ -52,8 +54,8 @@ export class PostgresProjectMembershipService {
       }
 
       const accountResult = await client.query<{ user_id: string }>(
-        `SELECT user_id FROM buildverse_account_credentials
-          WHERE user_id = $1 AND status = 'active' LIMIT 1`, [target]);
+        `SELECT user_id FROM buildverse_account_credentials AS account
+          WHERE user_id = $1 AND status = 'active' LIMIT 1 FOR SHARE OF account`, [target]);
       if (!accountResult.rows[0]) throw new Error("Target account is not active");
 
       if (model) {
@@ -112,9 +114,13 @@ export class PostgresProjectMembershipService {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [project]);
       const actorResult = await client.query<RoleRow>(
-        `SELECT role FROM buildverse_project_memberships
-          WHERE project_id = $1 AND user_id = $2 AND revoked_at IS NULL AND model_id IS NULL
-          ORDER BY CASE role WHEN 'owner' THEN 2 WHEN 'admin' THEN 1 ELSE 0 END DESC LIMIT 1`,
+        `SELECT membership.role FROM buildverse_project_memberships AS membership
+          JOIN buildverse_account_credentials AS account
+            ON account.user_id = membership.user_id AND account.status = 'active'
+          WHERE membership.project_id = $1 AND membership.user_id = $2
+            AND membership.revoked_at IS NULL AND membership.model_id IS NULL
+          ORDER BY CASE membership.role WHEN 'owner' THEN 2 WHEN 'admin' THEN 1 ELSE 0 END DESC
+          LIMIT 1 FOR SHARE OF account`,
         [project, actor]);
       const actorRole = actorResult.rows[0]?.role;
       if (actorRole !== "owner" && actorRole !== "admin") throw new Error("Forbidden: project owner or admin role required");
