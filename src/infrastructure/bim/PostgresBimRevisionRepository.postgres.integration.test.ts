@@ -261,7 +261,7 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
 
     // Exercise the complete HTTP -> authenticated handler -> real PostgreSQL ->
     // HTTP read-back path using a real IFC file and independent server parser.
-    const realIfcBytes = new Uint8Array(await readFile(
+    const realIfcBytes = new Uint8Array(readFileSync(
       new URL("./fixtures/ifc2x3-block.ifc", import.meta.url),
     ));
     const wasmDirectory = fileURLToPath(new URL("../../../node_modules/web-ifc/", import.meta.url));
