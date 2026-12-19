@@ -27,17 +27,6 @@ const validate = (input: CreateProjectInput): void => {
 };
 export class PostgresProjectRepository implements ProjectRepository {
   constructor(private readonly pool: BimSqlPool, private readonly createId: () => string = () => crypto.randomUUID()) {}
-  private async membership(userId: string, projectId: string, write = false): Promise<boolean> {
-    const client = await this.pool.connect();
-    try {
-      const result = await client.query<{ role: string }>(
-        `SELECT role FROM buildverse_project_memberships
-          WHERE user_id = $1 AND project_id = $2 AND model_id IS NULL AND revoked_at IS NULL
-          ORDER BY CASE role WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END DESC LIMIT 1`,
-        [userId, projectId]);
-      return result.rows[0] ? (write ? ["owner","admin","editor"].includes(result.rows[0].role) : ["owner","admin","editor","viewer"].includes(result.rows[0].role)) : false;
-    } finally { client.release(); }
-  }
   async list(ownerId: string, includeArchived = false): Promise<Project[]> {
     if (!ownerId.trim()) throw new Error("Authenticated user is required");
     const client = await this.pool.connect();
@@ -83,9 +72,22 @@ export class PostgresProjectRepository implements ProjectRepository {
     } finally { client.release(); }
   }
   async update(ownerId: string, projectId: string, updates: UpdateProjectInput, expectedRevision?: number): Promise<Project> {
-    if (!await this.membership(ownerId, projectId, true)) throw new Error("Forbidden: project edit membership required");
     const client = await this.pool.connect();
     try {
+      // Lock the active project membership in the same transaction as the write.
+      // This prevents a concurrent revocation from racing between authorization
+      // and the project update (TOCTOU).
+      await client.query("BEGIN");
+      const membership = await client.query<{ role: string }>(
+        `SELECT role FROM buildverse_project_memberships
+          WHERE user_id = $1 AND project_id = $2 AND model_id IS NULL AND revoked_at IS NULL
+          ORDER BY CASE role WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END DESC
+          LIMIT 1 FOR UPDATE`,
+        [ownerId, projectId],
+      );
+      if (!membership.rows[0] || !["owner", "admin", "editor"].includes(membership.rows[0].role)) {
+        throw new Error("Forbidden: project edit membership required");
+      }
       const result = await client.query<ProjectRow>(
         `UPDATE buildverse_projects SET
           name = COALESCE($3,name), description = COALESCE($4,description), project_type = COALESCE($5,project_type),
@@ -99,7 +101,11 @@ export class PostgresProjectRepository implements ProjectRepository {
          RETURNING *`,
         [projectId,ownerId,updates.name?.trim() ?? null,updates.description?.trim() ?? null,updates.type ?? null,updates.lifecycleStage ?? null,updates.status ?? null,updates.location ? JSON.stringify(updates.location) : null,updates.areaSqm !== undefined,updates.areaSqm ?? null,updates.plannedStartDate !== undefined,updates.plannedStartDate ?? null,updates.plannedEndDate !== undefined,updates.plannedEndDate ?? null,expectedRevision ?? null]);
       if (!result.rows[0]) throw new Error("Project not found, access denied, or revision conflict");
+      await client.query("COMMIT");
       return mapProject(result.rows[0]);
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original error */ }
+      throw error;
     } finally { client.release(); }
   }
   async archive(ownerId: string, projectId: string): Promise<void> { await this.update(ownerId,projectId,{status:"archived"}); }
