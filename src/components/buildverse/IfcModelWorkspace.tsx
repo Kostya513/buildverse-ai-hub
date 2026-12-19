@@ -32,6 +32,7 @@ const IfcModelWorkspace = () => {
   const { user } = useAuth();
   const modelIdRef = useRef<string>(globalThis.crypto.randomUUID());
   const revisionIdRef = useRef<string | null>(null);
+  const idempotencyKeyRef = useRef<string | null>(null);
   const sourceFileRef = useRef<File | null>(null);
   const currentRevisionRef = useRef<string | null>(null);
   const revisionNumberRef = useRef(1);
@@ -45,6 +46,7 @@ const IfcModelWorkspace = () => {
   useEffect(() => {
     modelIdRef.current = globalThis.crypto.randomUUID();
     revisionIdRef.current = null;
+    idempotencyKeyRef.current = null;
     currentRevisionRef.current = null;
     revisionNumberRef.current = 1;
     sourceFileRef.current = null;
@@ -58,6 +60,7 @@ const IfcModelWorkspace = () => {
     sourceFileRef.current = file;
     const revisionId = globalThis.crypto.randomUUID();
     revisionIdRef.current = revisionId;
+    idempotencyKeyRef.current = globalThis.crypto.randomUUID();
     const controller = new AbortController();
     controllerRef.current = controller;
     setBusy(true);
@@ -98,20 +101,22 @@ const IfcModelWorkspace = () => {
       const sourceBytes = new Uint8Array(await file.arrayBuffer());
       const revisionId = revisionIdRef.current;
       if (!revisionId) throw new Error("Идентификатор IFC-ревизии отсутствует. Загрузите файл повторно.");
+      const idempotencyKey = idempotencyKeyRef.current;
+      if (!idempotencyKey) throw new Error("Ключ безопасного повтора отсутствует. Загрузите файл повторно.");
       const repository = new HttpBimRevisionRepository({ csrfToken: getCurrentCsrfToken });
       const committed = await persistImportedBimRevision({
         ownerId: user.id, projectId: activeProject.id, modelId: modelIdRef.current, revisionId,
         revisionNumber: revisionNumberRef.current, sourceDocumentId: "ifc-source-" + modelIdRef.current,
         sourceDocumentRevisionId: revisionId, fileName: result.fileName, fileLastModified: result.lastModified,
         sourceBytes, imported: result.model, expectedCurrentRevisionId: currentRevisionRef.current,
-        idempotencyKey: globalThis.crypto.randomUUID(), createdAt: new Date().toISOString(),
+        idempotencyKey, createdAt: new Date().toISOString(),
       }, { revisions: repository, checksum: checksumSha256 });
+      currentRevisionRef.current = committed.revision.id;
+      revisionNumberRef.current = committed.revision.revisionNumber + 1;
       const reopened = await repository.getRevision(user.id, activeProject.id, modelIdRef.current, committed.revision.id);
       if (!reopened || reopened.source.bytes.byteLength !== sourceBytes.byteLength || reopened.source.checksum !== result.model.sourceChecksum || reopened.elements.length !== result.model.elements.length) {
         throw new Error("Сервер сохранил ревизию, но контрольное повторное чтение не подтвердило целостность.");
       }
-      currentRevisionRef.current = reopened.revision.id;
-      revisionNumberRef.current = reopened.revision.revisionNumber + 1;
       setSavedRevisionId(reopened.revision.id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось сохранить BIM-ревизию на сервере."); }
     finally { setSaving(false); }
