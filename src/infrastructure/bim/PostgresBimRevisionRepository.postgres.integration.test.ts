@@ -208,28 +208,30 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
       FOR EACH ROW EXECUTE FUNCTION ${schema}.reject_bim_audit_insert();
     `);
     const rollbackRevisionId = "integration-revision-rollback";
+    const rollbackInput = {
+      ...input,
+      expectedCurrentRevisionId: winningRevisionId,
+      idempotencyKey: "integration-import-rollback",
+      revision: {
+        ...input.revision,
+        id: rollbackRevisionId,
+        revisionNumber: 4,
+        sourceDocumentRevisionId: "integration-document-revision-rollback",
+        createdAt: "2026-12-19T10:03:00.000Z",
+        completedAt: "2026-12-19T10:03:00.000Z",
+      },
+      elements: input.elements.map((element) => ({
+        ...element,
+        modelRevisionId: rollbackRevisionId,
+      })),
+      geometryAssets: geometry.map((asset) => ({
+        ...asset,
+        key: `${rollbackRevisionId}:${asset.globalId}`,
+      })),
+    };
     try {
-      await expect(repository.commitImportedRevision({
-        ...input,
-        expectedCurrentRevisionId: winningRevisionId,
-        idempotencyKey: "integration-import-rollback",
-        revision: {
-          ...input.revision,
-          id: rollbackRevisionId,
-          revisionNumber: 4,
-          sourceDocumentRevisionId: "integration-document-revision-rollback",
-          createdAt: "2026-12-19T10:03:00.000Z",
-          completedAt: "2026-12-19T10:03:00.000Z",
-        },
-        elements: input.elements.map((element) => ({
-          ...element,
-          modelRevisionId: rollbackRevisionId,
-        })),
-        geometryAssets: geometry.map((asset) => ({
-          ...asset,
-          key: `${rollbackRevisionId}:${asset.globalId}`,
-        })),
-      })).rejects.toThrow(/integration audit failure/);
+      await expect(repository.commitImportedRevision(rollbackInput))
+        .rejects.toThrow(/integration audit failure/);
     } finally {
       await admin.unsafe(`
         DROP TRIGGER IF EXISTS reject_bim_audit_insert ON ${schema}.bim_audit_events;
@@ -241,5 +243,13 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
     await expect(repository.getRevision(
       input.ownerId, input.projectId, modelId, rollbackRevisionId,
     )).resolves.toBeNull();
+
+    // A successful retry with the same idempotency key proves that the failed
+    // transaction did not leave its idempotency record behind.
+    const retried = await repository.commitImportedRevision(rollbackInput);
+    expect(retried.outcome).toBe("created");
+    expect(retried.revision.id).toBe(rollbackRevisionId);
+    const afterRetry = await repository.listModels(input.ownerId, input.projectId);
+    expect(afterRetry[0].currentRevisionId).toBe(rollbackRevisionId);
   });
 });
