@@ -26,10 +26,18 @@ describe("PostgreSQL account security adapters", () => {
     expect(harness.release).toHaveBeenCalledTimes(2);
   });
 
-  it("does not authenticate pending accounts or malformed password hashes", async () => {
-    const pending = createPool([{ user_id: "account-1", password_hash: "not-a-hash", status: "pending" }]);
-    const verifier = new PostgresAccountCredentialVerifier({ pool: pending.pool, passwords: new WebCryptoPasswordHashVerifier() });
-    await expect(verifier.verify("user@example.com", "password")).resolves.toBeNull();
+  it("performs dummy PBKDF2 verification for unknown and inactive accounts", async () => {
+    const passwords = { verify: vi.fn(async () => true) };
+    const unknown = createPool([]);
+    const verifier = new PostgresAccountCredentialVerifier({ pool: unknown.pool, passwords });
+    await expect(verifier.verify("missing@example.com", "password")).resolves.toBeNull();
+    expect(passwords.verify).toHaveBeenCalledOnce();
+    expect(passwords.verify.mock.calls[0][1]).toMatch(/^bv-pbkdf2-sha256\\$310000\\$/);
+
+    const inactive = createPool([{ user_id: "account-1", password_hash: "stored-hash", status: "pending" }]);
+    const inactiveVerifier = new PostgresAccountCredentialVerifier({ pool: inactive.pool, passwords });
+    await expect(inactiveVerifier.verify("pending@example.com", "password")).resolves.toBeNull();
+    expect(passwords.verify).toHaveBeenCalledTimes(2);
     await expect(new WebCryptoPasswordHashVerifier().verify("password", "malformed")).resolves.toBe(false);
   });
 
