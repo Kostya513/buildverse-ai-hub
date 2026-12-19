@@ -59,11 +59,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "INSERT INTO buildverse_driver_probe (payload, metadata) VALUES ($1, $2::jsonb)",
         [bytes, JSON.stringify({ schema: "IFC4X3", verified: true })],
       );
-      const result = await client.query<{ payload: Uint8Array; metadata: { schema: string; verified: boolean } }>(
+      const result = await client.query<{ payload: Uint8Array; metadata: string }>(
         "SELECT payload, metadata FROM buildverse_driver_probe",
       );
       expect([...result.rows[0].payload]).toEqual([...bytes]);
-      expect(result.rows[0].metadata).toEqual({ schema: "IFC4X3", verified: true });
+      // postgres.js returns JSONB text from unsafe(); the BIM repository
+      // deliberately normalizes both parsed objects and JSON text on reads.
+      expect(JSON.parse(result.rows[0].metadata)).toEqual({ schema: "IFC4X3", verified: true });
     } finally {
       client.release();
     }
