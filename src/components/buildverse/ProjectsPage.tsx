@@ -7,10 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
 import { useAppStore } from "@/store/useAppStore";
-import { LocalProjectRepository } from "@/infrastructure/local/LocalProjectRepository";
+import { HttpProjectRepository } from "@/infrastructure/http/HttpProjectRepository";
 import type { Project, ProjectType } from "@/domain/projects/Project";
 
-const repository = new LocalProjectRepository();
+const repository = new HttpProjectRepository();
 const projectTypes: { value: ProjectType; label: string }[] = [
   { value: "private_house", label: "Частный дом" }, { value: "residential", label: "Жилой объект" },
   { value: "commercial", label: "Коммерческий объект" }, { value: "industrial", label: "Промышленный объект" },
@@ -41,7 +41,7 @@ const ProjectsPage = ({ onNavigate }: { onNavigate: (id: string) => void }) => {
   const loadProjects = useCallback(async () => {
     setLoading(true);
     try { setProjects(await repository.list(user.id)); }
-    catch { toast.error("Не удалось загрузить локальные проекты"); }
+    catch { toast.error("Не удалось загрузить проекты с сервера"); }
     finally { setLoading(false); }
   }, [user.id]);
   useEffect(() => { void loadProjects(); }, [loadProjects]);
@@ -63,7 +63,7 @@ const ProjectsPage = ({ onNavigate }: { onNavigate: (id: string) => void }) => {
       const project = await repository.create({ ownerId: user.id, name, type, areaSqm: parsedArea, location: city.trim() ? { city: city.trim() } : {} });
       setProjects((current) => [project, ...current]);
       setName(""); setCity(""); setArea(""); setType("private_house"); setDialogOpen(false);
-      toast.success("Проект создан и сохранён локально");
+      toast.success("Проект создан и сохранён на сервере");
     } catch (error) { toast.error(error instanceof Error ? error.message : "Не удалось создать проект"); }
     finally { setSaving(false); }
   };
@@ -80,7 +80,7 @@ const ProjectsPage = ({ onNavigate }: { onNavigate: (id: string) => void }) => {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-xs text-amber-200">Локальное рабочее пространство. Проекты сохраняются в этом браузере и пока не синхронизируются между устройствами.</div>
+      
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти проект по названию, коду или городу" className="pl-9 bg-white/5 border-white/10 text-foreground" /></div>
         <Button onClick={() => setDialogOpen(true)} className="bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30"><Plus className="h-4 w-4 mr-2" /> Новый проект</Button>
