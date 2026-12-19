@@ -62,15 +62,27 @@ describe("BIM account session HTTP handler", () => {
     const deps = createHarness();
     const response = await deps.login({ email: "user@example.com", password: "correct-password" });
     expect(response.status).toBe(200);
+    const digest = async (value: string): Promise<string> => {
+      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+      return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    };
+    const clientDigest = await digest("proxy-resolved-client");
+    const accountDigest = await digest("user@example.com");
     expect(deps.consume.mock.calls).toEqual([
-      ["login-client:proxy-resolved-client"],
-      ["login-account:proxy-resolved-client:user@example.com"],
+      [`login-client:${clientDigest}`],
+      [`login-account:${accountDigest}`],
+      [`login-client-account:${clientDigest}:${accountDigest}`],
     ]);
 
     const blocked = createHarness({ consume: async (key) => !key.startsWith("login-client:") });
     expect((await blocked.login({ email: "other@example.com", password: "password" })).status).toBe(429);
     expect(blocked.verify).not.toHaveBeenCalled();
     expect(blocked.consume).toHaveBeenCalledOnce();
+
+    const accountBlocked = createHarness({ consume: async (key) => !key.startsWith("login-account:") });
+    expect((await accountBlocked.login({ email: "user@example.com", password: "password" })).status).toBe(429);
+    expect(accountBlocked.verify).not.toHaveBeenCalled();
+    expect(accountBlocked.consume).toHaveBeenCalledTimes(2);
   });
 
   it("does not issue a session for invalid credentials or rate-limited requests", async () => {
