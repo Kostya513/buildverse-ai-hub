@@ -1,0 +1,70 @@
+import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import type { AccountCredentialVerifier, AuthRateLimiter, VerifiedAccountIdentity } from "./createBimAuthRequestHandler";
+
+interface AccountCredentialRow { user_id: string; password_hash: string; status: string }
+export interface PasswordHashVerifier { verify(password: string, encodedHash: string): Promise<boolean> }
+export interface PostgresAccountCredentialVerifierOptions { pool: BimSqlPool; passwords: PasswordHashVerifier }
+
+/** Reads only active, server-provisioned accounts; never accepts a user ID from a request. */
+export class PostgresAccountCredentialVerifier implements AccountCredentialVerifier {
+  constructor(private readonly options: PostgresAccountCredentialVerifierOptions) {}
+  async verify(email: string, password: string): Promise<VerifiedAccountIdentity | null> {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || normalizedEmail.length > 254 || !password) return null;
+    const client = await this.options.pool.connect();
+    try {
+      const result = await client.query<AccountCredentialRow>(
+        `SELECT user_id, password_hash, status
+           FROM buildverse_account_credentials
+          WHERE email_normalized = $1
+          LIMIT 1`,
+        [normalizedEmail],
+      );
+      const account = result.rows[0];
+      if (!account || account.status !== "active") return null;
+      const valid = await this.options.passwords.verify(password, account.password_hash);
+      return valid && account.user_id.trim() ? { userId: account.user_id } : null;
+    } finally { client.release(); }
+  }
+}
+
+export interface PostgresAuthRateLimiterOptions {
+  pool: BimSqlPool;
+  maxAttempts?: number;
+  windowSeconds?: number;
+  now?: () => Date;
+}
+
+/** Atomic, cross-instance fixed-window limiter backed by PostgreSQL. */
+export class PostgresAuthRateLimiter implements AuthRateLimiter {
+  private readonly maxAttempts: number;
+  private readonly windowSeconds: number;
+  private readonly now: () => Date;
+  constructor(private readonly options: PostgresAuthRateLimiterOptions) {
+    this.maxAttempts = options.maxAttempts ?? 8;
+    this.windowSeconds = options.windowSeconds ?? 900;
+    this.now = options.now ?? (() => new Date());
+    if (!Number.isInteger(this.maxAttempts) || this.maxAttempts < 1 || this.maxAttempts > 1000) throw new Error("Invalid authentication attempt limit");
+    if (!Number.isInteger(this.windowSeconds) || this.windowSeconds < 60 || this.windowSeconds > 86400) throw new Error("Invalid authentication rate-limit window");
+  }
+  async consume(key: string): Promise<boolean> {
+    const normalized = key.trim();
+    if (!normalized || normalized.length > 512) throw new Error("Invalid authentication rate-limit key");
+    const now = this.now();
+    const windowStart = new Date(Math.floor(now.getTime() / (this.windowSeconds * 1000)) * this.windowSeconds * 1000);
+    const client = await this.options.pool.connect();
+    try {
+      const result = await client.query<{ attempt_count: number | string }>(
+        `INSERT INTO buildverse_auth_rate_limits (rate_key, window_started_at, attempt_count, expires_at)
+         VALUES ($1, $2, 1, $3)
+         ON CONFLICT (rate_key, window_started_at)
+         DO UPDATE SET attempt_count = buildverse_auth_rate_limits.attempt_count + 1,
+                       expires_at = EXCLUDED.expires_at
+         RETURNING attempt_count`,
+        [normalized, windowStart.toISOString(), new Date(windowStart.getTime() + this.windowSeconds * 1000).toISOString()],
+      );
+      const attempts = Number(result.rows[0]?.attempt_count);
+      return Number.isSafeInteger(attempts) && attempts >= 1 && attempts <= this.maxAttempts;
+    } finally { client.release(); }
+  }
+}
