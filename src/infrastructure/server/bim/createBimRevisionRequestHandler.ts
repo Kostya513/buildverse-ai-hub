@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { IfcParser, IfcGeometryAsset } from "@/application/ports/IfcParser";
 import type { BimRevisionRepository } from "@/application/ports/BimRevisionRepository";
+import { sanitizeDocumentFileName } from "@/application/ports/DocumentStorage";
 import { importIfcModel } from "@/application/use-cases/ImportIfcModel";
 import { persistImportedBimRevision } from "@/application/use-cases/PersistImportedBimRevision";
 
@@ -52,10 +53,16 @@ const errorResponse = (error: unknown): Response => {
   if (/conflict|idempotency key/i.test(message)) {
     return json({ code: "BIM_REVISION_CONFLICT", message }, 409);
   }
-  if (/exceeds.*size|too large/i.test(message)) {
+  if (/exceeds.*size|too large|file is empty/i.test(message)) {
     return json({ code: "BIM_FILE_TOO_LARGE", message }, 413);
   }
-  return json({ code: "BIM_REQUEST_FAILED", message }, 400);
+  if (error instanceof z.ZodError || error instanceof SyntaxError) {
+    return json({ code: "BIM_REQUEST_INVALID", message: "BIM request metadata is invalid." }, 400);
+  }
+  if (/IFC|GlobalId|checksum|schema|header|source bytes|revision number/i.test(message)) {
+    return json({ code: "BIM_IMPORT_INVALID", message }, 422);
+  }
+  return json({ code: "BIM_INTERNAL_ERROR", message: "BIM operation failed. Please retry or contact support." }, 500);
 };
 
 const serializeGeometry = (assets: IfcGeometryAsset[]) => assets.map((asset) => ({
@@ -134,7 +141,7 @@ export const createBimRevisionRequestHandler = (options: BimRevisionRequestHandl
           revisionNumber: metadata.revisionNumber,
           sourceDocumentId: metadata.sourceDocumentId,
           sourceDocumentRevisionId: metadata.sourceDocumentRevisionId,
-          fileName: metadata.fileName,
+          fileName: sanitizeDocumentFileName(metadata.fileName),
           fileLastModified: metadata.fileLastModified,
           sourceBytes,
           imported,
@@ -184,12 +191,17 @@ export const createBimRevisionRequestHandler = (options: BimRevisionRequestHandl
       try {
         const stored = await options.revisions.getRevision(session.ownerId, projectId, modelId, parts[6]);
         if (!stored) return json({ code: "BIM_REVISION_NOT_FOUND", message: "BIM revision not found" }, 404);
+        const actualChecksum = (await options.checksum(stored.source.bytes.slice())).toLowerCase();
+        if (actualChecksum !== stored.source.checksum.toLowerCase()) {
+          throw new Error("Stored IFC source integrity check failed");
+        }
+        const safeFileName = sanitizeDocumentFileName(stored.source.fileName).replace(/["\\r\\n]/g, "_");
         return new Response(new Blob([stored.source.bytes.slice().buffer]), {
           status: 200,
           headers: {
             "Content-Type": "application/x-step",
             "Content-Length": String(stored.source.sizeBytes),
-            "Content-Disposition": `attachment; filename="${stored.source.fileName.replace(/["\\r\\n]/g, "_")}"`,
+            "Content-Disposition": `attachment; filename="${safeFileName}"`,
             "Cache-Control": "private, no-store",
           },
         });
