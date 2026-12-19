@@ -70,8 +70,9 @@ export const createBimAuthRequestHandler = (options: BimAuthRequestHandlerOption
       catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }
       if (!identity?.userId?.trim()) {
         try {
-          const accountAllowed = await options.rateLimiter.consume(`login-account:${accountDigest}`);
-          if (!accountAllowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
+          // Do not impose a global per-account lockout: an attacker could otherwise
+          // deny service to a victim from unrelated networks. The client-wide and
+          // client/account buckets still constrain guessing without locking the account.
           const clientAccountAllowed = await options.rateLimiter.consume(`login-client-account:${clientDigest}:${accountDigest}`);
           if (!clientAccountAllowed) return json({ code: "AUTH_RATE_LIMITED", message: "Too many sign-in attempts. Try again later." }, 429);
         } catch { return json({ code: "AUTH_UNAVAILABLE", message: "Authentication is temporarily unavailable." }, 503); }

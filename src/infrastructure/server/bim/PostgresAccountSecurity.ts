@@ -83,10 +83,6 @@ export class WebCryptoPasswordHashVerifier implements PasswordHashVerifier {
     this.cryptoProvider = cryptoProvider;
   }
   async verify(password: string, encodedHash: string): Promise<boolean> {
-    const parts = encodedHash.split("$");
-    if (parts.length !== 4 || parts[0] !== "bv-pbkdf2-sha256") return false;
-    const iterations = Number(parts[1]);
-    if (!Number.isInteger(iterations) || iterations < 310000 || iterations > 2000000) return false;
     const decode = (value: string): Uint8Array | null => {
       if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
       try {
@@ -95,13 +91,23 @@ export class WebCryptoPasswordHashVerifier implements PasswordHashVerifier {
         return Uint8Array.from(binary, (character) => character.charCodeAt(0));
       } catch { return null; }
     };
-    const salt = decode(parts[2]); const expected = decode(parts[3]);
-    if (!salt || salt.length < 16 || salt.length > 64 || !expected || expected.length !== 32) return false;
+    const parts = encodedHash.split("$");
+    const iterations = Number(parts[1]);
+    const salt = parts.length === 4 && parts[0] === "bv-pbkdf2-sha256" &&
+      Number.isInteger(iterations) && iterations >= 310000 && iterations <= 2000000
+      ? decode(parts[2]) : null;
+    const expected = salt ? decode(parts[3]) : null;
+    const validFormat = !!salt && salt.length >= 16 && salt.length <= 64 &&
+      !!expected && expected.length === 32;
+    // Corrupt/unsupported stored hashes must not become a fast account-enumeration
+    // path. Perform the same minimum PBKDF2 work as a normal credential check.
+    const workSalt = validFormat ? salt : decode("AAECAwQFBgcICQoLDA0ODw")!;
+    const workIterations = validFormat ? iterations : 310000;
+    const workExpected = validFormat ? expected : new Uint8Array(32);
     const key = await this.cryptoProvider.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-    const bits = await this.cryptoProvider.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
+    const bits = await this.cryptoProvider.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: workSalt, iterations: workIterations }, key, 256);
     const actual = new Uint8Array(bits);
     let difference = 0;
-    for (let index = 0; index < expected.length; index += 1) difference |= actual[index] ^ expected[index];
-    return difference === 0;
-  }
-}
+    for (let index = 0; index < 32; index += 1) difference |= actual[index] ^ workExpected[index];
+    return validFormat && difference === 0;
+  }}

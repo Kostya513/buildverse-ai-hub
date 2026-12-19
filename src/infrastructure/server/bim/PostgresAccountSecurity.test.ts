@@ -26,6 +26,11 @@ describe("PostgreSQL account security adapters", () => {
     expect(harness.release).toHaveBeenCalledTimes(2);
   });
 
+  it("performs PBKDF2 work for malformed stored hashes instead of failing immediately", async () => {
+    const verifier = new WebCryptoPasswordHashVerifier();
+    await expect(verifier.verify("password", "corrupt-or-unsupported-hash")).resolves.toBe(false);
+  });
+
   it("performs dummy PBKDF2 verification for unknown and inactive accounts", async () => {
     const passwords = { verify: vi.fn(async (_password: string, _encodedHash: string) => true) };
     const unknown = createPool([]);

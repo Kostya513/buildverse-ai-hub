@@ -58,7 +58,7 @@ describe("BIM account session HTTP handler", () => {
     expect(payload.csrfToken).toBe("b".repeat(64));
   });
 
-  it("limits all client attempts but counts account limits only after failed credentials", async () => {
+  it("limits all client attempts and scopes failed-account throttling to the client", async () => {
     const digest = async (value: string): Promise<string> => {
       const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
       return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -75,7 +75,6 @@ describe("BIM account session HTTP handler", () => {
     const accountDigest = await digest("user@example.com");
     expect(failed.consume.mock.calls).toEqual([
       [`login-client:${clientDigest}`],
-      [`login-account:${accountDigest}`],
       [`login-client-account:${clientDigest}:${accountDigest}`],
     ]);
 
