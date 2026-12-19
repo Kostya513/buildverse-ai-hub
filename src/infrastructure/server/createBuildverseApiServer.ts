@@ -10,9 +10,10 @@ import { createBimAuthRequestHandler } from "./bim/createBimAuthRequestHandler";
 import { createBimProjectMembershipRequestHandler } from "./bim/createBimProjectMembershipRequestHandler";
 import { createBimRevisionServer } from "./bim/createBimRevisionServer";
 import { createBuildverseApiRequestHandler } from "./createBuildverseApiRequestHandler";
+import { createTrustedProxyClientKey } from "./trustedProxyClientKey";
 
 export interface CreateBuildverseApiServerOptions {
-  pool: BimSqlPool; expectedOrigin: string; trustedClientKey(request: Request): string | null; parser: IfcParser;
+  pool: BimSqlPool; expectedOrigin: string; trustedClientKey?(request: Request): string | null; trustedProxyAddresses?: readonly string[]; parser: IfcParser;
   passwordHashes?: PasswordHashVerifier; checksum?: (bytes: Uint8Array) => Promise<string>;
   randomBytes?: (length: number) => Uint8Array; now?: () => Date; sessionTtlSeconds?: number;
   maxAuthAttempts?: number; authRateWindowSeconds?: number; maxSourceBytes?: number;
@@ -28,7 +29,8 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const sessions = new PostgresBimSessionService({ pool: options.pool, digest, randomBytes: options.randomBytes, now: options.now, sessionTtlSeconds: options.sessionTtlSeconds });
   const credentials = new PostgresAccountCredentialVerifier({ pool: options.pool, passwords: options.passwordHashes ?? new WebCryptoPasswordHashVerifier() });
   const rateLimiter = new PostgresAuthRateLimiter({ pool: options.pool, maxAttempts: options.maxAuthAttempts, windowSeconds: options.authRateWindowSeconds, now: options.now });
-  const auth = createBimAuthRequestHandler({ credentials, rateLimiter, sessions, expectedOrigin: options.expectedOrigin, trustedClientKey: options.trustedClientKey });
+  const trustedClientKey = options.trustedClientKey ?? createTrustedProxyClientKey({ trustedProxyAddresses: options.trustedProxyAddresses });
+  const auth = createBimAuthRequestHandler({ credentials, rateLimiter, sessions, expectedOrigin: options.expectedOrigin, trustedClientKey });
   const bimAuthenticator = new PostgresBimSessionAuthenticator({ pool: options.pool, digest, expectedOrigin: options.expectedOrigin, now: options.now });
   const accessControl = new PostgresBimRevisionAccessControl(options.pool);
   const bim = createBimRevisionServer({ pool: options.pool, authenticator: bimAuthenticator, accessControl, parser: options.parser, checksum: options.checksum, maxSourceBytes: options.maxSourceBytes });

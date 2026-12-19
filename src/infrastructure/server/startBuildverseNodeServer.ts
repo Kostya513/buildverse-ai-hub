@@ -38,7 +38,10 @@ const toFetchRequest = async (incoming: IncomingMessage, maxBytes: number): Prom
   // TLS terminates at the trusted hosting proxy; the internal Node listener is HTTP.
   const url = new URL(incoming.url ?? "/", "http://" + host);
   const headers = new Headers();
-  for (const [name, value] of Object.entries(incoming.headers)) { if (Array.isArray(value)) value.forEach((item) => headers.append(name, item)); else if (value !== undefined) headers.set(name, value); }
+  for (const [name, value] of Object.entries(incoming.headers)) { if (name.toLowerCase() === "x-buildverse-transport-peer-address") continue; if (Array.isArray(value)) value.forEach((item) => headers.append(name, item)); else if (value !== undefined) headers.set(name, value); }
+  // This header is overwritten from the TCP socket; caller-supplied values are never trusted.
+  const peerAddress = incoming.socket.remoteAddress;
+  if (peerAddress) headers.set("x-buildverse-transport-peer-address", peerAddress);
   const body = await readRequestBody(incoming, maxBytes);
   return new Request(url, { method: incoming.method, headers, body: body ? new Blob([body], { type: headers.get("content-type") ?? "application/octet-stream" }) : undefined });
 };
