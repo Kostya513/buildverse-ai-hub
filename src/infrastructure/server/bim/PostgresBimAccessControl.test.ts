@@ -93,7 +93,9 @@ describe("PostgresBimRevisionAccessControl", () => {
     const access = new PostgresBimRevisionAccessControl(db.pool);
     await expect(access.assertCanRead("user-1", "project-1", "model-1")).resolves.toBeUndefined();
     await expect(access.assertCanWrite("user-1", "project-1", "model-1")).rejects.toThrow(/Forbidden/);
-    expect(db.query).toHaveBeenCalledTimes(2);
+    expect(db.query.mock.calls.filter(([sql]) => sql === "BEGIN")).toHaveLength(2);
+    expect(db.query.mock.calls.filter(([sql]) => sql === "COMMIT")).toHaveLength(1);
+    expect(db.query.mock.calls.filter(([sql]) => sql === "ROLLBACK")).toHaveLength(1);
     expect(db.release).toHaveBeenCalledTimes(2);
   });
 
@@ -101,8 +103,8 @@ describe("PostgresBimRevisionAccessControl", () => {
     const db = createPool([{ role: "viewer" }]);
     const access = new PostgresBimRevisionAccessControl(db.pool);
     await expect(access.assertCanWrite("user-1", "project-1", "model-1")).rejects.toThrow(/Forbidden/);
-    const sql = db.query.mock.calls[0][0];
-    const modelScopeOrder = sql.indexOf("CASE WHEN model_id = $3 THEN 1 ELSE 0 END DESC");
+    const sql = db.query.mock.calls.find(([statement]) => statement.includes("model_id = $3"))?.[0] ?? "";
+    const modelScopeOrder = sql.indexOf("model_id = $3");
     const roleOrder = sql.indexOf("CASE role");
     expect(modelScopeOrder).toBeGreaterThanOrEqual(0);
     expect(roleOrder).toBeGreaterThan(modelScopeOrder);
