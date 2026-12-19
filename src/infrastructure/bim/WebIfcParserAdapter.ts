@@ -291,7 +291,7 @@ export class WebIfcParserAdapter implements IfcParser {
         const expressId = typeof node.expressID === "number" ? node.expressID : null;
         const currentGlobalId = expressId === null ? null : globalIdByExpressId.get(expressId) ?? null;
         const element = currentGlobalId ? byGlobalId.get(currentGlobalId) : undefined;
-        if (element && parentGlobalId && !SPATIAL_TYPES.has(element.ifcType.toUpperCase())) {
+        if (element && parentGlobalId && parentGlobalId !== element.globalId) {
           element.spatialParentGlobalId = parentGlobalId;
         }
         for (const child of listOf(node.children)) visitSpatial(child, currentGlobalId ?? parentGlobalId);
