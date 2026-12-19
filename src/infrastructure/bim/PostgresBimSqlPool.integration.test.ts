@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BimModelRevision } from "@/domain/bim/BimModel";
 import type { IfcGeometryAsset } from "@/application/ports/IfcParser";
+import type { BimSqlPool } from "./PostgresBimRevisionRepository";
 import { PostgresBimRevisionRepository } from "./PostgresBimRevisionRepository";
 import { PostgresBimSqlPool } from "./PostgresBimSqlPool";
 import { PostgresProjectRepository } from "@/infrastructure/server/PostgresProjectRepository";
