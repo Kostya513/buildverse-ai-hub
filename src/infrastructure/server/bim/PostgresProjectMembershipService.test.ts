@@ -21,6 +21,10 @@ describe("PostgresProjectMembershipService", () => {
     await expect(service.grant({ actorUserId: "owner-1", projectId: "project-1", targetUserId: "user-2", role: "editor" })).resolves.toBeUndefined();
     expect(db.query.mock.calls[0][0]).toBe("BEGIN");
     expect(db.query.mock.calls.some(([sql]) => sql.includes("pg_advisory_xact_lock"))).toBe(true);
+    const actorAccessQuery = db.query.mock.calls.find(([sql]) => sql.includes("JOIN buildverse_account_credentials AS account"));
+    expect(actorAccessQuery?.[0]).toContain("FOR SHARE OF account");
+    const targetAccountQuery = db.query.mock.calls.find(([sql]) => sql.includes("SELECT user_id FROM buildverse_account_credentials"));
+    expect(targetAccountQuery?.[0]).toContain("FOR SHARE");
     expect(db.query.mock.calls.some(([sql]) => sql.includes("INSERT INTO buildverse_project_memberships"))).toBe(true);
     expect(db.query.mock.calls.some(([sql]) => sql.includes("INSERT INTO buildverse_membership_audit"))).toBe(true);
     expect(db.query.mock.calls.at(-1)?.[0]).toBe("COMMIT");
@@ -46,6 +50,8 @@ describe("PostgresProjectMembershipService", () => {
     const db = setup([{ match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "admin" }] }, { match: "SELECT membership_id, role", rows: [{ membership_id: 9, role: "viewer" }] }]);
     const service = new PostgresProjectMembershipService(db.pool);
     await expect(service.revoke({ actorUserId: "admin-1", projectId: "project-1", targetUserId: "viewer-1" })).resolves.toBeUndefined();
+    const actorAccessQuery = db.query.mock.calls.find(([sql]) => sql.includes("JOIN buildverse_account_credentials AS account"));
+    expect(actorAccessQuery?.[0]).toContain("FOR SHARE OF account");
     expect(db.query.mock.calls.some(([sql]) => sql.includes("UPDATE buildverse_project_memberships"))).toBe(true);
     expect(db.query.mock.calls.some(([sql]) => sql.includes("INSERT INTO buildverse_membership_audit"))).toBe(true);
     expect(db.query.mock.calls.at(-1)?.[0]).toBe("COMMIT");
