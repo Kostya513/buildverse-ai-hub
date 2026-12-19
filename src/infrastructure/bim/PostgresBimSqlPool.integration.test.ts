@@ -376,6 +376,62 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     }
   });
 
+  it("serializes BIM reads against an actual concurrent membership revocation", async () => {
+    const suffix = randomUUID();
+    const ownerId = `bim-revoke-owner-${suffix}`;
+    const memberId = `bim-revoke-member-${suffix}`;
+    const projectId = `bim-revoke-project-${suffix}`;
+    const modelId = `bim-revoke-model-${suffix}`;
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials
+        (user_id, email_normalized, password_hash, status)
+       VALUES ($1, $2, $3, 'active'), ($4, $5, $6, 'active')`,
+      [ownerId, `${suffix}.owner@buildverse.revoke`, "f".repeat(64),
+       memberId, `${suffix}.member@buildverse.revoke`, "1".repeat(64)],
+    );
+    const projects = new PostgresProjectRepository(pool!, () => projectId);
+    const memberships = new PostgresProjectMembershipService(pool!);
+    const access = new PostgresBimRevisionAccessControl(pool!);
+    try {
+      await projects.create({ ownerId, name: "BIM membership revocation race", type: "private_house" });
+      await memberships.grant({ actorUserId: ownerId, targetUserId: memberId, projectId, role: "editor" });
+
+      const accessClient = await pool!.connect();
+      try {
+        await accessClient.query("BEGIN");
+        await expect(access.assertCanReadWithinTransaction(accessClient, memberId, projectId, modelId))
+          .resolves.toBeUndefined();
+
+        let revokeFinished = false;
+        const revokePromise = memberships.revoke({
+          actorUserId: ownerId, targetUserId: memberId, projectId,
+        }).then(() => { revokeFinished = true; });
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        expect(revokeFinished).toBe(false);
+
+        await accessClient.query("COMMIT");
+        await revokePromise;
+      } finally {
+        await accessClient.query("ROLLBACK").catch(() => undefined);
+        accessClient.release();
+      }
+
+      const deniedClient = await pool!.connect();
+      try {
+        await deniedClient.query("BEGIN");
+        await expect(access.assertCanReadWithinTransaction(deniedClient, memberId, projectId, modelId))
+          .rejects.toThrow("Forbidden");
+        await deniedClient.query("ROLLBACK");
+      } finally {
+        deniedClient.release();
+      }
+    } finally {
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])", [[ownerId, memberId]]);
+    }
+  });
+
   it("serializes project updates against concurrent membership revocation", async () => {
     const suffix = randomUUID();
     const ownerId = "project-race-" + suffix;
