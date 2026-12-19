@@ -1,0 +1,91 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+import type { PostgresBimSessionService } from "./PostgresBimSessionService";
+import { createBimAuthRequestHandler } from "./createBimAuthRequestHandler";
+
+const createHarness = (overrides: Partial<{
+  verify: (email: string, password: string) => Promise<{ userId: string } | null>;
+  consume: (key: string) => Promise<boolean>;
+  issue: (userId: string) => Promise<{ sessionToken: string; csrfToken: string; expiresAt: string }>;
+  revoke: (token: string) => Promise<void>;
+}> = {}) => {
+  const verify = vi.fn(overrides.verify ?? (async () => ({ userId: "verified-user" })));
+  const consume = vi.fn(overrides.consume ?? (async () => true));
+  const issue = vi.fn(overrides.issue ?? (async () => ({
+    sessionToken: "a".repeat(64),
+    csrfToken: "b".repeat(64),
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  })));
+  const revoke = vi.fn(overrides.revoke ?? (async () => undefined));
+  const sessions = {
+    issueForAuthenticatedUser: issue,
+    revokeSession: revoke,
+  } as unknown as PostgresBimSessionService;
+  const handler = createBimAuthRequestHandler({
+    credentials: { verify },
+    rateLimiter: { consume },
+    sessions,
+    expectedOrigin: "https://app.buildverse.test",
+    trustedClientKey: () => "proxy-resolved-client",
+  });
+  const login = (body: unknown, headers: HeadersInit = {}) => handler(new Request(
+    "https://app.buildverse.test/api/v1/auth/login",
+    {
+      method: "POST",
+      headers: { origin: "https://app.buildverse.test", "content-type": "application/json", ...Object.fromEntries(new Headers(headers)) },
+      body: JSON.stringify(body),
+    },
+  ));
+  return { handler, login, verify, consume, issue, revoke };
+};
+
+describe("BIM account session HTTP handler", () => {
+  it("issues a secure HttpOnly cookie only after trusted credential verification", async () => {
+    const deps = createHarness();
+    const response = await deps.login({ email: "USER@example.com", password: "correct-password" });
+    expect(response.status).toBe(200);
+    expect(deps.verify).toHaveBeenCalledWith("user@example.com", "correct-password");
+    expect(deps.issue).toHaveBeenCalledWith("verified-user");
+    expect(response.headers.get("set-cookie")).toContain("__Host-buildverse_session=");
+    expect(response.headers.get("set-cookie")).toContain("HttpOnly");
+    expect(response.headers.get("set-cookie")).toContain("Secure");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const payload = await response.json() as { csrfToken: string };
+    expect(payload.csrfToken).toBe("b".repeat(64));
+  });
+
+  it("does not issue a session for invalid credentials or rate-limited requests", async () => {
+    const invalid = createHarness({ verify: async () => null });
+    expect((await invalid.login({ email: "user@example.com", password: "bad" })).status).toBe(401);
+    expect(invalid.issue).not.toHaveBeenCalled();
+
+    const limited = createHarness({ consume: async () => false });
+    expect((await limited.login({ email: "user@example.com", password: "bad" })).status).toBe(429);
+    expect(limited.verify).not.toHaveBeenCalled();
+  });
+
+  it("rejects foreign origins before credential verification", async () => {
+    const deps = createHarness();
+    const response = await deps.login(
+      { email: "user@example.com", password: "password" },
+      { origin: "https://attacker.test" },
+    );
+    expect(response.status).toBe(403);
+    expect(deps.verify).not.toHaveBeenCalled();
+  });
+
+  it("revokes the opaque cookie session on logout and clears the cookie", async () => {
+    const deps = createHarness();
+    const response = await deps.handler(new Request("https://app.buildverse.test/api/v1/auth/logout", {
+      method: "POST",
+      headers: {
+        origin: "https://app.buildverse.test",
+        cookie: `__Host-buildverse_session=${"c".repeat(64)}`,
+      },
+    }));
+    expect(response.status).toBe(204);
+    expect(deps.revoke).toHaveBeenCalledWith("c".repeat(64));
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(response.headers.get("set-cookie")).toContain("HttpOnly");
+  });
+});
