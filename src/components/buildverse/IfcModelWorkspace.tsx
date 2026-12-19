@@ -29,7 +29,7 @@ const stageLabels: Record<IfcImportProgress["stage"], string> = {
 const IfcModelWorkspace = () => {
   const [result, setResult] = useState<IfcImportPipelineResult | null>(null);
   const [savedRevisionId, setSavedRevisionId] = useState<string | null>(null);
-  const [restored, setRestored] = useState<{ model: BimModel; revision: BimModelRevision; elements: BimElement[]; geometryAssets: IfcGeometryAsset[]; fileName: string } | null>(null);
+  const [restored, setRestored] = useState<{ model: BimModel; revision: BimModelRevision; elements: BimElement[]; geometryAssets: IfcGeometryAsset[]; fileName: string; sourceBytes: Uint8Array; lastModified: number } | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [saving, setSaving] = useState(false);
   const activeProject = useAppStore((state) => state.activeProject);
@@ -83,6 +83,8 @@ const IfcModelWorkspace = () => {
           elements: stored.elements,
           geometryAssets: stored.geometryAssets,
           fileName: stored.source.fileName,
+          sourceBytes: stored.source.bytes.slice(),
+          lastModified: stored.source.lastModified,
         });
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : "Не удалось восстановить BIM-модель проекта.");
@@ -234,7 +236,7 @@ const IfcModelWorkspace = () => {
 
       {!activeProject.id && <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">Сначала выберите серверный проект в разделе «Мои проекты». IFC нельзя сохранить без подтверждённого проекта.</div>}
       {restoring && <div className="rounded-lg border border-white/10 bg-[#0b1824]/80 px-3 py-2 text-xs text-slate-300" role="status">Восстанавливаем BIM-модель и геометрию из серверного хранилища…</div>}
-      {restored && !result && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-400/20 bg-teal-400/5 px-3 py-2 text-xs text-slate-300"><CheckCircle2 className="h-4 w-4 text-teal-300" /><span>{restored.fileName}</span><span>{restored.elements.length.toLocaleString("ru-RU")} элементов</span><span>{restored.revision.ifcSchema}</span><span>Ревизия {restored.revision.revisionNumber}</span><span className="text-teal-200">Восстановлено из PostgreSQL · SHA-256 подтверждён</span></div>}
+      {restored && !result && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-400/20 bg-teal-400/5 px-3 py-2 text-xs text-slate-300"><CheckCircle2 className="h-4 w-4 text-teal-300" /><span>{restored.fileName}</span><span>{restored.elements.length.toLocaleString("ru-RU")} элементов</span><span>{restored.revision.ifcSchema}</span><span>Ревизия {restored.revision.revisionNumber}</span><span className="text-teal-200">Восстановлено из PostgreSQL · SHA-256 подтверждён</span><button type="button" onClick={() => void importFile(new File([restored.sourceBytes.slice().buffer], restored.fileName, { type: "application/x-step", lastModified: restored.lastModified }))} disabled={busy || restoring} className="rounded-lg border border-teal-400/30 bg-teal-400/10 px-3 py-1.5 text-xs text-teal-100 disabled:opacity-40">Подготовить следующую ревизию</button></div>}
       {result && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-white/10 bg-[#0b1824]/80 px-3 py-2 text-[10px] text-slate-300">
           <span className="inline-flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-teal-300" />{result.fileName}</span>
