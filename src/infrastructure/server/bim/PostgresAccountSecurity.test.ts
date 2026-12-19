@@ -16,7 +16,7 @@ describe("PostgreSQL account security adapters", () => {
     const salt = new Uint8Array(16).fill(7);
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("correct horse battery staple"), "PBKDF2", false, ["deriveBits"]);
     const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 310000 }, key, 256);
-    const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+    const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
     const encoded = `bv-pbkdf2-sha256$310000$${base64url(salt)}$${base64url(new Uint8Array(bits))}`;
     const harness = createPool([{ user_id: "account-1", password_hash: encoded, status: "active" }]);
     const verifier = new PostgresAccountCredentialVerifier({ pool: harness.pool, passwords: new WebCryptoPasswordHashVerifier() });
