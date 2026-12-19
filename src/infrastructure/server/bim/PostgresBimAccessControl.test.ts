@@ -17,9 +17,9 @@ const createPool = (rows: unknown[]) => {
   return { pool, query: queryMock, release };
 };
 
-const digest = { digest: async (value: string) => value === "session-token-012345678901234567890123456789-012345678901234567890123456789"
+const digest = { digest: async (value: string) => value === "session-token-012345678901234567890123456789"
   ? "a".repeat(64)
-  : value === "csrf-token-012345678901234567890123456789-012345678901234567890123456789" ? "b".repeat(64) : "c".repeat(64) };
+  : value === "csrf-token-012345678901234567890123456789" ? "b".repeat(64) : "c".repeat(64) };
 
 describe("PostgresBimSessionAuthenticator", () => {
   it("rejects a write with an absent or foreign Origin before querying sessions", async () => {
@@ -29,7 +29,7 @@ describe("PostgresBimSessionAuthenticator", () => {
       now: () => new Date("2026-12-19T12:00:00Z"),
     });
     const request = new Request("https://app.buildverse.test/api/v1/bim", {
-      headers: { cookie: "__Host-buildverse_session=session-token-012345678901234567890123456789", origin: "https://evil.test", "x-csrf-token-012345678901234567890123456789": "csrf-token-012345678901234567890123456789-012345678901234567890123456789" },
+      headers: { cookie: "__Host-buildverse_session=session-token-012345678901234567890123456789", origin: "https://evil.test", "x-csrf-token": "csrf-token-012345678901234567890123456789" },
     });
     await expect(auth.authenticate(request, "write")).resolves.toBeNull();
     expect(db.query).not.toHaveBeenCalled();
@@ -44,12 +44,12 @@ describe("PostgresBimSessionAuthenticator", () => {
     const headers = {
       cookie: "__Host-buildverse_session=session-token-012345678901234567890123456789",
       origin: "https://app.buildverse.test",
-      "x-csrf-token-012345678901234567890123456789": "csrf-token-012345678901234567890123456789-012345678901234567890123456789",
+      "x-csrf-token": "csrf-token-012345678901234567890123456789",
     };
     await expect(auth.authenticate(new Request("https://app.buildverse.test/api/v1/bim", { headers }), "write"))
       .resolves.toEqual({ ownerId: "user-1" });
     await expect(auth.authenticate(new Request("https://app.buildverse.test/api/v1/bim", {
-      headers: { ...headers, "x-csrf-token-012345678901234567890123456789": "wrong-token" },
+      headers: { ...headers, "x-csrf-token": "wrong-token" },
     }), "write")).resolves.toBeNull();
     expect(db.release).toHaveBeenCalledTimes(2);
   });
