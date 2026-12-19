@@ -4,11 +4,17 @@ import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimR
 import { PostgresBimRevisionAccessControl, PostgresBimSessionAuthenticator } from "./PostgresBimAccessControl";
 
 const createPool = (rows: unknown[]) => {
-  const query = vi.fn(async <Row>() => ({ rows: rows as Row[], rowCount: rows.length }));
+  const queryMock = vi.fn(async <Row = Record<string, unknown>>(
+    _sql: string,
+    _values?: readonly unknown[],
+  ) => ({ rows: rows as Row[], rowCount: rows.length }));
   const release = vi.fn();
-  const client: BimSqlClient = { query, release };
+  const client: BimSqlClient = {
+    query: queryMock as unknown as BimSqlClient["query"],
+    release,
+  };
   const pool: BimSqlPool = { connect: async () => client };
-  return { pool, query, release };
+  return { pool, query: queryMock, release };
 };
 
 const digest = { digest: async (value: string) => value === "session-token"
