@@ -4,7 +4,7 @@ import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimR
 import { buildverseSessionCookie, PostgresBimSessionService } from "./PostgresBimSessionService";
 
 const setup = () => {
-  const query = vi.fn(async () => ({ rows: [], rowCount: 1 }));
+  const query = vi.fn(async (_sql: string, _values?: readonly unknown[]) => ({ rows: [], rowCount: 1 }));
   const release = vi.fn();
   const client: BimSqlClient = { query: query as unknown as BimSqlClient["query"], release };
   const pool: BimSqlPool = { connect: async () => client };
@@ -27,7 +27,7 @@ describe("PostgresBimSessionService", () => {
     expect(issued.csrfToken).toHaveLength(64);
     expect(issued.expiresAt).toBe("2026-12-19T13:00:00.000Z");
     expect(db.query).toHaveBeenCalledTimes(1);
-    const [sql, values] = db.query.mock.calls[0] as unknown as [string, unknown[]];
+    const [sql, values] = db.query.mock.calls[0];
     expect(sql).toContain("INSERT INTO buildverse_auth_sessions");
     expect(values).toEqual(["b".repeat(64), "verified-user", "b".repeat(64), "2026-12-19T12:00:00.000Z", "2026-12-19T13:00:00.000Z"]);
     expect(values).not.toContain(issued.sessionToken);
