@@ -10,7 +10,7 @@ const databaseUrl = process.env.BUILDVERSE_TEST_DATABASE_URL;
 const integrationDescribe = databaseUrl ? describe : describe.skip;
 
 integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
-  const schema = `bv_bim_it_${randomUUID().replaceAll("-", "")}`;
+  const schema = `bv_bim_it_${randomUUID().replace(/-/g, "")}`;
   const admin = postgres(databaseUrl!, { max: 1 });
   const database = postgres(databaseUrl!, { max: 2 });
   const digest = (bytes: Uint8Array) =>
@@ -45,7 +45,7 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
         await connection.unsafe(`SET search_path TO ${schema}`);
         const client: BimSqlClient = {
           async query<Row = Record<string, unknown>>(sql: string, values?: readonly unknown[]) {
-            const result = await connection.unsafe(sql, values ? [...values] : []);
+            const result = await connection.unsafe(sql, values ? [...values] as never[] : []);
             return { rows: Array.from(result) as Row[], rowCount: result.count };
           },
           release() {
