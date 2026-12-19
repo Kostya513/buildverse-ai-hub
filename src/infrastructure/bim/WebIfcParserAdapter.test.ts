@@ -20,6 +20,7 @@ const createApi = (lines: Array<{ id: number; type: string; line: Record<string,
     IsIfcElement: vi.fn((typeCode) => byId.get(typeCode)!.type.startsWith("IfcWall")),
     properties: {
       getPropertySets: vi.fn(async () => []),
+      getTypeProperties: vi.fn(async () => []),
       getMaterialsProperties: vi.fn(async () => []),
       getSpatialStructure: vi.fn(async () => null),
     },

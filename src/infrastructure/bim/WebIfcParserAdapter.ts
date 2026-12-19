@@ -8,6 +8,7 @@ interface WebIfcVector<T> {
 
 interface WebIfcPropertiesApi {
   getPropertySets(modelId: number, elementId: number, recursive?: boolean, includeTypeProperties?: boolean): Promise<unknown[]>;
+  getTypeProperties(modelId: number, elementId: number, recursive?: boolean): Promise<unknown[]>;
   getMaterialsProperties(modelId: number, elementId: number, recursive?: boolean, includeTypeMaterials?: boolean): Promise<unknown[]>;
   getSpatialStructure(modelId: number, includeProperties?: boolean): Promise<unknown>;
 }
@@ -191,6 +192,26 @@ export class WebIfcParserAdapter implements IfcParser {
     this.wasmPath = options.wasmPath;
   }
 
+  private async getTypePropertySets(modelId: number, elementId: number): Promise<unknown[]> {
+    // web-ifc 0.0.81's includeTypeProperties path blindly iterates
+    // IfcTypeObject.HasPropertySets. IFC4/IFC4X3 permit this optional
+    // aggregate to be absent, so resolve type relations and references
+    // explicitly and treat an absent aggregate as an empty collection.
+    const types = await this.api.properties.getTypeProperties(modelId, elementId, false);
+    const propertySets: unknown[] = [];
+    for (const rawType of types) {
+      const type = recordOf(rawType);
+      if (!type) continue;
+      for (const rawReference of listOf(type.HasPropertySets)) {
+        const reference = recordOf(rawReference);
+        const expressId = primitive(reference?.value);
+        if (typeof expressId !== "number" || !Number.isInteger(expressId) || expressId <= 0) continue;
+        propertySets.push(this.api.GetLine(modelId, expressId, false, false));
+      }
+    }
+    return propertySets;
+  }
+
   async parse(input: IfcParseInput): Promise<IfcParseResult> {
     if (!input.modelRevisionId.trim()) throw new Error("Model revision ID is required");
     if (input.signal?.aborted) throw new DOMException("IFC import was cancelled", "AbortError");
@@ -259,8 +280,8 @@ export class WebIfcParserAdapter implements IfcParser {
           const expressId = expressIdByGlobalId.get(element.globalId);
           if (expressId === undefined) return;
           const [instanceSets, typeSets, instanceMaterials, typeMaterials] = await Promise.all([
-            this.api.properties.getPropertySets(modelId, expressId, true, false),
-            this.api.properties.getPropertySets(modelId, expressId, true, true),
+            this.api.properties.getPropertySets(modelId, expressId, false, false),
+            this.getTypePropertySets(modelId, expressId),
             this.api.properties.getMaterialsProperties(modelId, expressId, true, false),
             this.api.properties.getMaterialsProperties(modelId, expressId, true, true),
           ]);
