@@ -52,6 +52,10 @@ interface RevisionRow {
   revision_json: BimModelRevision | string;
   elements_json: BimElement[] | string;
   geometry_assets_json: SerializedGeometryAsset[] | string;
+  source_bytes: Uint8Array;
+  source_file_name: string;
+  source_file_size: number | string;
+  source_file_last_modified: number | string;
 }
 
 interface SerializedGeometryPiece {
@@ -208,8 +212,12 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
 
       // Serializes commits for one BIM model and idempotency scope.
       await client.query(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
-        [`${input.ownerId}:${input.projectId}:${input.modelId}`],
+        `SELECT pg_advisory_xact_lock(hashtext($1)),
+                pg_advisory_xact_lock(hashtext($2))`,
+        [
+          `${input.ownerId}:${input.projectId}:${input.modelId}`,
+          `${input.ownerId}:${input.projectId}:idempotency:${input.idempotencyKey}`,
+        ],
       );
 
       const replay = await client.query<{
@@ -366,7 +374,8 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
         [ownerId, projectId, modelId],
       );
       const revisionResult = await client.query<RevisionRow>(
-        `SELECT revision_json, elements_json, geometry_assets_json
+        `SELECT revision_json, elements_json, geometry_assets_json,
+                source_bytes, source_file_name, source_file_size, source_file_last_modified
            FROM bim_model_revisions
           WHERE owner_id = $1 AND project_id = $2 AND model_id = $3 AND revision_id = $4`,
         [ownerId, projectId, modelId, revisionId],
@@ -377,6 +386,13 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
       return {
         model: toModel(modelRow),
         revision: parseJson(revisionRow.revision_json),
+        source: {
+          fileName: revisionRow.source_file_name,
+          sizeBytes: Number(revisionRow.source_file_size),
+          lastModified: Number(revisionRow.source_file_last_modified),
+          checksum: parseJson(revisionRow.revision_json).sourceChecksum,
+          bytes: new Uint8Array(revisionRow.source_bytes),
+        },
         elements: parseJson(revisionRow.elements_json),
         geometryAssets: deserializeGeometry(parseJson(revisionRow.geometry_assets_json)),
       };

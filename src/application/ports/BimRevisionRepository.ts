@@ -33,11 +33,20 @@ export type CommitBimRevisionResult =
  * with the same request fingerprint returns the original result; a different
  * payload under the same key must be rejected.
  */
+export interface StoredBimSource {
+  fileName: string;
+  sizeBytes: number;
+  lastModified: number;
+  checksum: string;
+  bytes: Uint8Array;
+}
+
 export interface BimRevisionRepository {
   commitImportedRevision(input: CommitBimRevisionInput): Promise<CommitBimRevisionResult>;
   getRevision(ownerId: string, projectId: string, modelId: string, revisionId: string): Promise<{
     model: BimModel;
     revision: BimModelRevision;
+    source: StoredBimSource;
     elements: BimElement[];
     geometryAssets: IfcGeometryAsset[];
   } | null>;
