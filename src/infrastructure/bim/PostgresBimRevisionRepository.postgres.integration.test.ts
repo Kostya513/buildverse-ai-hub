@@ -193,5 +193,53 @@ integrationDescribe("PostgresBimRevisionRepository against PostgreSQL", () => {
     expect(failedResult.revision.id).toBe(failedRevisionId);
     const afterFailedRevision = await repository.listModels(input.ownerId, input.projectId);
     expect(afterFailedRevision[0].currentRevisionId).toBe(winningRevisionId);
+
+    // Force a late transaction failure after revision/model/idempotency writes.
+    // The failed transaction must leave no partial revision or current pointer.
+    await admin.unsafe(`
+      CREATE FUNCTION ${schema}.reject_bim_audit_insert()
+      RETURNS trigger LANGUAGE plpgsql AS $
+      BEGIN
+        RAISE EXCEPTION 'integration audit failure';
+      END;
+      $;
+      CREATE TRIGGER reject_bim_audit_insert
+      BEFORE INSERT ON ${schema}.bim_audit_events
+      FOR EACH ROW EXECUTE FUNCTION ${schema}.reject_bim_audit_insert();
+    `);
+    const rollbackRevisionId = "integration-revision-rollback";
+    try {
+      await expect(repository.commitImportedRevision({
+        ...input,
+        expectedCurrentRevisionId: winningRevisionId,
+        idempotencyKey: "integration-import-rollback",
+        revision: {
+          ...input.revision,
+          id: rollbackRevisionId,
+          revisionNumber: 4,
+          sourceDocumentRevisionId: "integration-document-revision-rollback",
+          createdAt: "2026-12-19T10:03:00.000Z",
+          completedAt: "2026-12-19T10:03:00.000Z",
+        },
+        elements: input.elements.map((element) => ({
+          ...element,
+          modelRevisionId: rollbackRevisionId,
+        })),
+        geometryAssets: geometry.map((asset) => ({
+          ...asset,
+          key: `${rollbackRevisionId}:${asset.globalId}`,
+        })),
+      })).rejects.toThrow(/integration audit failure/);
+    } finally {
+      await admin.unsafe(`
+        DROP TRIGGER IF EXISTS reject_bim_audit_insert ON ${schema}.bim_audit_events;
+        DROP FUNCTION IF EXISTS ${schema}.reject_bim_audit_insert();
+      `);
+    }
+    const afterRollback = await repository.listModels(input.ownerId, input.projectId);
+    expect(afterRollback[0].currentRevisionId).toBe(winningRevisionId);
+    await expect(repository.getRevision(
+      input.ownerId, input.projectId, modelId, rollbackRevisionId,
+    )).resolves.toBeNull();
   });
 });
