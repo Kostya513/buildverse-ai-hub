@@ -35,8 +35,8 @@ const writeResponse = async (source: Response, target: ServerResponse): Promise<
 
 const toFetchRequest = async (incoming: IncomingMessage, maxBytes: number): Promise<Request> => {
   const host = incoming.headers.host; if (!host) throw new Error("HTTP Host header is required");
-  const protocol = incoming.socket.encrypted ? "https" : "http";
-  const url = new URL(incoming.url ?? "/", protocol + "://" + host);
+  // TLS terminates at the trusted hosting proxy; the internal Node listener is HTTP.
+  const url = new URL(incoming.url ?? "/", "http://" + host);
   const headers = new Headers();
   for (const [name, value] of Object.entries(incoming.headers)) { if (Array.isArray(value)) value.forEach((item) => headers.append(name, item)); else if (value !== undefined) headers.set(name, value); }
   const body = await readRequestBody(incoming, maxBytes);
