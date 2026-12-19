@@ -78,9 +78,15 @@ export const startBuildverseProductionServer = async (
       host: config.host,
       port: config.port,
     });
-  } catch (error) {
-    await database.end({ timeout: 5 });
-    throw error;
+  } catch (startupError) {
+    try {
+      await database.end({ timeout: 5 });
+    } catch (databaseCloseError) {
+      const failure = new Error("BUILDVERSE API startup and database cleanup both failed");
+      Object.assign(failure, { causes: [startupError, databaseCloseError] });
+      throw failure;
+    }
+    throw startupError;
   }
 
   let closing: Promise<void> | undefined;
