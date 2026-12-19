@@ -91,8 +91,8 @@ describe("PostgresProjectMembershipService", () => {
   it("revokes all model-scoped memberships when project membership is revoked and audits each scope", async () => {
     const db = setup([
       { match: "SELECT role FROM buildverse_project_memberships", rows: [{ role: "owner" }] },
-      { match: "SELECT membership_id, role", rows: [{ membership_id: 21, role: "editor" }] },
-      { match: "SELECT membership_id, role FROM buildverse_project_memberships", rows: [
+      { match: "AND model_id IS NOT DISTINCT FROM $3", rows: [{ membership_id: 21, role: "editor" }] },
+      { match: "model_id IS NOT NULL AND revoked_at IS NULL", rows: [
         { membership_id: 22, role: "viewer" }, { membership_id: 23, role: "editor" },
       ] },
     ]);
