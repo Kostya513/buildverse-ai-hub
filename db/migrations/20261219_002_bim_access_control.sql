@@ -27,11 +27,15 @@ CREATE TABLE IF NOT EXISTS buildverse_project_memberships (
   role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'editor', 'viewer')),
   granted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   revoked_at TIMESTAMPTZ NULL,
-  granted_by TEXT NOT NULL,
-  CONSTRAINT buildverse_project_memberships_scope_unique
-    UNIQUE NULLS NOT DISTINCT (project_id, user_id, model_id)
+  granted_by TEXT NOT NULL
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS buildverse_project_memberships_project_role_idx
+  ON buildverse_project_memberships (project_id, user_id)
+  WHERE model_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS buildverse_project_memberships_model_role_idx
+  ON buildverse_project_memberships (project_id, user_id, model_id)
+  WHERE model_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS buildverse_project_memberships_user_scope_idx
   ON buildverse_project_memberships (user_id, project_id, model_id, role)
   WHERE revoked_at IS NULL;
