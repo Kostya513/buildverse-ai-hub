@@ -68,3 +68,34 @@ export class PostgresAuthRateLimiter implements AuthRateLimiter {
     } finally { client.release(); }
   }
 }
+
+/** PBKDF2-SHA-256 password format: bv-pbkdf2-sha256$iterations$salt-base64url$hash-base64url. */
+export class WebCryptoPasswordHashVerifier implements PasswordHashVerifier {
+  private readonly cryptoProvider: Crypto;
+  constructor(cryptoProvider: Crypto = globalThis.crypto) {
+    if (!cryptoProvider?.subtle) throw new Error("Web Crypto is required for password verification");
+    this.cryptoProvider = cryptoProvider;
+  }
+  async verify(password: string, encodedHash: string): Promise<boolean> {
+    const parts = encodedHash.split("$");
+    if (parts.length !== 4 || parts[0] !== "bv-pbkdf2-sha256") return false;
+    const iterations = Number(parts[1]);
+    if (!Number.isInteger(iterations) || iterations < 310000 || iterations > 2000000) return false;
+    const decode = (value: string): Uint8Array | null => {
+      if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+      try {
+        const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+        const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+        return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      } catch { return null; }
+    };
+    const salt = decode(parts[2]); const expected = decode(parts[3]);
+    if (!salt || salt.length < 16 || salt.length > 64 || !expected || expected.length !== 32) return false;
+    const key = await this.cryptoProvider.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await this.cryptoProvider.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
+    const actual = new Uint8Array(bits);
+    let difference = 0;
+    for (let index = 0; index < expected.length; index += 1) difference |= actual[index] ^ expected[index];
+    return difference === 0;
+  }
+}
