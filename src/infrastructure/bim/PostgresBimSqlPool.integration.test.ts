@@ -338,6 +338,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     let paused = false;
     try {
       await projects.create({ ownerId, name: "BIM grant account lifecycle race", type: "private_house" });
+      const baseMemberships = new PostgresProjectMembershipService(pool!);
+      await baseMemberships.grant({
+        actorUserId: ownerId, targetUserId: memberId, projectId, role: "editor",
+      });
       const serializedPool = {
         connect: async () => {
           const client = await pool!.connect();
