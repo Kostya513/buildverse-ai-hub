@@ -17,6 +17,19 @@ describe("BUILDVERSE Node HTTP runtime", () => {
     const response = await fetch("http://127.0.0.1:" + running.address.port + "/api/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body });
     expect(response.status).toBe(201); await expect(response.text()).resolves.toBe(body);
   });
+  it("returns a server error when an API handler fails without exposing the exception", async () => {
+    running = await startBuildverseNodeServer({
+      host: "127.0.0.1",
+      port: 0,
+      handler: async () => { throw new Error("database password must not leak"); },
+    });
+    const response = await fetch("http://127.0.0.1:" + running.address.port + "/api/v1/bim/models");
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "The server could not complete the request.",
+    });
+  });
   it("rejects declared oversized bodies before calling the API handler", async () => {
     let called = false;
     running = await startBuildverseNodeServer({ host: "127.0.0.1", port: 0, maxRequestBytes: 1024, handler: async () => { called = true; return new Response("unexpected"); } });

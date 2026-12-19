@@ -49,8 +49,31 @@ export const startBuildverseNodeServer = async (options: BuildverseNodeRuntimeOp
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid BUILDVERSE HTTP port");
   if (!Number.isInteger(maxBytes) || maxBytes < 1024 || maxBytes > 512 * 1024 * 1024) throw new Error("Invalid BUILDVERSE HTTP request size limit");
   const server = createServer(async (incoming, outgoing) => {
-    try { const request = await toFetchRequest(incoming, maxBytes); await writeResponse(await options.handler(request), outgoing); }
-    catch (error) { if (error instanceof RequestBodyLimitError) sendError(outgoing, 413, "REQUEST_TOO_LARGE", "The request body exceeds the configured limit."); else sendError(outgoing, 400, "INVALID_HTTP_REQUEST", "The HTTP request could not be processed."); }
+    let request: Request;
+    try {
+      request = await toFetchRequest(incoming, maxBytes);
+    } catch (error) {
+      if (error instanceof RequestBodyLimitError) {
+        sendError(outgoing, 413, "REQUEST_TOO_LARGE", "The request body exceeds the configured limit.");
+      } else {
+        sendError(outgoing, 400, "INVALID_HTTP_REQUEST", "The HTTP request could not be processed.");
+      }
+      return;
+    }
+
+    let response: Response;
+    try {
+      response = await options.handler(request);
+    } catch {
+      sendError(outgoing, 500, "INTERNAL_SERVER_ERROR", "The server could not complete the request.");
+      return;
+    }
+
+    try {
+      await writeResponse(response, outgoing);
+    } catch {
+      sendError(outgoing, 500, "INTERNAL_SERVER_ERROR", "The server could not complete the response.");
+    }
   });
   await new Promise<void>((resolve, reject) => { const onError = (error: Error) => { server.off("listening", onListening); reject(error); }; const onListening = () => { server.off("error", onError); resolve(); }; server.once("error", onError); server.once("listening", onListening); server.listen(port, host); });
   const address = server.address();
