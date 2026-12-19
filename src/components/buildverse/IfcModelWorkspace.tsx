@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, FileUp, Loader2, XCircle } from "lucide-react";
 import { runIfcImportPipeline, type IfcImportProgress, type IfcImportPipelineResult } from "@/infrastructure/bim/IfcImportPipeline";
-import { createWebIfcParser } from "@/infrastructure/bim/createWebIfcParser";
+import { WorkerIfcParser } from "@/infrastructure/bim/WorkerIfcParser";
 import Viewer3D from "./Viewer3D";
 
 const checksumSha256 = async (bytes: Uint8Array): Promise<string> => {
@@ -46,7 +46,7 @@ const IfcModelWorkspace = () => {
         signal: controller.signal,
         onProgress: setProgress,
       }, {
-        parser: createWebIfcParser(),
+        parser: new WorkerIfcParser(),
         checksum: checksumSha256,
       });
       setResult(imported);
