@@ -65,7 +65,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(6);
   });
 
-  it("permanently revokes sessions when an account is disabled and later reactivated", async () => {
+  it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
     const suffix = randomUUID();
     const userId = `session-lifecycle-${suffix}`;
     const tokenHash = createHash("sha256").update(`session-${suffix}`).digest("hex");
@@ -101,6 +101,24 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         [tokenHash],
       );
       expect(reactivated.rows[0]?.revoked_at).not.toBeNull();
+
+      const passwordChangeTokenHash = createHash("sha256").update(`password-change-session-${suffix}`).digest("hex");
+      await pool!.query(
+        `INSERT INTO buildverse_auth_sessions
+          (token_hash, user_id, csrf_token_hash, expires_at)
+         VALUES ($1, $2, $3, now() + interval '1 day')`,
+        [passwordChangeTokenHash, userId, "a".repeat(64)],
+      );
+      await pool!.query(
+        "UPDATE buildverse_account_credentials SET password_hash = $2, updated_at = now() WHERE user_id = $1",
+        [userId, "b".repeat(64)],
+      );
+      const passwordChanged = await pool!.query<{ revoked_at: Date | string | null }>(
+        "SELECT revoked_at FROM buildverse_auth_sessions WHERE token_hash = $1",
+        [passwordChangeTokenHash],
+      );
+      expect(passwordChanged.rows[0]?.revoked_at).not.toBeNull();
+      await pool!.query("DELETE FROM buildverse_auth_sessions WHERE token_hash = $1", [passwordChangeTokenHash]);
     } finally {
       await pool!.query("DELETE FROM buildverse_auth_sessions WHERE token_hash = $1", [tokenHash]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [userId]);
