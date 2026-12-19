@@ -29,5 +29,17 @@ describe("WebIfcParserAdapter real web-ifc integration", () => {
     expect(result.geometryAssets?.some((asset) =>
       asset.globalId === "0000000000000000000001" && asset.pieces.length > 0
     )).toBe(true);
+    expect(product?.propertySets).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        name: "Pset_Regression",
+        properties: expect.arrayContaining([
+          expect.objectContaining({ name: "FireRating", value: "REI60" }),
+        ]),
+      }),
+    ]));
+    expect(product?.quantities).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "Length", value: 2, quantityType: "IfcQuantityLength" }),
+    ]));
+    expect(product?.materialNames).toContain("Concrete C30/37");
   });
 });
