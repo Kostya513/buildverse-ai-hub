@@ -34,6 +34,7 @@ export interface PostgresBimRevisionRepositoryOptions {
   pool: BimSqlPool;
   accessControl: BimRevisionAccessControl;
   checksum: (bytes: Uint8Array) => Promise<string>;
+  maxSourceBytes?: number;
 }
 
 interface ModelRow {
@@ -150,11 +151,13 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
   private readonly pool: BimSqlPool;
   private readonly accessControl: BimRevisionAccessControl;
   private readonly checksum: (bytes: Uint8Array) => Promise<string>;
+  private readonly maxSourceBytes: number;
 
   constructor(options: PostgresBimRevisionRepositoryOptions) {
     this.pool = options.pool;
     this.accessControl = options.accessControl;
     this.checksum = options.checksum;
+    this.maxSourceBytes = options.maxSourceBytes ?? 100 * 1024 * 1024;
   }
 
   private async loadCommitted(
@@ -191,11 +194,18 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
     if (input.revision.id.trim() === "" || input.revision.modelId !== input.modelId) {
       throw new Error("BIM revision identity does not match the target model");
     }
+    if (input.source.bytes.byteLength <= 0 || input.source.bytes.byteLength > this.maxSourceBytes) {
+      throw new Error("Original IFC source exceeds the configured persistence size limit");
+    }
     if (input.source.bytes.byteLength !== input.source.sizeBytes) {
       throw new Error("Original IFC source size does not match its metadata");
     }
-    if (input.source.checksum !== input.revision.sourceChecksum) {
-      throw new Error("Original IFC source checksum does not match the revision");
+    const actualSourceChecksum = (await this.checksum(input.source.bytes.slice())).toLowerCase();
+    if (
+      actualSourceChecksum !== input.source.checksum.toLowerCase() ||
+      actualSourceChecksum !== input.revision.sourceChecksum.toLowerCase()
+    ) {
+      throw new Error("Original IFC source bytes do not match the validated revision checksum");
     }
 
     const fingerprintBytes = new TextEncoder().encode(serializeFingerprintInput(input));
@@ -306,11 +316,22 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
       const status = input.revision.status === "ready_with_warnings"
         ? "ready_with_warnings"
         : input.revision.status === "failed" ? "failed" : "ready";
+      // A failed import is retained for diagnosis but must never replace a
+      // previously usable current revision.
       await client.query(
         `UPDATE bim_models
-            SET current_revision_id = $4, status = $5, updated_at = $6
+            SET current_revision_id = CASE WHEN $4 THEN $5 ELSE current_revision_id END,
+                status = CASE
+                  WHEN $4 THEN $6
+                  WHEN current_revision_id IS NULL THEN 'failed'
+                  ELSE status
+                END,
+                updated_at = $7
           WHERE owner_id = $1 AND project_id = $2 AND id = $3`,
-        [input.ownerId, input.projectId, input.modelId, input.revision.id, status, input.revision.createdAt],
+        [
+          input.ownerId, input.projectId, input.modelId,
+          status !== "failed", input.revision.id, status, input.revision.createdAt,
+        ],
       );
       await client.query(
         `INSERT INTO bim_revision_idempotency
@@ -360,6 +381,13 @@ export class PostgresBimRevisionRepository implements BimRevisionRepository {
   ): Promise<{
     model: BimModel;
     revision: BimModelRevision;
+    source: {
+      fileName: string;
+      sizeBytes: number;
+      lastModified: number;
+      checksum: string;
+      bytes: Uint8Array;
+    };
     elements: BimElement[];
     geometryAssets: IfcGeometryAsset[];
   } | null> {
