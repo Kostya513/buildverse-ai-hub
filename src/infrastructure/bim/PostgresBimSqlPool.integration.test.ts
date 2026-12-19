@@ -18,7 +18,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261219_004_bim_membership_audit.sql",
   ];
   return Promise.all(files.map(async (file) => ({
-    id: file.replace(/\\.sql$/, ""),
+    id: file.replace(/\.sql$/, ""),
     sql: await readFile(resolve(process.cwd(), "db/migrations", file), "utf8"),
   })));
 };
