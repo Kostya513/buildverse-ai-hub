@@ -8,6 +8,8 @@ import type { BimSqlPool } from "./PostgresBimRevisionRepository";
 import { PostgresBimRevisionRepository } from "./PostgresBimRevisionRepository";
 import { PostgresBimSqlPool } from "./PostgresBimSqlPool";
 import { PostgresProjectRepository } from "@/infrastructure/server/PostgresProjectRepository";
+import { PostgresBimRevisionAccessControl } from "@/infrastructure/server/bim/PostgresBimAccessControl";
+import { PostgresProjectMembershipService } from "@/infrastructure/server/bim/PostgresProjectMembershipService";
 import { runPostgresMigrations, type PostgresMigration } from "@/infrastructure/server/PostgresMigrationRunner";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -218,6 +220,98 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id = $1", [projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [ownerId]);
+    }
+  });
+
+  it("enforces project and model BIM roles and serializes access with membership changes", async () => {
+    const suffix = randomUUID();
+    const ownerId = `bim-acl-owner-${suffix}`;
+    const memberId = `bim-acl-member-${suffix}`;
+    const projectId = `bim-acl-project-${suffix}`;
+    const modelId = `bim-acl-model-${suffix}`;
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials
+        (user_id, email_normalized, password_hash, status)
+       VALUES ($1, $2, $3, 'active'), ($4, $5, $6, 'active')`,
+      [ownerId, `${suffix}.owner@buildverse.acl`, "c".repeat(64),
+       memberId, `${suffix}.member@buildverse.acl`, "d".repeat(64)],
+    );
+    const projects = new PostgresProjectRepository(pool!, () => projectId);
+    const memberships = new PostgresProjectMembershipService(pool!);
+    const access = new PostgresBimRevisionAccessControl(pool!);
+    try {
+      await projects.create({ ownerId, name: "BIM ACL integration", type: "private_house" });
+      await memberships.grant({
+        actorUserId: ownerId, targetUserId: memberId, projectId, role: "editor",
+      });
+      await memberships.grant({
+        actorUserId: ownerId, targetUserId: memberId, projectId, modelId, role: "viewer",
+      });
+
+      const roleClient = await pool!.connect();
+      try {
+        await roleClient.query("BEGIN");
+        await expect(access.assertCanReadWithinTransaction(roleClient, memberId, projectId, modelId))
+          .resolves.toBeUndefined();
+        await expect(access.assertCanWriteWithinTransaction(roleClient, memberId, projectId, modelId))
+          .rejects.toThrow("Forbidden");
+        await roleClient.query("ROLLBACK");
+      } finally {
+        roleClient.release();
+      }
+
+      const accessClient = await pool!.connect();
+      const lockProbe = await pool!.connect();
+      try {
+        await accessClient.query("BEGIN");
+        await access.assertCanWriteWithinTransaction(accessClient, memberId, projectId, modelId);
+        await lockProbe.query("BEGIN");
+        const blocked = await lockProbe.query<{ acquired: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired", [projectId],
+        );
+        expect(blocked.rows[0].acquired).toBe(false);
+        await accessClient.query("COMMIT");
+        const released = await lockProbe.query<{ acquired: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired", [projectId],
+        );
+        expect(released.rows[0].acquired).toBe(true);
+        await lockProbe.query("COMMIT");
+      } finally {
+        await accessClient.query("ROLLBACK").catch(() => undefined);
+        await lockProbe.query("ROLLBACK").catch(() => undefined);
+        accessClient.release();
+        lockProbe.release();
+      }
+
+      await memberships.revoke({
+        actorUserId: ownerId, targetUserId: memberId, projectId, modelId,
+      });
+      const inheritedClient = await pool!.connect();
+      try {
+        await inheritedClient.query("BEGIN");
+        await expect(access.assertCanWriteWithinTransaction(inheritedClient, memberId, projectId, modelId))
+          .resolves.toBeUndefined();
+        await inheritedClient.query("COMMIT");
+      } finally {
+        inheritedClient.release();
+      }
+
+      await memberships.revoke({
+        actorUserId: ownerId, targetUserId: memberId, projectId,
+      });
+      const revokedClient = await pool!.connect();
+      try {
+        await revokedClient.query("BEGIN");
+        await expect(access.assertCanReadWithinTransaction(revokedClient, memberId, projectId, modelId))
+          .rejects.toThrow("Forbidden");
+        await revokedClient.query("ROLLBACK");
+      } finally {
+        revokedClient.release();
+      }
+    } finally {
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])", [[ownerId, memberId]]);
     }
   });
 
