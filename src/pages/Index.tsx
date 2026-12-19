@@ -99,7 +99,7 @@ const Index = () => {
       <MobileBar activeId={activeSection} onSelect={setActiveSection} />
       
       {/* Модальное окно авторизации */}
-      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      <AuthModal open={authModalOpen} initialStep={location.pathname === "/login" ? "login" : "choice"} onClose={() => setAuthModalOpen(false)} />
     </div>
   );
 };

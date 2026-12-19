@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, User, Briefcase, Building2, Truck, PenTool, ChevronRight, Check, Loader2, Eye, EyeOff, Mail, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 interface AuthModalProps {
   open: boolean;
   onClose: () => void;
+  initialStep?: "choice" | "login";
 }
 
 const roles = [
@@ -21,9 +22,13 @@ const roles = [
 
 type Step = "choice" | "login" | "form" | "success";
 
-const AuthModal = ({ open, onClose }: AuthModalProps) => {
+const AuthModal = ({ open, onClose, initialStep = "choice" }: AuthModalProps) => {
   const { signIn, signUp } = useAuth();
-  const [step, setStep] = useState<Step>("choice");
+  const [step, setStep] = useState<Step>(initialStep);
+
+  useEffect(() => {
+    if (open) setStep(initialStep);
+  }, [open, initialStep]);
   const [selectedRole, setSelectedRole] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");

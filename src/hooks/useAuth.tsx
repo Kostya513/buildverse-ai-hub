@@ -17,7 +17,7 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>; refreshProfile: () => Promise<void>; updateProfile: (updates: Partial<Profile>) => Promise<void>;
 }
-interface SessionPayload { authenticated: boolean; userId?: string; csrfToken?: string; expiresAt?: string; code?: string; message?: string }
+interface SessionPayload { authenticated?: boolean; userId?: string; csrfToken?: string; expiresAt?: string; code?: string; message?: string }
 const defaultProfile: Profile = {
   id: "", user_id: "", role: "guest", display_name: null, inn: null, ogrn: null, avatar_url: null,
   profile_visibility: "private", backup_email: null, kpp: null, legal_address: null, actual_address: null,
@@ -76,11 +76,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     error: "Регистрация пока не подключена к серверной системе аккаунтов. Создание фиктивного аккаунта отключено.",
   });
   const signOut = async () => {
-    try {
-      if (csrfToken) await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include", headers: { "x-csrf-token": csrfToken } });
-    } finally {
-      csrfToken = null; setUser(null); setSession(null); clearAuth();
+    if (!csrfToken) throw new Error("Нет действительного CSRF-токена. Сначала восстановите сессию.");
+    const response = await fetch("/api/v1/auth/logout", {
+      method: "POST",
+      credentials: "include",
+      headers: { "x-csrf-token": csrfToken },
+    });
+    if (!response.ok) {
+      const payload = await parsePayload(response);
+      throw new Error(payload.message ?? "Сервер не подтвердил завершение сессии.");
     }
+    csrfToken = null;
+    setUser(null);
+    setSession(null);
+    clearAuth();
   };
   const refreshProfile = async () => undefined;
   const updateProfile = async (_updates: Partial<Profile>) => {
