@@ -62,6 +62,24 @@ describe("shared construction market HTTP API", () => {
     expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request),"write");
   });
 
+  it("maps supplier membership denial during offer revocation to 403", async () => {
+    const h=harness();
+    vi.mocked(h.market.revokeOffer).mockRejectedValueOnce(new Error("Forbidden: active supplier owner or manager membership required"));
+    const r=await h.handler(new Request("https://buildverse.test/api/v1/market/offers/offer-1/revoke",{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"Withdrawn"}),
+    }));
+    expect(r.status).toBe(403);
+  });
+
+  it("rejects malformed supplier offer revocation requests before repository access", async () => {
+    const h=harness();
+    const r=await h.handler(new Request("https://buildverse.test/api/v1/market/offers/offer-1/revoke",{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"   "}),
+    }));
+    expect(r.status).toBe(400);
+    expect(h.market.revokeOffer).not.toHaveBeenCalled();
+  });
+
   it("derives requirement owner from the server session and returns the persisted domain object", async () => {
     const h = harness();
     const r = await h.handler(new Request("https://buildverse.test/api/v1/market/requirements", {
