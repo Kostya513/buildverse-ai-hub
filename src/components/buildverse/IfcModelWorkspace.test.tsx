@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import IfcModelWorkspace from "./IfcModelWorkspace";
 
 const mocks = vi.hoisted(() => ({
@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   user: { id: "account-1", email: "member@example.test" },
   listModels: vi.fn(),
   getRevision: vi.fn(),
+  runImport: vi.fn(),
 }));
 
 vi.mock("@/store/useAppStore", () => ({
@@ -27,7 +28,7 @@ vi.mock("@/infrastructure/http/HttpBimRevisionRepository", () => ({
 }));
 
 vi.mock("@/infrastructure/bim/IfcImportPipeline", () => ({
-  runIfcImportPipeline: vi.fn(),
+  runIfcImportPipeline: mocks.runImport,
 }));
 
 vi.mock("@/infrastructure/bim/WorkerIfcParser", () => ({
@@ -58,6 +59,7 @@ describe("IfcModelWorkspace server project integration", () => {
     mocks.user = { id: "account-1", email: "member@example.test" };
     mocks.listModels.mockReset();
     mocks.getRevision.mockReset();
+    mocks.runImport.mockReset();
   });
 
   it("loads BIM models only in the currently selected server project context", async () => {
@@ -79,6 +81,29 @@ describe("IfcModelWorkspace server project integration", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Project access denied");
     expect(mocks.listModels).toHaveBeenCalledWith("account-1", "project-server-1");
+  });
+
+
+  it("discards an IFC import that finishes after the selected project changes", async () => {
+    let finishImport: ((value: never) => void) | undefined;
+    mocks.listModels.mockResolvedValue([]);
+    mocks.runImport.mockImplementation(() => new Promise((resolve) => {
+      finishImport = resolve;
+    }));
+
+    const view = render(<IfcModelWorkspace />);
+    const file = new File(["ISO-10303-21;"], "old-project.ifc", { type: "application/x-step" });
+    fireEvent.change(screen.getByLabelText("Выбрать IFC-файл"), { target: { files: [file] } });
+
+    await waitFor(() => expect(mocks.runImport).toHaveBeenCalledTimes(1));
+    mocks.activeProject = { id: "project-server-2", data: { name: "Другой проект" } };
+    view.rerender(<IfcModelWorkspace />);
+
+    finishImport?.({} as never);
+    await waitFor(() => {
+      expect(screen.queryByText("old-project.ifc")).not.toBeInTheDocument();
+    });
+    expect(mocks.listModels).toHaveBeenCalledWith("account-1", "project-server-2");
   });
 
   it("does not request server BIM data when no project is selected", async () => {
