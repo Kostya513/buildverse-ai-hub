@@ -12,5 +12,6 @@ export interface ConstructionMarketRepository {
   listOffers(productId: string, region: string): Promise<MarketOffer[]>;
   revokeOffer(offerId: string, actorUserId: string, reason: string): Promise<void>;
   saveRequirement(requirement: BimMaterialRequirement): Promise<BimMaterialRequirement>;
+  reviewRequirement(requirementId: string, actorUserId: string, decision: "approved" | "rejected", reason?: string): Promise<BimMaterialRequirement>;
   listRequirements(ownerId: string, projectId: string, modelRevisionId?: string): Promise<BimMaterialRequirement[]>;
 }

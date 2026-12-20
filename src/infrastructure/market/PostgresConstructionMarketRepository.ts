@@ -114,6 +114,34 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
       await c.query("COMMIT"); return mapRequirement(r.rows[0]);
     } catch(e) { try{await c.query("ROLLBACK");}catch{/* preserve original */} throw e; } finally { c.release(); }
   }
+
+  async reviewRequirement(requirementId:string,actorUserId:string,decision:"approved"|"rejected",reason?:string):Promise<BimMaterialRequirement> {
+    const normalizedReason=reason?.trim()??"";
+    if(!requirementId.trim()||!actorUserId.trim()||(decision==="rejected"&&!normalizedReason)||normalizedReason.length>1000) throw new Error("Requirement review needs an id, actor and a reason when rejected");
+    const c=await this.pool.connect();
+    try {
+      await c.query("BEGIN");
+      const current=await c.query<Row>(`SELECT r.* FROM buildverse_market_requirements r
+        JOIN buildverse_project_memberships m ON m.project_id=r.project_id AND m.user_id=$2
+        WHERE r.id=$1 AND m.model_id IS NULL AND m.revoked_at IS NULL AND m.role IN ('owner','admin','editor')
+        ORDER BY CASE m.role WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 ELSE 0 END DESC
+        LIMIT 1 FOR UPDATE OF r,m`,[requirementId,actorUserId]);
+      if(!current.rows[0])throw new Error("Forbidden: active project editor membership required");
+      const requirement=mapRequirement(current.rows[0]);
+      if(requirement.status!=="draft"&&requirement.status!=="review")throw new Error("Market requirement review conflict");
+      const updated=await c.query<Row>(`UPDATE buildverse_market_requirements
+        SET status=$2,revision=revision+1,updated_at=now()
+        WHERE id=$1 AND revision=$3 AND status IN ('draft','review') RETURNING *`,
+        [requirementId,decision,Number(current.rows[0].revision)]);
+      if(updated.rowCount!==1||!updated.rows[0])throw new Error("Market requirement review conflict");
+      await c.query(`INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details)
+        VALUES($1,$2,$3,'market_requirement',$4,$5::jsonb)`,
+        [actorUserId,requirement.projectId,decision==="approved"?"market.requirement.approved":"market.requirement.rejected",
+          requirementId,JSON.stringify({previousStatus:requirement.status,status:decision,reason:normalizedReason||null,revision:Number(updated.rows[0].revision)})]);
+      await c.query("COMMIT");
+      return mapRequirement(updated.rows[0]);
+    } catch(e) { try{await c.query("ROLLBACK");}catch{/* preserve original */} throw e; } finally { c.release(); }
+  }
   async listRequirements(ownerId:string,projectId:string,revisionId?:string):Promise<BimMaterialRequirement[]> {
     if(!ownerId.trim()||!projectId.trim())throw new Error("Owner and project scope are required");
     const c=await this.pool.connect(); try {

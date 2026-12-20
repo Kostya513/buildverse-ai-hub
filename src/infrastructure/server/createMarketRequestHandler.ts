@@ -79,6 +79,17 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
         return json({ revoked: true });
       }
 
+
+      const requirementReviewMatch=path.match(/^\\/api\\/v1\\/market\\/requirements\\/([^/]+)\\/review$/);
+      if(requirementReviewMatch&&request.method==="POST") {
+        if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
+        let payload:unknown;
+        try{payload=await request.json();}catch{return json({code:"MARKET_REQUIREMENT_REVIEW_INVALID"},400);}
+        const parsed=z.object({decision:z.enum(["approved","rejected"]),reason:z.string().trim().max(1000).optional()}).safeParse(payload);
+        if(!parsed.success||(parsed.data.decision==="rejected"&&!parsed.data.reason))return json({code:"MARKET_REQUIREMENT_REVIEW_INVALID"},400);
+        return json(await options.market.reviewRequirement(decodeURIComponent(requirementReviewMatch[1]),identity.ownerId,parsed.data.decision,parsed.data.reason));
+      }
+
       if (path === "/api/v1/market/requirements" && request.method === "GET") {
         const projectId = url.searchParams.get("projectId")?.trim() ?? "";
         const revisionId = url.searchParams.get("modelRevisionId")?.trim() || undefined;
@@ -108,6 +119,7 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
       const message = error instanceof Error ? error.message : "";
       if (message.startsWith("Forbidden:")) return json({ code: "FORBIDDEN", message: "Project or supplier access denied." }, 403);
       if (/Market offer revocation conflict/i.test(message)) return json({ code: "MARKET_OFFER_REVOCATION_CONFLICT", message: "The offer is no longer published or has already been revoked." }, 409);
+      if (/Market requirement review conflict/i.test(message)) return json({ code: "MARKET_REQUIREMENT_REVIEW_CONFLICT", message: "The requirement is no longer awaiting review." }, 409);
       if (/already exists|conflict/i.test(message)) return json({ code: "MARKET_REQUIREMENT_CONFLICT", message: "Market operation conflicted with an existing state." }, 409);
       if (error instanceof z.ZodError || /required|valid IFC|positive finite/i.test(message)) {
         return json({ code: "MARKET_REQUEST_INVALID", message: "Market request data is invalid." }, 400);

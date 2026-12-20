@@ -126,6 +126,42 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(query.mock.calls.some(([sql])=>String(sql)==="COMMIT")).toBe(false);
   });
 
+
+  it("approves a draft requirement with a project-role check and atomic audit event", async () => {
+    const calls:string[]=[];
+    const query=vi.fn(async (sql:string) => {
+      calls.push(sql.trim());
+      if(sql.includes("SELECT r.* FROM buildverse_market_requirements"))return {rows:[{
+        id:"req-review",owner_id:"user-1",project_id:"project-1",model_revision_id:"revision-1",element_global_id:"0abcdefghijklmnopqrstu",
+        product_category:"concrete",specification:{grade:"C30/37"},quantity:"2.5",unit:"m3",required_by:null,status:"draft",revision:1,
+      }],rowCount:1};
+      if(sql.includes("UPDATE buildverse_market_requirements"))return {rows:[{
+        id:"req-review",owner_id:"user-1",project_id:"project-1",model_revision_id:"revision-1",element_global_id:"0abcdefghijklmnopqrstu",
+        product_category:"concrete",specification:{grade:"C30/37"},quantity:"2.5",unit:"m3",required_by:null,status:"approved",revision:2,
+      }],rowCount:1};
+      return {rows:[],rowCount:1};
+    });
+    const {pool,client}=makePool(query);
+    const result=await new PostgresConstructionMarketRepository(pool).reviewRequirement("req-review","reviewer-1","approved");
+    expect(result.status).toBe("approved");
+    expect(calls[0]).toBe("BEGIN");
+    expect(calls.some(sql=>sql.includes("FOR UPDATE OF r,m"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("revision=revision+1"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("market.requirement.approved"))).toBe(true);
+    expect(calls.at(-1)).toBe("COMMIT");
+    expect(client.release).toHaveBeenCalledOnce();
+  });
+
+  it("requires a reason to reject a requirement and rejects stale review transitions", async () => {
+    const {pool}=makePool(async (sql:string)=>sql.includes("SELECT r.* FROM buildverse_market_requirements")
+      ? {rows:[{id:"req-review",owner_id:"user-1",project_id:"project-1",model_revision_id:"revision-1",element_global_id:"0abcdefghijklmnopqrstu",
+          product_category:"concrete",specification:{},quantity:"1",unit:"m3",required_by:null,status:"approved",revision:2}],rowCount:1}
+      : {rows:[],rowCount:0});
+    const repository=new PostgresConstructionMarketRepository(pool);
+    await expect(repository.reviewRequirement("req-review","reviewer-1","rejected")).rejects.toThrow("reason when rejected");
+    await expect(repository.reviewRequirement("req-review","reviewer-1","approved")).rejects.toThrow("review conflict");
+  });
+
   it("creates a project-scoped BIM requirement and its audit event in one transaction", async () => {
     const calls:string[]=[];
     const query=vi.fn(async (sql:string) => {

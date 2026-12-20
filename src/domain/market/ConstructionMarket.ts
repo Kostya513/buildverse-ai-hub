@@ -94,7 +94,7 @@ export interface BimMaterialRequirement {
   quantity: number;
   unit: string;
   requiredBy: string | null;
-  status: "draft" | "review" | "approved" | "procurement" | "fulfilled" | "cancelled";
+  status: "draft" | "review" | "approved" | "rejected" | "procurement" | "fulfilled" | "cancelled";
 }
 
 export interface MarketOfferValidationContext {

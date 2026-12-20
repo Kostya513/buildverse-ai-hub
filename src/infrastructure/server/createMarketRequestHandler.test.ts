@@ -18,6 +18,7 @@ const harness = (authenticated = true) => {
     listOffers: vi.fn(async () => []),
     revokeOffer: vi.fn(async () => undefined),
     saveRequirement: vi.fn(async (input: BimMaterialRequirement) => { saved.push(input); return input; }),
+    reviewRequirement: vi.fn(async (id: string, actor: string, decision: "approved"|"rejected") => ({...valid,id,ownerId:actor,status:decision})),
     listRequirements: vi.fn(async () => []),
   } as unknown as ConstructionMarketRepository;
   const authenticator = { authenticate: vi.fn(async () => authenticated ? { ownerId: "session-owner" } : null) };
@@ -120,6 +121,36 @@ describe("shared construction market HTTP API", () => {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(valid),
     }));
     expect(r.status).toBe(403);
+  });
+
+
+  it("reviews a requirement using the authenticated actor, never a payload identity", async () => {
+    const h=harness();
+    const r=await h.handler(new Request("https://buildverse.test/api/v1/market/requirements/req-1/review",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({decision:"approved",ownerId:"attacker",actorUserId:"attacker"}),
+    }));
+    expect(r.status).toBe(200);
+    expect(h.market.reviewRequirement).toHaveBeenCalledWith("req-1","session-owner","approved",undefined);
+    expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request),"write");
+  });
+
+  it("requires a rejection reason and rejects invalid review payloads before repository access", async () => {
+    const h=harness();
+    const r=await h.handler(new Request("https://buildverse.test/api/v1/market/requirements/req-1/review",{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({decision:"rejected"}),
+    }));
+    expect(r.status).toBe(400);
+    expect(h.market.reviewRequirement).not.toHaveBeenCalled();
+  });
+
+  it("maps concurrent or already-decided requirement reviews to 409", async () => {
+    const h=harness();
+    vi.mocked(h.market.reviewRequirement).mockRejectedValueOnce(new Error("Market requirement review conflict"));
+    const r=await h.handler(new Request("https://buildverse.test/api/v1/market/requirements/req-1/review",{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({decision:"approved"}),
+    }));
+    expect(r.status).toBe(409);
   });
 
   it("lists requirements using only session-derived tenant identity", async () => {
