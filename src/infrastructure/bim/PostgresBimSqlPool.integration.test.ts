@@ -33,6 +33,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261220_010_market_certificate_integrity.sql",
     "20261220_011_market_supplier_offer_revocation.sql",
     "20261220_012_bim_market_decision_persistence.sql",
+    "20261221_013_market_requirement_review.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -73,9 +74,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261220_010_market_certificate_integrity",
       "20261220_011_market_supplier_offer_revocation",
       "20261220_012_bim_market_decision_persistence",
+      "20261221_013_market_requirement_review",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(12);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(13);
   });
 
   it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
@@ -702,4 +704,68 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       client.release();
     }
   });
+
+  it("reviews BIM procurement requirements against live PostgreSQL membership and audit state", async () => {
+    const suffix = randomUUID();
+    const ownerId = `market-review-owner-${suffix}`;
+    const viewerId = `market-review-viewer-${suffix}`;
+    const projectId = `market-review-project-${suffix}`;
+    const requirementId = `market-review-requirement-${suffix}`;
+    const viewerRequirementId = `market-review-viewer-requirement-${suffix}`;
+    const raceRequirementId = `market-review-race-requirement-${suffix}`;
+    const projects = new PostgresProjectRepository(pool!, () => projectId);
+    const repository = new (await import("@/infrastructure/market/PostgresConstructionMarketRepository")).PostgresConstructionMarketRepository(pool!);
+    const createRequirement = async (id: string) => pool!.query(
+      `INSERT INTO buildverse_market_requirements
+        (id,owner_id,project_id,model_revision_id,element_global_id,product_category,specification,quantity,unit,status)
+       VALUES ($1,$2,$3,$4,$5,'concrete','{"grade":"C30/37"}'::jsonb,2.5,'m3','draft')`,
+      [id,ownerId,projectId,`revision-${suffix}`,"0abcdefghijklmnopqrstu"],
+    );
+    try {
+      await projects.create({ ownerId, name: "Market requirement review integration", type: "private_house" });
+      await pool!.query(
+        `INSERT INTO buildverse_project_memberships (project_id,user_id,model_id,role,granted_by)
+         VALUES ($1,$2,NULL,'viewer',$2)`, [projectId,viewerId],
+      );
+      await createRequirement(requirementId);
+      await createRequirement(viewerRequirementId);
+      await createRequirement(raceRequirementId);
+
+      const approved = await repository.reviewRequirement(requirementId,ownerId,"approved");
+      expect(approved.status).toBe("approved");
+      expect(approved.projectId).toBe(projectId);
+      const audit = await pool!.query<{actor_user_id:string;action:string;details:Record<string,unknown>}>(
+        `SELECT actor_user_id,action,details FROM buildverse_market_audit_events
+         WHERE project_id=$1 AND resource_id=$2 AND action='market.requirement.approved'`,
+        [projectId,requirementId],
+      );
+      expect(audit.rows).toHaveLength(1);
+      expect(audit.rows[0]).toMatchObject({actor_user_id:ownerId,action:"market.requirement.approved"});
+
+      await expect(repository.reviewRequirement(viewerRequirementId,viewerId,"approved")).rejects.toThrow("Forbidden");
+
+      const race = await Promise.allSettled([
+        repository.reviewRequirement(raceRequirementId,ownerId,"approved"),
+        repository.reviewRequirement(raceRequirementId,ownerId,"rejected","Supplier evidence was insufficient"),
+      ]);
+      expect(race.filter((item) => item.status === "fulfilled")).toHaveLength(1);
+      expect(race.filter((item) => item.status === "rejected")).toHaveLength(1);
+      const persisted = await pool!.query<{status:string;revision:number}>(
+        "SELECT status,revision FROM buildverse_market_requirements WHERE id=$1",[raceRequirementId],
+      );
+      expect(["approved","rejected"]).toContain(persisted.rows[0]?.status);
+      expect(persisted.rows[0]?.revision).toBe(2);
+      const raceAudit = await pool!.query<{count:string}>(
+        "SELECT count(*)::text AS count FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2",
+        [projectId,raceRequirementId],
+      );
+      expect(raceAudit.rows[0]?.count).toBe("1");
+    } finally {
+      await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_market_requirements WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
+    }
+  });
+
 });
