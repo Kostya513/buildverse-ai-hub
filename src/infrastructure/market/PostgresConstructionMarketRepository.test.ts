@@ -29,6 +29,20 @@ describe("PostgresConstructionMarketRepository", () => {
   });
 
 
+  it("rejects database prices outside the safe integer range instead of rounding them", async () => {
+    const query=vi.fn(async (sql:string) => sql.includes("SELECT o.*") ? {rows:[{
+      id:"offer-unsafe-price",supplier_id:"supplier-1",product_id:"product-1",product_declared_unit:"piece",
+      source_type:"supplier_feed",source_reference:"feed:offer-unsafe-price",
+      observed_at:"2026-12-20T10:00:00.000Z",valid_until:"2026-12-21T10:00:00.000Z",
+      price_minor:"9007199254740993",currency:"EUR",unit:"piece",tax_rate_percent:"19",tax_included:true,
+      availability:"in_stock",lead_time_days:2,delivery_region:"DE-HE",
+      verification_status:"supplier_confirmed",revoked_at:null,
+    }],rowCount:1}:{rows:[],rowCount:0});
+    const {pool}=makePool(query);
+    const repository=new PostgresConstructionMarketRepository(pool,()=>new Date("2026-12-20T12:00:00.000Z"));
+    await expect(repository.listOffers("product-1","DE-HE")).rejects.toThrow("exceeds the safe integer range");
+  });
+
   it("does not expose offers whose commercial unit differs from the canonical product unit", async () => {
     const query=vi.fn(async (sql:string) => sql.includes("SELECT o.*") ? {rows:[{
       id:"offer-unit-mismatch",supplier_id:"supplier-1",product_id:"product-1",product_declared_unit:"m3",

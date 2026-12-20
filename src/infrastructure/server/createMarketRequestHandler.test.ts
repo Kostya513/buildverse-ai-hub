@@ -39,6 +39,22 @@ describe("shared construction market HTTP API", () => {
     expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request), "read");
   });
 
+  it("does not expose private evidence URIs in public offer responses", async () => {
+    const h = harness();
+    vi.mocked(h.market.listOffers).mockResolvedValueOnce([{
+      id:"offer-1",supplierId:"supplier-1",productId:"product-1",sourceType:"supplier_feed",
+      sourceReference:"feed:offer-1",observedAt:"2026-12-20T10:00:00.000Z",validUntil:"2026-12-21T10:00:00.000Z",
+      priceMinor:12500,currency:"EUR",unit:"piece",taxRatePercent:19,taxIncluded:true,
+      availability:"in_stock",leadTimeDays:2,deliveryRegion:"DE-HE",verificationStatus:"supplier_confirmed",
+      evidenceUri:"https://private.example/evidence/secret",evidenceDocumentId:"DOC-1",
+    }]);
+    const r = await h.handler(new Request("https://buildverse.test/api/v1/market/products/product-1/offers?region=DE-HE"));
+    expect(r.status).toBe(200);
+    const payload = await r.json() as Array<Record<string, unknown>>;
+    expect(payload[0]).not.toHaveProperty("evidenceUri");
+    expect(payload[0]).toHaveProperty("evidenceDocumentId", "DOC-1");
+  });
+
   it("derives requirement owner from the server session and returns the persisted domain object", async () => {
     const h = harness();
     const r = await h.handler(new Request("https://buildverse.test/api/v1/market/requirements", {

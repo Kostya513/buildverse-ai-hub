@@ -58,7 +58,9 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
       if (offerMatch && request.method === "GET") {
         const region = url.searchParams.get("region")?.trim() ?? "";
         if (!region) return json({ code: "MARKET_REGION_REQUIRED" }, 400);
-        return json(await options.market.listOffers(decodeURIComponent(offerMatch[1]), region));
+        const offers = await options.market.listOffers(decodeURIComponent(offerMatch[1]), region);
+        // Evidence URIs remain server-side; clients receive only non-addressable provenance metadata.
+        return json(offers.map(({ evidenceUri: _evidenceUri, ...offer }) => offer));
       }
 
       const productMatch = path.match(/^\/api\/v1\/market\/products\/([^/]+)$/);
