@@ -80,7 +80,7 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
       }
 
 
-      const requirementReviewMatch=path.match(/^\\/api\\/v1\\/market\\/requirements\\/([^/]+)\\/review$/);
+      const requirementReviewMatch=path.match(/^\/api\/v1\/market\/requirements\/([^/]+)\/review$/);
       if(requirementReviewMatch&&request.method==="POST") {
         if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
         let payload:unknown;
