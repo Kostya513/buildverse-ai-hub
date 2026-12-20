@@ -83,7 +83,6 @@ describe("IfcModelWorkspace server project integration", () => {
     expect(mocks.listModels).toHaveBeenCalledWith("account-1", "project-server-1");
   });
 
-
   it("discards an IFC import that finishes after the selected project changes", async () => {
     let finishImport: ((value: never) => void) | undefined;
     mocks.listModels.mockResolvedValue([]);
@@ -105,7 +104,7 @@ describe("IfcModelWorkspace server project integration", () => {
     });
     expect(mocks.listModels).toHaveBeenCalledWith("account-1", "project-server-2");
     expect(screen.getByRole("button", { name: "Загрузить IFC" })).toBeEnabled();
-    expect(screen.queryByRole("status")).not.toHaveTextContent("Проверка IFC-файла");
+    expect(screen.queryByText("Проверка IFC-файла")).not.toBeInTheDocument();
   });
 
   it("does not request server BIM data when no project is selected", async () => {
