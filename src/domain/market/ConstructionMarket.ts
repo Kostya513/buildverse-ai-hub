@@ -61,6 +61,7 @@ export interface BimMaterialRequirement {
 
 export interface MarketOfferValidationContext {
   now?: string;
+  maxObservationAgeMs?: number;
 }
 
 const isIsoDate = (value: string): boolean =>
