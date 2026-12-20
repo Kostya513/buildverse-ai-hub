@@ -52,6 +52,10 @@ describe("createBuildverseApiServer", () => {
       trustedClientKey: () => "trusted-proxy:test", parser: {} as IfcParser,
     });
 
+    expect(server.bimProductAssignments).toBeDefined();
+    expect(server.productCatalogueSnapshots).toBeDefined();
+    expect(server.procurementRequests).toBeDefined();
+
     const unauthenticated = await server.handleRequest(new Request("https://buildverse.example/api/v1/auth/session"));
     expect(unauthenticated.status).toBe(401);
     await expect(unauthenticated.json()).resolves.toMatchObject({ authenticated: false });

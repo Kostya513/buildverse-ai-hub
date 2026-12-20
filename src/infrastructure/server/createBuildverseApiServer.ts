@@ -2,6 +2,7 @@ import type { IfcParser } from "@/application/ports/IfcParser";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import { PostgresProjectRepository } from "./PostgresProjectRepository";
 import { PostgresConstructionMarketRepository } from "../market/PostgresConstructionMarketRepository";
+import { PostgresBimProductAssignmentRepository, PostgresProductCatalogueSnapshotRepository, PostgresProcurementRequestRepository } from "../market/PostgresBimMarketDecisionRepository";
 import { createProjectRequestHandler } from "./createProjectRequestHandler";
 import { createMarketRequestHandler } from "./createMarketRequestHandler";
 import { PostgresAccountCredentialVerifier, PostgresAuthRateLimiter, WebCryptoPasswordHashVerifier, type PasswordHashVerifier } from "./bim/PostgresAccountSecurity";
@@ -39,11 +40,15 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const memberships = new PostgresProjectMembershipService(options.pool);
   const projects = new PostgresProjectRepository(options.pool);
   const market = new PostgresConstructionMarketRepository(options.pool, options.now);
+  const bimProductAssignments = new PostgresBimProductAssignmentRepository(options.pool);
+  const productCatalogueSnapshots = new PostgresProductCatalogueSnapshotRepository(options.pool);
+  const procurementRequests = new PostgresProcurementRequestRepository(options.pool);
   const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
   const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market });
   return {
     handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
+    bimProductAssignments, productCatalogueSnapshots, procurementRequests,
   };
 };
