@@ -98,11 +98,15 @@ const IfcModelWorkspace = () => {
       }
     };
     void restore();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      controllerRef.current?.abort();
+    };
   }, [activeProject.id, user?.id]);
 
   const importFile = async (file?: File) => {
     if (!file) return;
+    const operationGeneration = projectContextGenerationRef.current;
     controllerRef.current?.abort();
     sourceFileRef.current = file;
     const revisionId = globalThis.crypto.randomUUID();
@@ -122,14 +126,16 @@ const IfcModelWorkspace = () => {
         modelRevisionId: revisionId,
         includeGeometry: true,
         signal: controller.signal,
-        onProgress: setProgress,
+        onProgress: (nextProgress) => {
+          if (projectContextGenerationRef.current === operationGeneration) setProgress(nextProgress);
+        },
       }, {
         parser: new WorkerIfcParser(),
         checksum: checksumSha256,
       });
-      setResult(imported);
+      if (projectContextGenerationRef.current === operationGeneration) setResult(imported);
     } catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+      if (projectContextGenerationRef.current === operationGeneration && !(cause instanceof DOMException && cause.name === "AbortError")) {
         setError(cause instanceof Error ? cause.message : "Не удалось обработать IFC-файл");
       }
     } finally {
