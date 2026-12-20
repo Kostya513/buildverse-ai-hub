@@ -97,7 +97,7 @@ describe("createStroyMaxRequestHandler", () => {
     const provider = {
       complete: vi.fn()
         .mockResolvedValueOnce({ message: { role: "assistant", content: null, tool_calls: [
-          { id: "call-compare", type: "function", function: { name: "market_compare_requirement_offers", arguments: "{\\"requirementId\\":\\"requirement-1\\"}" } },
+          { id: "call-compare", type: "function", function: { name: "market_compare_requirement_offers", arguments: "{\"requirementId\":\"requirement-1\"}" } },
         ] } })
         .mockResolvedValueOnce({ message: { role: "assistant", content: "Предложение соответствует заданным параметрам." } }),
     } as unknown as StroyMaxChatCompletionProvider;
@@ -146,7 +146,7 @@ describe("createStroyMaxRequestHandler", () => {
     const provider = {
       complete: vi.fn()
         .mockResolvedValueOnce({ message: { role: "assistant", content: null, tool_calls: [
-          { id: "call-compare", type: "function", function: { name: "market_compare_requirement_offers", arguments: "{\\"requirementId\\":\\"requirement-1\\"}" } },
+          { id: "call-compare", type: "function", function: { name: "market_compare_requirement_offers", arguments: "{\"requirementId\":\"requirement-1\"}" } },
         ] } })
         .mockResolvedValueOnce({ message: { role: "assistant", content: "Требование не утверждено." } }),
     } as unknown as StroyMaxChatCompletionProvider;
