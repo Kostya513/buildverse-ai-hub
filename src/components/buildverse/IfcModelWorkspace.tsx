@@ -173,7 +173,7 @@ const IfcModelWorkspace = () => {
         throw new Error("Сервер сохранил ревизию, но не вернул её при контрольном повторном чтении.");
       }
       await verifyPersistedBimRevision({
-        expectedModelId: modelIdRef.current,
+        expectedModelId: modelId,
         expectedRevisionId: committed.revision.id,
         expectedChecksum: result.model.sourceChecksum,
         expectedSourceBytes: sourceBytes,
