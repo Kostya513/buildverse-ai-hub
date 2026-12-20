@@ -47,10 +47,14 @@ const IfcModelWorkspace = () => {
   const [busy, setBusy] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const projectContextGenerationRef = useRef(0);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
   useEffect(() => {
     let cancelled = false;
+    projectContextGenerationRef.current += 1;
+    setSaving(false);
+    setError(null);
     modelIdRef.current = globalThis.crypto.randomUUID();
     revisionIdRef.current = null;
     idempotencyKeyRef.current = null;
@@ -139,6 +143,12 @@ const IfcModelWorkspace = () => {
   const saveRevision = async () => {
     if (!result || !activeProject.id || !user?.id) return;
     if (result.model.validationIssues.some((issue) => issue.severity === "error")) { setError("Сохранение заблокировано: IFC-модель содержит критические ошибки проверки."); return; }
+    const operationGeneration = projectContextGenerationRef.current;
+    const projectId = activeProject.id;
+    const ownerId = user.id;
+    const modelId = modelIdRef.current;
+    const revisionNumber = revisionNumberRef.current;
+    const expectedCurrentRevisionId = currentRevisionRef.current;
     setSaving(true); setError(null);
     try {
       const file = sourceFileRef.current;
@@ -152,15 +162,13 @@ const IfcModelWorkspace = () => {
       if (!idempotencyKey) throw new Error("Ключ безопасного повтора отсутствует. Загрузите файл повторно.");
       const repository = new HttpBimRevisionRepository({ csrfToken: getCurrentCsrfToken });
       const committed = await persistImportedBimRevision({
-        ownerId: user.id, projectId: activeProject.id, modelId: modelIdRef.current, revisionId,
-        revisionNumber: revisionNumberRef.current, sourceDocumentId: "ifc-source-" + modelIdRef.current,
+        ownerId, projectId, modelId, revisionId,
+        revisionNumber, sourceDocumentId: "ifc-source-" + modelId,
         sourceDocumentRevisionId: revisionId, fileName: result.fileName, fileLastModified: result.lastModified,
-        sourceBytes, imported: result.model, expectedCurrentRevisionId: currentRevisionRef.current,
+        sourceBytes, imported: result.model, expectedCurrentRevisionId,
         idempotencyKey, createdAt,
       }, { revisions: repository, checksum: checksumSha256 });
-      currentRevisionRef.current = committed.revision.id;
-      revisionNumberRef.current = committed.revision.revisionNumber + 1;
-      const reopened = await repository.getRevision(user.id, activeProject.id, modelIdRef.current, committed.revision.id);
+      const reopened = await repository.getRevision(ownerId, projectId, modelId, committed.revision.id);
       if (!reopened) {
         throw new Error("Сервер сохранил ревизию, но не вернул её при контрольном повторном чтении.");
       }
@@ -173,9 +181,21 @@ const IfcModelWorkspace = () => {
         expectedGeometryAssets: result.model.geometryAssets ?? [],
         ...reopened,
       }, checksumSha256);
-      setSavedRevisionId(reopened.revision.id);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось сохранить BIM-ревизию на сервере."); }
-    finally { setSaving(false); }
+      // A project/account switch may happen while the server request is in flight.
+      // The write remains scoped to the captured server project, but its result must
+      // never mutate the newly selected project's workspace state.
+      if (projectContextGenerationRef.current === operationGeneration) {
+        currentRevisionRef.current = committed.revision.id;
+        revisionNumberRef.current = committed.revision.revisionNumber + 1;
+        setSavedRevisionId(reopened.revision.id);
+      }
+    } catch (cause) {
+      if (projectContextGenerationRef.current === operationGeneration) {
+        setError(cause instanceof Error ? cause.message : "Не удалось сохранить BIM-ревизию на сервере.");
+      }
+    } finally {
+      if (projectContextGenerationRef.current === operationGeneration) setSaving(false);
+    }
   };
 
   const criticalIssues = result?.model.validationIssues.filter((issue) => issue.severity === "error") ?? [];
