@@ -7,9 +7,9 @@ type Row = Record<string, unknown>;
 const json = <T>(v: unknown, fallback: T): T => v == null ? fallback : (typeof v === "string" ? JSON.parse(v) : v) as T;
 const iso = (v: unknown): string => v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString();
 const nullableIso = (v: unknown): string | null => v == null ? null : iso(v);
-const mapSupplier = (r: Row): Supplier => ({ id:String(r.id), legalName:String(r.legal_name), displayName:String(r.display_name), countryCode:String(r.country_code).trim(), website:r.website == null ? undefined : String(r.website), verificationStatus:r.verification_status as Supplier["verificationStatus"] });
+const mapSupplier = (r: Row): Supplier => ({ id:String(r.id), legalName:String(r.legal_name), displayName:String(r.display_name), countryCode:String(r.country_code).trim(), website:r.website == null ? undefined : String(r.website), verificationStatus:r.verification_status as Supplier["verificationStatus"], verificationEvidenceReference:r.verification_evidence_reference == null ? null : String(r.verification_evidence_reference), verifiedAt:nullableIso(r.verified_at) });
 const mapProduct = (r: Row): ConstructionProduct => ({ id:String(r.id), manufacturer:String(r.manufacturer), name:String(r.name), sku:r.sku == null ? undefined : String(r.sku), category:String(r.category), description:r.description == null ? undefined : String(r.description), technicalAttributes:json(r.technical_attributes,{}), declaredUnit:String(r.declared_unit), certificates:json(r.certificates,[]) });
-const mapOffer = (r: Row): MarketOffer => ({ id:String(r.id), supplierId:String(r.supplier_id), productId:String(r.product_id), sourceType:r.source_type as MarketOffer["sourceType"], sourceReference:String(r.source_reference), observedAt:iso(r.observed_at), validUntil:nullableIso(r.valid_until), priceMinor:Number(r.price_minor), currency:String(r.currency).trim(), unit:String(r.unit), taxRatePercent:r.tax_rate_percent == null ? null : Number(r.tax_rate_percent), taxIncluded:Boolean(r.tax_included), availability:r.availability as MarketOffer["availability"], leadTimeDays:r.lead_time_days == null ? null : Number(r.lead_time_days), deliveryRegion:String(r.delivery_region), deliveryTerms:r.delivery_terms == null ? undefined : String(r.delivery_terms), verificationStatus:r.verification_status as MarketOffer["verificationStatus"] });
+const mapOffer = (r: Row): MarketOffer => ({ id:String(r.id), supplierId:String(r.supplier_id), productId:String(r.product_id), sourceType:r.source_type as MarketOffer["sourceType"], sourceReference:String(r.source_reference), observedAt:iso(r.observed_at), validUntil:nullableIso(r.valid_until), priceMinor:Number(r.price_minor), currency:String(r.currency).trim(), unit:String(r.unit), taxRatePercent:r.tax_rate_percent == null ? null : Number(r.tax_rate_percent), taxIncluded:Boolean(r.tax_included), availability:r.availability as MarketOffer["availability"], leadTimeDays:r.lead_time_days == null ? null : Number(r.lead_time_days), deliveryRegion:String(r.delivery_region), deliveryTerms:r.delivery_terms == null ? undefined : String(r.delivery_terms), verificationStatus:r.verification_status as MarketOffer["verificationStatus"], evidenceUri:r.evidence_uri == null ? null : String(r.evidence_uri), evidenceDocumentId:r.evidence_document_id == null ? null : String(r.evidence_document_id), evidenceSha256:r.evidence_sha256 == null ? null : String(r.evidence_sha256), revokedAt:nullableIso(r.revoked_at), revocationReason:r.revocation_reason == null ? null : String(r.revocation_reason) });
 const mapRequirement = (r: Row): BimMaterialRequirement => ({ id:String(r.id), ownerId:String(r.owner_id), projectId:String(r.project_id), modelRevisionId:String(r.model_revision_id), elementGlobalId:String(r.element_global_id), productCategory:String(r.product_category), specification:json(r.specification,{}), quantity:Number(r.quantity), unit:String(r.unit), requiredBy:nullableIso(r.required_by), status:r.status as BimMaterialRequirement["status"] });
 
 /** Durable PostgreSQL adapter for the single shared BUILDVERSE construction market. */
@@ -29,7 +29,7 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
       const r=await c.query<Row>(`SELECT DISTINCT s.* FROM buildverse_market_suppliers s JOIN buildverse_market_offers o ON o.supplier_id=s.id
         WHERE s.verification_status='verified' AND o.publication_status='published'
         AND o.verification_status IN ('supplier_confirmed','transaction_verified')
-        AND o.valid_until IS NOT NULL AND o.valid_until>$1 AND o.observed_at<=$1 AND o.observed_at>=$3
+        AND o.valid_until IS NOT NULL AND o.valid_until>$1 AND o.observed_at<=$1 AND o.observed_at>=$3 AND o.revoked_at IS NULL
         AND ($2::text IS NULL OR o.delivery_region=$2) ORDER BY s.display_name,s.id`,[now,region?.trim()||null,new Date(now.getTime()-this.maxObservationAgeMs)]);
       return r.rows.map(mapSupplier);
     } finally { c.release(); }
@@ -58,7 +58,7 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
         JOIN buildverse_market_suppliers s ON s.id=o.supplier_id AND s.verification_status='verified'
         WHERE o.product_id=$1 AND o.delivery_region=$2 AND o.publication_status='published'
         AND o.verification_status IN ('supplier_confirmed','transaction_verified')
-        AND o.valid_until IS NOT NULL AND o.valid_until>$3 AND o.observed_at<=$3 AND o.observed_at>=$4
+        AND o.valid_until IS NOT NULL AND o.valid_until>$3 AND o.observed_at<=$3 AND o.observed_at>=$4 AND o.revoked_at IS NULL
         ORDER BY o.observed_at DESC,o.price_minor ASC LIMIT 200`,[productId,region,now,oldestAcceptedObservation]);
       return r.rows.map(mapOffer).filter(x=>validateMarketOffer(x,{now:now.toISOString(),maxObservationAgeMs:this.maxObservationAgeMs}).length===0);
     } finally { c.release(); }

@@ -11,6 +11,8 @@ export interface Supplier {
   countryCode: string;
   website?: string;
   verificationStatus: "pending" | "verified" | "suspended";
+  verificationEvidenceReference?: string | null;
+  verifiedAt?: string | null;
 }
 
 export interface ConstructionProduct {
@@ -43,6 +45,11 @@ export interface MarketOffer {
   deliveryRegion: string;
   deliveryTerms?: string;
   verificationStatus: MarketVerificationStatus;
+  evidenceUri?: string | null;
+  evidenceDocumentId?: string | null;
+  evidenceSha256?: string | null;
+  revokedAt?: string | null;
+  revocationReason?: string | null;
 }
 
 export interface BimMaterialRequirement {
