@@ -18,7 +18,7 @@ const mapProduct = (r: Row): ConstructionProduct => {
 };
 const safeMinorUnits = (value: unknown): number => {
   const raw = typeof value === "bigint" ? value.toString() : String(value);
-  if (!/^(0|[1-9]\\d*)$/.test(raw)) throw new Error("Market offer price_minor must be a non-negative integer");
+  if (!/^(0|[1-9]\d*)$/.test(raw)) throw new Error("Market offer price_minor must be a non-negative integer");
   const parsed = BigInt(raw);
   if (parsed > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new Error("Market offer price_minor exceeds the safe integer range");
