@@ -28,7 +28,7 @@ export class PostgresBimProductAssignmentRepository implements BimProductAssignm
    [a.id,a.ownerId,a.projectId,a.modelRevisionId,a.requirementId,a.productId,a.specificationSnapshotId,a.marketOfferId,a.supplierId,JSON.stringify(a)]);
    await c.query(`INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details) VALUES($1,$2,'market.bim_assignment.proposed','bim_product_assignment',$3,$4::jsonb)`,[a.proposedBy,a.projectId,a.id,JSON.stringify({requirementId:a.requirementId,productId:a.productId,offerId:a.marketOfferId})]);
    await c.query("COMMIT");return assignment(r.rows[0]);
-  }catch(e){try{await c.query("ROLLBACK");}catch{}throw e;}finally{c.release();}
+  }catch(e){try{await c.query("ROLLBACK");}catch { /* Preserve the original transaction error if rollback also fails. */ } throw e;}finally{c.release();}
  }
  async getById(owner:string,project:string,id:string):Promise<BimProductAssignment|null>{
   scope(owner,project);const c=await this.pool.connect();try{const r=await c.query<Row>(`SELECT assignment_json FROM buildverse_bim_product_assignments WHERE owner_id=$1 AND project_id=$2 AND id=$3 AND EXISTS(SELECT 1 FROM buildverse_project_memberships m WHERE m.project_id=$2 AND m.user_id=$1 AND m.model_id IS NULL AND m.revoked_at IS NULL)`,[owner,project,id]);return r.rows[0]?assignment(r.rows[0]):null;}finally{c.release();}
@@ -44,7 +44,7 @@ export class PostgresBimProductAssignmentRepository implements BimProductAssignm
    if(r.rowCount!==1)throw new Error("BIM product assignment changed; expected proposed status (concurrent review)");
    await c.query(`INSERT INTO buildverse_bim_product_assignment_audit_events(id,owner_id,project_id,assignment_id,actor_id,decision,reason,occurred_at,previous_status,resulting_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[e.id,e.ownerId,e.projectId,e.assignmentId,e.actorId,e.decision,e.reason,e.occurredAt,e.previousStatus,e.resultingStatus]);
    await c.query("COMMIT");return a;
-  }catch(err){try{await c.query("ROLLBACK");}catch{}throw err;}finally{c.release();}
+  }catch(err){try{await c.query("ROLLBACK");}catch { /* Preserve the original transaction error if rollback also fails. */ } throw err;}finally{c.release();}
  }
  async listAuditEvents(owner:string,project:string,id:string):Promise<BimProductAssignmentAuditEvent[]>{
   scope(owner,project);const c=await this.pool.connect();try{const r=await c.query<Row>("SELECT id,owner_id,project_id,assignment_id,actor_id,decision,reason,occurred_at,resulting_status FROM buildverse_bim_product_assignment_audit_events WHERE owner_id=$1 AND project_id=$2 AND assignment_id=$3 ORDER BY occurred_at,id",[owner,project,id]);return r.rows.map(x=>({id:String(x.id),ownerId:String(x.owner_id),projectId:String(x.project_id),assignmentId:String(x.assignment_id),actorId:String(x.actor_id),decision:x.decision as BimProductAssignmentAuditEvent["decision"],reason:x.reason==null?null:String(x.reason),occurredAt:iso(x.occurred_at),previousStatus:"proposed",resultingStatus:x.resulting_status as BimProductAssignmentAuditEvent["resultingStatus"]}));}finally{c.release();}
@@ -66,7 +66,7 @@ export class PostgresProcurementRequestRepository implements ProcurementRequestR
    const saved=await c.query<Row>(`INSERT INTO buildverse_procurement_requests(id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json) VALUES($1,$2,$3,$4,'draft',$5,$6,$7::jsonb) RETURNING request_json`,[r.id,r.ownerId,r.projectId,r.supplierId,r.createdAt,r.createdBy,JSON.stringify(r)]);
    await c.query(`INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details) VALUES($1,$2,'market.rfq.draft_created','procurement_request',$3,$4::jsonb)`,[r.createdBy,r.projectId,r.id,JSON.stringify({supplierId:r.supplierId,lineCount:r.lines.length})]);
    await c.query("COMMIT");return request(saved.rows[0]);
-  }catch(e){try{await c.query("ROLLBACK");}catch{}throw e;}finally{c.release();}
+  }catch(e){try{await c.query("ROLLBACK");}catch { /* Preserve the original transaction error if rollback also fails. */ } throw e;}finally{c.release();}
  }
  async getById(owner:string,project:string,id:string):Promise<ProcurementRequest|null>{scope(owner,project);const c=await this.pool.connect();try{const r=await c.query<Row>("SELECT request_json FROM buildverse_procurement_requests WHERE owner_id=$1 AND project_id=$2 AND id=$3",[owner,project,id]);return r.rows[0]?request(r.rows[0]):null;}finally{c.release();}}
  async list(owner:string,project:string):Promise<ProcurementRequest[]>{scope(owner,project);const c=await this.pool.connect();try{const r=await c.query<Row>("SELECT request_json FROM buildverse_procurement_requests WHERE owner_id=$1 AND project_id=$2 ORDER BY created_at DESC,id",[owner,project]);return r.rows.map(request);}finally{c.release();}}
