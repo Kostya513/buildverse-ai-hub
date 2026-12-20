@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { createBimMarketDecisionRequestHandler } from "./createBimMarketDecisionRequestHandler";
 
 const harness = (authenticated = true) => {
-  const assignments = { list: vi.fn(async () => [{ id: "assignment-1" }]), getById: vi.fn(async () => null), create: vi.fn(async (value) => value) };
-  const reviews = { listAuditEvents: vi.fn(async () => []), commitDecision: vi.fn(async (value) => value.assignment) };
+  const assignments = { list: vi.fn(async () => [{ id: "assignment-1" }]), getById: vi.fn(async () => null), create: vi.fn(async (value: unknown) => value) };
+  const reviews = { listAuditEvents: vi.fn(async () => []), commitDecision: vi.fn(async (value: { assignment: unknown }) => value.assignment) };
   const procurementRequests = {
     list: vi.fn(async () => [{ id: "rfq-1" }]),
     getById: vi.fn(async () => ({ id: "rfq-1", status: "draft" })),
-    createDraft: vi.fn(async (value) => value),
+    createDraft: vi.fn(async (value: unknown) => value),
   };
   const market = {
     listRequirements: vi.fn(async () => []), getProduct: vi.fn(async () => null),
@@ -19,7 +19,7 @@ const harness = (authenticated = true) => {
     release: vi.fn(),
   })) };
   const authenticator = {
-    authenticate: vi.fn(async (_request: Request, mode: string) => authenticated ? { ownerId: "session-owner", mode } : null),
+    authenticate: vi.fn(async (_request: Request, _intent: "read" | "write") => authenticated ? { ownerId: "session-owner" } : null),
   };
   const handler = createBimMarketDecisionRequestHandler({
     authenticator, pool: pool as never, market: market as never,
