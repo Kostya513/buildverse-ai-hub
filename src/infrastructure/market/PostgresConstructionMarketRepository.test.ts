@@ -147,7 +147,7 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(calls[0]).toBe("BEGIN");
     expect(calls.some(sql=>sql.includes("FOR UPDATE OF r,m"))).toBe(true);
     expect(calls.some(sql=>sql.includes("revision=revision+1"))).toBe(true);
-    expect(calls.some(sql=>sql.includes("market.requirement.approved"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("INSERT INTO buildverse_market_audit_events"))).toBe(true);
     expect(calls.at(-1)).toBe("COMMIT");
     expect(client.release).toHaveBeenCalledOnce();
   });

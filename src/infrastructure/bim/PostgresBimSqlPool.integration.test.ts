@@ -713,6 +713,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const requirementId = `market-review-requirement-${suffix}`;
     const viewerRequirementId = `market-review-viewer-requirement-${suffix}`;
     const raceRequirementId = `market-review-race-requirement-${suffix}`;
+    await pool!.query(
+      "INSERT INTO buildverse_account_credentials (user_id,email_normalized,password_hash,status) VALUES ($1,$2,$3,'active'),($4,$5,$6,'active')",
+      [ownerId, `${suffix}.owner@buildverse.market-review`, "a".repeat(64),
+       viewerId, `${suffix}.viewer@buildverse.market-review`, "b".repeat(64)],
+    );
     const projects = new PostgresProjectRepository(pool!, () => projectId);
     const repository = new (await import("@/infrastructure/market/PostgresConstructionMarketRepository")).PostgresConstructionMarketRepository(pool!);
     const createRequirement = async (id: string) => pool!.query(
@@ -765,6 +770,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_market_requirements WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])",[[ownerId,viewerId]]);
     }
   });
 
