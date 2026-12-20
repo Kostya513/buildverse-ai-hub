@@ -51,14 +51,15 @@ export const useChats = () => {
     }
   }, [user.id]);
 
-  const sendMessage = useCallback(async (content: string, role: "user" | "assistant" = "user") => {
-    if (!currentChatId || !content.trim()) return;
+  const sendMessage = useCallback(async (content: string, role: "user" | "assistant" = "user", conversationId?: string) => {
+    const targetConversationId = conversationId ?? currentChatId;
+    if (!targetConversationId || !content.trim()) return;
     const wasEmpty = messages.length === 0;
-    const saved = await repository.addMessage({ conversationId: currentChatId, ownerId: user.id, role, content });
+    const saved = await repository.addMessage({ conversationId: targetConversationId, ownerId: user.id, role, content });
     setMessages((prev) => [...prev, toMessage(saved)]);
     if (role === "user" && wasEmpty) {
       const title = content.trim().slice(0, 60);
-      await repository.rename(user.id, currentChatId, title);
+      await repository.rename(user.id, targetConversationId, title);
     }
     await loadChats();
   }, [user.id, currentChatId, messages.length, loadChats]);

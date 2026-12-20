@@ -27,7 +27,8 @@ import ProjectsPage from "./ProjectsPage";
 import DocumentsPage from "./DocumentsPage";
 import NotificationsPage from "./NotificationsPage";
 import MarketplaceContent from "./MarketplaceContent";
-import { useAuth } from "@/hooks/useAuth";
+import { useAuth, getCurrentCsrfToken } from "@/hooks/useAuth";
+import { useAppStore } from "@/store/useAppStore";
 import type { useChats } from "@/hooks/useChats";
 
 const IfcModelWorkspace = lazy(() => import("./IfcModelWorkspace"));
@@ -81,6 +82,7 @@ interface AgentResponse {
 
 const AIChatContent = ({ onNavigate, userRole, chatHook }: { onNavigate: (id: string) => void; userRole?: string | null; chatHook?: ReturnType<typeof useChats> }) => {
   const { user, profile } = useAuth();
+  const activeProjectId = useAppStore((state) => state.activeProject.id);
   const [input, setInput] = useState("");
   const [responses, setResponses] = useState<AgentResponse[]>([]);
   const [isThinking, setIsThinking] = useState(false);
@@ -101,40 +103,50 @@ const AIChatContent = ({ onNavigate, userRole, chatHook }: { onNavigate: (id: st
 
   const handleSend = async () => {
     if (!input.trim() || isThinking) return;
-    const query = input;
+    const query = input.trim();
     setInput("");
     setIsThinking(true);
-
     setOverlayVisible(true);
     setOverlayText("");
     setOverlayActions(false);
 
-    if (user && chatHook) {
-      if (!chatHook.currentChatId) {
-        await chatHook.createChat(query.slice(0, 60));
-      }
-      await chatHook.sendMessage(query, "user");
-    }
-
-    setTimeout(() => {
-      const agentText = `Анализирую ваш запрос: «${query}»\n\nДля полной работы с вашим проектом мне потребуется:\n\n• Геоинтеллект — анализ участка\n• BIM Studio — 3D-моделирование\n• Смета — расчёт бюджета\n\nЭти инструменты готовы к работе в экосистеме. Выберите сервис в боковом меню или уточните задачу.`;
-
+    try {
+      let conversationId = chatHook?.currentChatId ?? null;
       if (user && chatHook) {
-        chatHook.sendMessage(agentText, "assistant");
+        if (!conversationId) conversationId = await chatHook.createChat(query.slice(0, 60));
+        if (conversationId) await chatHook.sendMessage(query, "user", conversationId);
       }
-
+      const csrfToken = getCurrentCsrfToken();
+      if (!csrfToken) throw new Error("Сессия BUILDVERSE истекла. Войдите повторно.");
+      const response = await fetch("/api/v1/agent/stroymax/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "x-csrf-token": csrfToken,
+        },
+        body: JSON.stringify({ message: query, ...(activeProjectId ? { projectId: activeProjectId } : {}) }),
+      });
+      const payload = await response.json().catch(() => ({})) as { answer?: string; message?: string };
+      if (!response.ok || !payload.answer) {
+        throw new Error(payload.message ?? (response.status === 503
+          ? "Сервис СтройМакс пока не подключён к языковой модели."
+          : "Не удалось получить ответ СтройМакса."));
+      }
+      const agentText = payload.answer;
+      if (user && chatHook && conversationId) await chatHook.sendMessage(agentText, "assistant", conversationId);
+      if (!chatHook) setResponses((prev) => [...prev, { text: agentText, visible: true }]);
       setOverlayText(agentText);
       setOverlayActions(true);
-
-      setResponses((prev) => [...prev, { text: agentText, visible: true }]);
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : "Ошибка обращения к СтройМаксу.";
+      if (!chatHook) setResponses((prev) => [...prev, { text: errorText, visible: true }]);
+      setOverlayText(errorText);
+      setOverlayActions(false);
+    } finally {
       setIsThinking(false);
-
-      setTimeout(() => {
-        setOverlayVisible(false);
-        setOverlayText("");
-        setOverlayActions(false);
-      }, 8000);
-    }, 2000);
+    }
   };
 
   const dismissOverlay = () => {
