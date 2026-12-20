@@ -15,6 +15,15 @@ export interface Supplier {
   verifiedAt?: string | null;
 }
 
+export interface ProductCertificate {
+  name: string;
+  issuer?: string;
+  documentId?: string;
+  validFrom?: string;
+  validUntil?: string;
+  evidenceSha256?: string;
+}
+
 export interface ConstructionProduct {
   id: string;
   manufacturer: string;
@@ -24,8 +33,32 @@ export interface ConstructionProduct {
   description?: string;
   technicalAttributes: Record<string, string | number | boolean>;
   declaredUnit: string;
-  certificates: Array<{ name: string; issuer?: string; documentId?: string; validUntil?: string }>;
+  certificates: ProductCertificate[];
 }
+
+export const validateProductCertificates = (certificates: ProductCertificate[]): string[] => {
+  const issues: string[] = [];
+  if (!Array.isArray(certificates)) return ["Product certificates must be an array"];
+  certificates.forEach((certificate, index) => {
+    const prefix = `Certificate ${index + 1}`;
+    if (!certificate || typeof certificate !== "object" || typeof certificate.name !== "string" || !certificate.name.trim()) {
+      issues.push(`${prefix} name is required`);
+      return;
+    }
+    if (certificate.issuer !== undefined && !certificate.issuer.trim()) issues.push(`${prefix} issuer cannot be empty`);
+    if (certificate.documentId !== undefined && !certificate.documentId.trim()) issues.push(`${prefix} document id cannot be empty`);
+    if (certificate.validFrom !== undefined && !isIsoDate(certificate.validFrom)) issues.push(`${prefix} validFrom must be an ISO timestamp`);
+    if (certificate.validUntil !== undefined && !isIsoDate(certificate.validUntil)) issues.push(`${prefix} validUntil must be an ISO timestamp`);
+    if (certificate.validFrom && certificate.validUntil && isIsoDate(certificate.validFrom) && isIsoDate(certificate.validUntil) &&
+      Date.parse(certificate.validUntil) <= Date.parse(certificate.validFrom)) {
+      issues.push(`${prefix} validity must end after it begins`);
+    }
+    if (certificate.evidenceSha256 !== undefined && !/^[a-f0-9]{64}$/.test(certificate.evidenceSha256)) {
+      issues.push(`${prefix} evidence SHA-256 must contain 64 lowercase hexadecimal characters`);
+    }
+  });
+  return issues;
+};
 
 export interface MarketOffer {
   id: string;

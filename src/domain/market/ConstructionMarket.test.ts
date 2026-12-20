@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertValidBimMaterialRequirement,
   validateMarketOffer,
+  validateProductCertificates,
   type BimMaterialRequirement,
   type MarketOffer,
 } from "./ConstructionMarket";
@@ -73,6 +74,16 @@ describe("construction market domain invariants", () => {
 
   it("flags expired offers instead of presenting them as current", () => {
     expect(validateMarketOffer(offer(), { now: "2027-01-01T00:00:00.000Z" })).toContain("Offer is expired");
+  });
+
+  it("validates certificate identity, validity interval and evidence integrity", () => {
+    expect(validateProductCertificates([{ name: "CE declaration", issuer: "Notified body", documentId: "DOC-42",
+      validFrom: "2026-01-01T00:00:00.000Z", validUntil: "2027-01-01T00:00:00.000Z", evidenceSha256: "a".repeat(64) }])).toEqual([]);
+    expect(validateProductCertificates([{ name: "CE declaration", validFrom: "2027-01-01T00:00:00.000Z",
+      validUntil: "2026-01-01T00:00:00.000Z", evidenceSha256: "invalid" }])).toEqual(expect.arrayContaining([
+        "Certificate 1 validity must end after it begins",
+        "Certificate 1 evidence SHA-256 must contain 64 lowercase hexadecimal characters",
+      ]));
   });
 
   it("requires a BIM requirement to point to a valid IFC element identity", () => {

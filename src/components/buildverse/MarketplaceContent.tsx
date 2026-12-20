@@ -23,7 +23,8 @@ const MarketOfferCard = ({ offer, supplier }: { offer: MarketOffer; supplier?: S
     <p className="text-xs text-muted-foreground">{availabilityLabel[offer.availability]} · {offer.deliveryRegion} · {offer.leadTimeDays === null ? "Срок поставки не указан" : `Срок: ${offer.leadTimeDays} дн.`}</p>
     <p className="text-[11px] text-muted-foreground">НДС: {offer.taxRatePercent === null ? "не указан" : `${offer.taxRatePercent}%`} · {offer.taxIncluded ? "включён в цену" : "не включён в цену"}</p>
     <p className="text-[11px] text-muted-foreground">Источник: {offer.sourceType} · наблюдалось: {new Date(offer.observedAt).toLocaleString()}{offer.validUntil ? ` · действительно до: ${new Date(offer.validUntil).toLocaleString()}` : " · срок действия не установлен"}</p>
-    <p className="text-[11px] text-muted-foreground">Подтверждение предложения: {offer.verificationStatus}</p>
+    <p className="text-[11px] text-muted-foreground">Подтверждение предложения: {offer.verificationStatus} · источник: {offer.sourceReference}</p>
+    <p className="text-[11px] text-muted-foreground">Доказательство: {offer.evidenceDocumentId ? `документ ${offer.evidenceDocumentId}` : offer.evidenceSha256 ? `SHA-256 ${offer.evidenceSha256.slice(0, 16)}…` : offer.evidenceUri ? "ссылка на подтверждение зарегистрирована" : "не указано"}</p>
   </div>
 );
 const MarketplaceContent = () => {
@@ -86,6 +87,7 @@ const MarketplaceContent = () => {
               {product.description && <p className="text-xs text-muted-foreground">{product.description}</p>}
               <p className="text-xs text-muted-foreground">Единица товара: {product.declaredUnit}</p>
               {Object.keys(product.technicalAttributes).length > 0 && <dl className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs">{Object.entries(product.technicalAttributes).map(([key, value]) => <div key={key} className="flex gap-1"><dt className="text-muted-foreground">{key}:</dt><dd className="text-foreground">{String(value)}</dd></div>)}</dl>}
+              {product.certificates.length > 0 && <div className="border-t border-white/10 pt-2 space-y-1"><p className="text-xs font-semibold text-foreground">Документы и сертификаты</p>{product.certificates.map((certificate, index) => <p key={certificate.documentId ?? `${certificate.name}-${index}`} className="text-[11px] text-muted-foreground">{certificate.name}{certificate.issuer ? ` · ${certificate.issuer}` : ""}{certificate.documentId ? ` · № ${certificate.documentId}` : ""}{certificate.validUntil ? ` · действует до ${new Date(certificate.validUntil).toLocaleDateString()}` : ""}{certificate.evidenceSha256 ? ` · SHA-256 ${certificate.evidenceSha256.slice(0, 12)}…` : ""}</p>)}</div>}
             </div>
             <Button type="button" size="sm" variant="outline" disabled={!region.trim() || loadingProduct !== null} onClick={() => void loadOffers(product.id)}><Package className="w-3.5 h-3.5 mr-2" />{loadingProduct === product.id ? "Загружаем предложения…" : "Предложения поставщиков"}</Button>
             {!region.trim() && <p className="text-[11px] text-muted-foreground">Чтобы сравнить предложения, сначала укажите регион доставки.</p>}
