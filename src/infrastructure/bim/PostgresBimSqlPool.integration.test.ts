@@ -71,7 +71,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261220_010_market_certificate_integrity",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(9);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(10);
   });
 
   it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
