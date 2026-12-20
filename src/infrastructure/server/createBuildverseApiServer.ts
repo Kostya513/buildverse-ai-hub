@@ -2,6 +2,8 @@ import type { IfcParser } from "@/application/ports/IfcParser";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import { PostgresProjectRepository } from "./PostgresProjectRepository";
 import { createProjectRequestHandler } from "./createProjectRequestHandler";
+import { PostgresConstructionMarketRepository } from "@/infrastructure/market/PostgresConstructionMarketRepository";
+import { createMarketRequestHandler } from "./createMarketRequestHandler";
 import { PostgresAccountCredentialVerifier, PostgresAuthRateLimiter, WebCryptoPasswordHashVerifier, type PasswordHashVerifier } from "./bim/PostgresAccountSecurity";
 import { PostgresBimRevisionAccessControl, PostgresBimSessionAuthenticator } from "./bim/PostgresBimAccessControl";
 import { PostgresBimSessionService } from "./bim/PostgresBimSessionService";
@@ -11,35 +13,26 @@ import { createBimProjectMembershipRequestHandler } from "./bim/createBimProject
 import { createBimRevisionServer } from "./bim/createBimRevisionServer";
 import { createBuildverseApiRequestHandler } from "./createBuildverseApiRequestHandler";
 import { createTrustedProxyClientKey } from "./trustedProxyClientKey";
-
 export interface CreateBuildverseApiServerOptions {
-  pool: BimSqlPool; expectedOrigin: string; trustedClientKey?(request: Request): string | null; trustedProxyAddresses?: readonly string[]; parser: IfcParser;
-  passwordHashes?: PasswordHashVerifier; checksum?: (bytes: Uint8Array) => Promise<string>;
-  randomBytes?: (length: number) => Uint8Array; now?: () => Date; sessionTtlSeconds?: number;
-  maxAuthAttempts?: number; authRateWindowSeconds?: number; maxSourceBytes?: number;
+ pool:BimSqlPool;expectedOrigin:string;trustedClientKey?(request:Request):string|null;trustedProxyAddresses?:readonly string[];parser:IfcParser;
+ passwordHashes?:PasswordHashVerifier;checksum?:(bytes:Uint8Array)=>Promise<string>;randomBytes?:(length:number)=>Uint8Array;now?:()=>Date;sessionTtlSeconds?:number;
+ maxAuthAttempts?:number;authRateWindowSeconds?:number;maxSourceBytes?:number;
 }
-const sha256Hex = async (value: string): Promise<string> => {
-  if (!globalThis.crypto?.subtle) throw new Error("Web Crypto SHA-256 is required by the BUILDVERSE API runtime");
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-};
+const sha256Hex=async(value:string):Promise<string>=>{if(!globalThis.crypto?.subtle)throw new Error("Web Crypto SHA-256 is required by the BUILDVERSE API runtime");const digest=await globalThis.crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(digest),(byte)=>byte.toString(16).padStart(2,"0")).join("");};
 /** Production dependency composition. Real PostgreSQL, trusted proxy and IFC parser are mandatory. */
-export const createBuildverseApiServer = (options: CreateBuildverseApiServerOptions) => {
-  const digest = { digest: sha256Hex };
-  const sessions = new PostgresBimSessionService({ pool: options.pool, digest, randomBytes: options.randomBytes, now: options.now, sessionTtlSeconds: options.sessionTtlSeconds });
-  const credentials = new PostgresAccountCredentialVerifier({ pool: options.pool, passwords: options.passwordHashes ?? new WebCryptoPasswordHashVerifier() });
-  const rateLimiter = new PostgresAuthRateLimiter({ pool: options.pool, maxAttempts: options.maxAuthAttempts, windowSeconds: options.authRateWindowSeconds, now: options.now });
-  const trustedClientKey = options.trustedClientKey ?? createTrustedProxyClientKey({ trustedProxyAddresses: options.trustedProxyAddresses });
-  const auth = createBimAuthRequestHandler({ credentials, rateLimiter, sessions, expectedOrigin: options.expectedOrigin, trustedClientKey });
-  const bimAuthenticator = new PostgresBimSessionAuthenticator({ pool: options.pool, digest, expectedOrigin: options.expectedOrigin, now: options.now });
-  const accessControl = new PostgresBimRevisionAccessControl(options.pool);
-  const bim = createBimRevisionServer({ pool: options.pool, authenticator: bimAuthenticator, accessControl, parser: options.parser, checksum: options.checksum, maxSourceBytes: options.maxSourceBytes });
-  const memberships = new PostgresProjectMembershipService(options.pool);
-  const projects = new PostgresProjectRepository(options.pool);
-  const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
-  const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
-  return {
-    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler }),
-    revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects,
-  };
+export const createBuildverseApiServer=(options:CreateBuildverseApiServerOptions)=>{
+ const digest={digest:sha256Hex},sessions=new PostgresBimSessionService({pool:options.pool,digest,randomBytes:options.randomBytes,now:options.now,sessionTtlSeconds:options.sessionTtlSeconds});
+ const credentials=new PostgresAccountCredentialVerifier({pool:options.pool,passwords:options.passwordHashes??new WebCryptoPasswordHashVerifier()});
+ const rateLimiter=new PostgresAuthRateLimiter({pool:options.pool,maxAttempts:options.maxAuthAttempts,windowSeconds:options.authRateWindowSeconds,now:options.now});
+ const trustedClientKey=options.trustedClientKey??createTrustedProxyClientKey({trustedProxyAddresses:options.trustedProxyAddresses});
+ const auth=createBimAuthRequestHandler({credentials,rateLimiter,sessions,expectedOrigin:options.expectedOrigin,trustedClientKey});
+ const bimAuthenticator=new PostgresBimSessionAuthenticator({pool:options.pool,digest,expectedOrigin:options.expectedOrigin,now:options.now});
+ const accessControl=new PostgresBimRevisionAccessControl(options.pool);
+ const bim=createBimRevisionServer({pool:options.pool,authenticator:bimAuthenticator,accessControl,parser:options.parser,checksum:options.checksum,maxSourceBytes:options.maxSourceBytes});
+ const memberships=new PostgresProjectMembershipService(options.pool),projects=new PostgresProjectRepository(options.pool);
+ const market=new PostgresConstructionMarketRepository(options.pool,options.now);
+ const marketHandler=createMarketRequestHandler({authenticator:bimAuthenticator,market});
+ const projectHandler=createProjectRequestHandler({authenticator:bimAuthenticator,projects});
+ const membershipHandler=createBimProjectMembershipRequestHandler({authenticator:bimAuthenticator,memberships});
+ return {handleRequest:createBuildverseApiRequestHandler({auth,bim:bim.handleRequest,memberships:membershipHandler,projects:projectHandler,market:marketHandler}),revisions:bim.revisions,sessions,credentials,rateLimiter,accessControl,memberships,projects,market};
 };
