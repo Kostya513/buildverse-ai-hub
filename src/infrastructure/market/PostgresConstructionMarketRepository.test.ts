@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from "vitest";
+import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import { PostgresConstructionMarketRepository } from "./PostgresConstructionMarketRepository";
+
+const makePool = (query: (sql:string, values?:readonly unknown[])=>Promise<{rows:unknown[];rowCount:number|null}>) => {
+  const client = { query, release: vi.fn() } as unknown as BimSqlClient;
+  return { pool:{ connect:async()=>client } as BimSqlPool, client };
+};
+
+describe("PostgresConstructionMarketRepository", () => {
+  it("returns only published offers from verified suppliers and excludes expired offers", async () => {
+    const query=vi.fn(async (sql:string) => sql.includes("SELECT o.*") ? { rows:[{
+      id:"offer-1",supplier_id:"supplier-1",product_id:"product-1",source_type:"supplier_feed",
+      source_reference:"feed:offer-1",observed_at:"2026-12-20T10:00:00.000Z",valid_until:"2026-12-21T10:00:00.000Z",
+      price_minor:"12500",currency:"EUR",unit:"piece",tax_rate_percent:"19",tax_included:true,
+      availability:"in_stock",lead_time_days:2,delivery_region:"DE-HE",delivery_terms:"DAP",
+      verification_status:"supplier_confirmed",
+    }],rowCount:1 } : {rows:[],rowCount:0});
+    const {pool}=makePool(query);
+    const repository=new PostgresConstructionMarketRepository(pool,()=>new Date("2026-12-20T12:00:00.000Z"));
+    const offers=await repository.listOffers("product-1","DE-HE");
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({supplierId:"supplier-1",priceMinor:12500,currency:"EUR",taxRatePercent:19,availability:"in_stock"});
+    expect(query.mock.calls[0][0]).toContain("s.verification_status='verified'");
+    expect(query.mock.calls[0][0]).toContain("o.publication_status='published'");
+  });
+
+  it("creates a project-scoped BIM requirement and its audit event in one transaction", async () => {
+    const calls:string[]=[];
+    const query=vi.fn(async (sql:string) => {
+      calls.push(sql.trim().split(/\\s+/).slice(0,3).join(" "));
+      if(sql.includes("SELECT role FROM buildverse_project_memberships"))return {rows:[{role:"editor"}],rowCount:1};
+      if(sql.includes("INSERT INTO buildverse_market_requirements"))return {rows:[{
+        id:"req-1",owner_id:"user-1",project_id:"project-1",model_revision_id:"revision-1",
+        element_global_id:"0abcdefghijklmnopqrstu",product_category:"concrete",
+        specification:{grade:"C30/37"},quantity:"2.5",unit:"m3",required_by:null,status:"draft",
+      }],rowCount:1};
+      return {rows:[],rowCount:1};
+    });
+    const {pool,client}=makePool(query);
+    const repository=new PostgresConstructionMarketRepository(pool);
+    const result=await repository.saveRequirement({
+      id:"req-1",ownerId:"user-1",projectId:"project-1",modelRevisionId:"revision-1",
+      elementGlobalId:"0abcdefghijklmnopqrstu",productCategory:"concrete",
+      specification:{grade:"C30/37"},quantity:2.5,unit:"m3",requiredBy:null,status:"draft",
+    });
+    expect(result.quantity).toBe(2.5);
+    expect(calls[0]).toBe("BEGIN");
+    expect(query.mock.calls.some(([sql])=>String(sql).includes("INSERT INTO buildverse_market_audit_events"))).toBe(true);
+    expect(calls.at(-1)).toBe("COMMIT");
+    expect(client.release).toHaveBeenCalledOnce();
+  });
+
+  it("rolls back requirement creation when the audit append fails", async () => {
+    const query=vi.fn(async (sql:string) => {
+      if(sql.includes("SELECT role FROM buildverse_project_memberships"))return {rows:[{role:"owner"}],rowCount:1};
+      if(sql.includes("INSERT INTO buildverse_market_requirements"))return {rows:[{
+        id:"req-1",owner_id:"user-1",project_id:"project-1",model_revision_id:"revision-1",
+        element_global_id:"0abcdefghijklmnopqrstu",product_category:"concrete",
+        specification:{},quantity:"1",unit:"m3",required_by:null,status:"draft",
+      }],rowCount:1};
+      if(sql.includes("INSERT INTO buildverse_market_audit_events"))throw new Error("audit unavailable");
+      return {rows:[],rowCount:1};
+    });
+    const {pool}=makePool(query);
+    const repository=new PostgresConstructionMarketRepository(pool);
+    await expect(repository.saveRequirement({
+      id:"req-1",ownerId:"user-1",projectId:"project-1",modelRevisionId:"revision-1",
+      elementGlobalId:"0abcdefghijklmnopqrstu",productCategory:"concrete",
+      specification:{},quantity:1,unit:"m3",requiredBy:null,status:"draft",
+    })).rejects.toThrow("audit unavailable");
+    expect(query.mock.calls.some(([sql])=>String(sql)==="ROLLBACK")).toBe(true);
+  });
+
+  it("does not allow a viewer to create procurement requirements", async () => {
+    const query=vi.fn(async (sql:string) => sql.includes("SELECT role FROM buildverse_project_memberships")
+      ? {rows:[{role:"viewer"}],rowCount:1} : {rows:[],rowCount:0});
+    const {pool}=makePool(query);
+    const repository=new PostgresConstructionMarketRepository(pool);
+    await expect(repository.saveRequirement({
+      id:"req-2",ownerId:"user-1",projectId:"project-1",modelRevisionId:"revision-1",
+      elementGlobalId:"0abcdefghijklmnopqrstu",productCategory:"concrete",
+      specification:{},quantity:1,unit:"m3",requiredBy:null,status:"draft",
+    })).rejects.toThrow("Forbidden");
+    expect(query.mock.calls.some(([sql])=>String(sql).includes("INSERT INTO buildverse_market_requirements"))).toBe(false);
+  });
+});
