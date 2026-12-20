@@ -1,12 +1,23 @@
+import { z } from "zod";
 import type { BimProductAssignmentRepository } from "@/application/ports/BimProductAssignmentRepository";
 import type { BimProductAssignmentReviewRepository } from "@/application/ports/BimProductAssignmentReviewRepository";
+import type { ProductCatalogueSnapshotRepository } from "@/application/ports/ProductCatalogueSnapshotRepository";
 import type { ProcurementRequestRepository } from "@/application/ports/ProcurementRequestRepository";
+import type { ConstructionMarketRepository } from "@/application/ports/ConstructionMarketRepository";
+import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import { proposeBimProductAssignment } from "@/application/use-cases/ProposeBimProductAssignment";
+import { reviewBimProductAssignment } from "@/application/use-cases/ReviewBimProductAssignment";
+import { createRfqDraftFromApprovedAssignments } from "@/application/use-cases/CreateRfqDraftFromApprovedAssignments";
+import { matchMarketOffer } from "@/domain/market/MarketMatching";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 
 export interface BimMarketDecisionRequestHandlerOptions {
   authenticator: BimSessionAuthenticator;
+  pool: BimSqlPool;
+  market: ConstructionMarketRepository;
   assignments: BimProductAssignmentRepository;
   reviews: BimProductAssignmentReviewRepository;
+  catalogue: ProductCatalogueSnapshotRepository;
   procurementRequests: ProcurementRequestRepository;
 }
 
@@ -14,44 +25,157 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
   status,
   headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private" },
 });
+const assignmentProposalSchema = z.object({
+  requirementId: z.string().trim().min(1).max(128),
+  productId: z.string().trim().min(1).max(128),
+  offerId: z.string().trim().min(1).max(128),
+  region: z.string().trim().min(1).max(64),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
+const reviewSchema = z.object({
+  decision: z.enum(["approved", "rejected"]),
+  reason: z.string().trim().max(1000).optional(),
+});
+const rfqSchema = z.object({
+  assignmentIds: z.array(z.string().trim().min(1).max(128)).min(1).max(100),
+  region: z.string().trim().min(1).max(64),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  notes: z.string().trim().max(4000).optional(),
+});
+const readJson = async (request: Request): Promise<unknown | null> => {
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return null;
+  try { return await request.json(); } catch { return null; }
+};
 
-/** Authenticated, tenant-scoped read API for BIM product decisions and RFQ drafts. */
+/** Authenticated, tenant-scoped BIM market decisions and unsent RFQ draft API. */
 export const createBimMarketDecisionRequestHandler = (options: BimMarketDecisionRequestHandlerOptions) =>
   async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (path !== "/api/v1/market/bim-assignments" &&
-        path !== "/api/v1/market/procurement-requests" &&
-        !path.startsWith("/api/v1/market/procurement-requests/")) {
+    const assignmentsPath = "/api/v1/market/bim-assignments";
+    const procurementPath = "/api/v1/market/procurement-requests";
+    if (path !== assignmentsPath && path !== procurementPath &&
+        !path.startsWith(`${assignmentsPath}/`) && !path.startsWith(`${procurementPath}/`)) {
       return json({ code: "BIM_MARKET_DECISION_ROUTE_NOT_FOUND" }, 404);
     }
-    if (request.method !== "GET") return json({ code: "METHOD_NOT_ALLOWED" }, 405);
-
-    const session = await options.authenticator.authenticate(request, "read");
+    const write = request.method !== "GET";
+    if (!["GET", "POST"].includes(request.method)) return json({ code: "METHOD_NOT_ALLOWED" }, 405);
+    const session = await options.authenticator.authenticate(request, write ? "write" : "read");
     if (!session?.ownerId) return json({ code: "UNAUTHENTICATED" }, 401);
 
-    const projectId = url.searchParams.get("projectId")?.trim() ?? "";
+    const projectId = url.searchParams.get("projectId")?.trim() || "";
     if (!projectId) return json({ code: "MARKET_PROJECT_REQUIRED" }, 400);
 
     try {
-      if (path === "/api/v1/market/bim-assignments") {
+      if (request.method === "GET" && path === assignmentsPath) {
         const revisionId = url.searchParams.get("modelRevisionId")?.trim() || undefined;
         return json({ assignments: await options.assignments.list(session.ownerId, projectId, revisionId) });
       }
-      if (path === "/api/v1/market/procurement-requests") {
+      const auditMatch = path.match(/^\/api\/v1\/market\/bim-assignments\/([^/]+)\/audit$/);
+      if (request.method === "GET" && auditMatch) {
+        return json({ events: await options.reviews.listAuditEvents(session.ownerId, projectId, decodeURIComponent(auditMatch[1])) });
+      }
+      if (request.method === "POST" && path === assignmentsPath) {
+        const payload = await readJson(request);
+        const parsed = assignmentProposalSchema.safeParse(payload);
+        if (!parsed.success) return json({ code: "BIM_ASSIGNMENT_PROPOSAL_INVALID" }, 400);
+        const { requirementId, productId, offerId, region, currency } = parsed.data;
+        const requirements = await options.market.listRequirements(session.ownerId, projectId);
+        const requirement = requirements.find((item) => item.id === requirementId);
+        if (!requirement) return json({ code: "BIM_REQUIREMENT_NOT_FOUND" }, 404);
+        const product = await options.market.getProduct(productId);
+        if (!product) return json({ code: "MARKET_PRODUCT_NOT_FOUND" }, 404);
+        const offer = (await options.market.listOffers(productId, region)).find((item) => item.id === offerId);
+        if (!offer) return json({ code: "MARKET_OFFER_NOT_AVAILABLE" }, 409);
+        const suppliers = await options.market.listSuppliers(region);
+        const supplier = suppliers.find((item) => item.id === offer.supplierId) ?? null;
+        const match = matchMarketOffer(requirement, product, offer, supplier, {
+          region, currency, now: new Date().toISOString(),
+        });
+        if (match.status !== "compatible") {
+          return json({ code: "BIM_MARKET_MATCH_NOT_COMPATIBLE", match }, 409);
+        }
+        const assignment = await proposeBimProductAssignment({
+          id: crypto.randomUUID(), requirement, match,
+          proposedBy: session.ownerId, createdAt: new Date().toISOString(),
+        }, { catalogue: options.catalogue, assignments: options.assignments });
+        return json({ assignment }, 201);
+      }
+      const reviewMatch = path.match(/^\/api\/v1\/market\/bim-assignments\/([^/]+)\/review$/);
+      if (request.method === "POST" && reviewMatch) {
+        const payload = await readJson(request);
+        const parsed = reviewSchema.safeParse(payload);
+        if (!parsed.success || (parsed.data.decision === "rejected" && !parsed.data.reason?.trim())) {
+          return json({ code: "BIM_ASSIGNMENT_REVIEW_INVALID" }, 400);
+        }
+        const result = await reviewBimProductAssignment({
+          ownerId: session.ownerId, projectId,
+          assignmentId: decodeURIComponent(reviewMatch[1]),
+          actorId: session.ownerId, decision: parsed.data.decision,
+          reason: parsed.data.reason, occurredAt: new Date().toISOString(),
+          auditEventId: crypto.randomUUID(),
+        }, {
+          assignments: options.assignments, reviews: options.reviews,
+          authorization: {
+            canReview: async ({ actorId, assignment }) => {
+              const client = await options.pool.connect();
+              try {
+                const access = await client.query<{ role: string }>(
+                  `SELECT role FROM buildverse_project_memberships
+                   WHERE project_id=$1 AND user_id=$2 AND model_id IS NULL AND revoked_at IS NULL
+                     AND role IN ('owner','admin','editor')
+                   LIMIT 1`,
+                  [assignment.projectId, actorId],
+                );
+                return access.rows.length > 0;
+              } finally { client.release(); }
+            },
+          },
+        });
+        return json(result);
+      }
+      if (request.method === "POST" && path === procurementPath) {
+        const payload = await readJson(request);
+        const parsed = rfqSchema.safeParse(payload);
+        if (!parsed.success || new Set(parsed.data.assignmentIds).size !== parsed.data.assignmentIds.length) {
+          return json({ code: "PROCUREMENT_DRAFT_INVALID" }, 400);
+        }
+        const draft = await createRfqDraftFromApprovedAssignments({
+          id: crypto.randomUUID(), assignmentIds: parsed.data.assignmentIds,
+          ownerId: session.ownerId, projectId, region: parsed.data.region,
+          currency: parsed.data.currency, createdBy: session.ownerId,
+          createdAt: new Date().toISOString(), notes: parsed.data.notes,
+        }, {
+          assignments: options.assignments, catalogue: options.catalogue,
+          market: options.market, requests: options.procurementRequests,
+        });
+        return json({ request: draft, sent: false }, 201);
+      }
+      if (request.method === "GET" && path === procurementPath) {
         return json({ requests: await options.procurementRequests.list(session.ownerId, projectId) });
       }
-      const requestId = decodeURIComponent(path.slice("/api/v1/market/procurement-requests/".length));
-      if (!requestId || requestId.includes("/")) return json({ code: "PROCUREMENT_REQUEST_NOT_FOUND" }, 404);
-      const procurementRequest = await options.procurementRequests.getById(session.ownerId, projectId, requestId);
-      return procurementRequest
-        ? json({ request: procurementRequest })
-        : json({ code: "PROCUREMENT_REQUEST_NOT_FOUND" }, 404);
+      const requestMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)$/);
+      if (request.method === "GET" && requestMatch) {
+        const procurementRequest = await options.procurementRequests.getById(
+          session.ownerId, projectId, decodeURIComponent(requestMatch[1]),
+        );
+        return procurementRequest
+          ? json({ request: procurementRequest })
+          : json({ code: "PROCUREMENT_REQUEST_NOT_FOUND" }, 404);
+      }
+      return json({ code: "BIM_MARKET_DECISION_ROUTE_NOT_FOUND" }, 404);
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (/Forbidden|not authorized|permission denied/i.test(message)) {
         return json({ code: "FORBIDDEN", message: "Project access denied." }, 403);
       }
-      return json({ code: "BIM_MARKET_DECISION_READ_FAILED" }, 500);
+      if (/concurrent review|changed|conflict|already exists/i.test(message)) {
+        return json({ code: "BIM_MARKET_DECISION_CONFLICT", message: "The market decision changed; reload and review the current state." }, 409);
+      }
+      if (/not found/i.test(message)) return json({ code: "BIM_MARKET_RESOURCE_NOT_FOUND" }, 404);
+      if (/required|invalid|only approved|compatible|verified|snapshot|offer|supplier|currency|revision/i.test(message)) {
+        return json({ code: "BIM_MARKET_DECISION_INVALID", message: "The BIM market decision failed domain validation." }, 400);
+      }
+      return json({ code: "BIM_MARKET_DECISION_OPERATION_FAILED" }, 500);
     }
   };

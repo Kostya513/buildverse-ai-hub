@@ -48,8 +48,9 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
   const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market });
   const marketDecisionsHandler = createBimMarketDecisionRequestHandler({
-    authenticator: bimAuthenticator, assignments: bimProductAssignments,
-    reviews: bimProductAssignments, procurementRequests,
+    authenticator: bimAuthenticator, pool: options.pool, market,
+    assignments: bimProductAssignments, reviews: bimProductAssignments,
+    catalogue: productCatalogueSnapshots, procurementRequests,
   });
   return {
     handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler }),

@@ -2,25 +2,34 @@ import { describe, expect, it, vi } from "vitest";
 import { createBimMarketDecisionRequestHandler } from "./createBimMarketDecisionRequestHandler";
 
 const harness = (authenticated = true) => {
-  const assignments = { list: vi.fn(async () => [{ id: "assignment-1" }]) };
-  const reviews = { listAuditEvents: vi.fn(async () => []) };
+  const assignments = { list: vi.fn(async () => [{ id: "assignment-1" }]), getById: vi.fn(async () => null), create: vi.fn(async (value) => value) };
+  const reviews = { listAuditEvents: vi.fn(async () => []), commitDecision: vi.fn(async (value) => value.assignment) };
   const procurementRequests = {
     list: vi.fn(async () => [{ id: "rfq-1" }]),
     getById: vi.fn(async () => ({ id: "rfq-1", status: "draft" })),
+    createDraft: vi.fn(async (value) => value),
   };
+  const market = {
+    listRequirements: vi.fn(async () => []), getProduct: vi.fn(async () => null),
+    listOffers: vi.fn(async () => []), listSuppliers: vi.fn(async () => []),
+  };
+  const catalogue = { getLatestForProduct: vi.fn(async () => null), getById: vi.fn(async () => null) };
+  const pool = { connect: vi.fn(async () => ({
+    query: vi.fn(async () => ({ rows: [{ role: "editor" }], rowCount: 1 })),
+    release: vi.fn(),
+  })) };
   const authenticator = {
-    authenticate: vi.fn(async () => authenticated ? { ownerId: "session-owner" } : null),
+    authenticate: vi.fn(async (_request: Request, mode: string) => authenticated ? { ownerId: "session-owner", mode } : null),
   };
   const handler = createBimMarketDecisionRequestHandler({
-    authenticator,
-    assignments: assignments as never,
-    reviews: reviews as never,
-    procurementRequests: procurementRequests as never,
+    authenticator, pool: pool as never, market: market as never,
+    assignments: assignments as never, reviews: reviews as never,
+    catalogue: catalogue as never, procurementRequests: procurementRequests as never,
   });
-  return { handler, assignments, reviews, procurementRequests, authenticator };
+  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator };
 };
 
-describe("BIM market decision read API", () => {
+describe("BIM market decision API", () => {
   it("rejects anonymous assignment reads", async () => {
     const h = harness(false);
     const response = await h.handler(new Request("https://buildverse.test/api/v1/market/bim-assignments?projectId=p1"));
@@ -34,13 +43,6 @@ describe("BIM market decision read API", () => {
     expect(response.status).toBe(200);
     expect(h.assignments.list).toHaveBeenCalledWith("session-owner", "p1", "r1");
     expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request), "read");
-  });
-
-  it("requires a project scope before reading procurement requests", async () => {
-    const h = harness();
-    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests"));
-    expect(response.status).toBe(400);
-    expect(h.procurementRequests.list).not.toHaveBeenCalled();
   });
 
   it("lists procurement requests using the server-derived tenant identity", async () => {
@@ -58,10 +60,43 @@ describe("BIM market decision read API", () => {
     await expect(response.json()).resolves.toMatchObject({ request: { id: "rfq-1", status: "draft" } });
   });
 
-  it("does not accept write methods on read-only routes", async () => {
+  it("returns assignment audit events only within the session project scope", async () => {
     const h = harness();
-    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/bim-assignments?projectId=p1", { method: "POST" }));
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/bim-assignments/a1/audit?projectId=p1"));
+    expect(response.status).toBe(200);
+    expect(h.reviews.listAuditEvents).toHaveBeenCalledWith("session-owner", "p1", "a1");
+  });
+
+  it("requires a project scope before reading procurement requests", async () => {
+    const h = harness();
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests"));
+    expect(response.status).toBe(400);
+    expect(h.procurementRequests.list).not.toHaveBeenCalled();
+  });
+
+  it("requires write authentication for assignment proposal", async () => {
+    const h = harness(false);
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/bim-assignments?projectId=p1", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ requirementId: "r", productId: "p", offerId: "o", region: "DE-HE", currency: "EUR" }),
+    }));
+    expect(response.status).toBe(401);
+    expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request), "write");
+  });
+
+  it("does not accept unsupported methods", async () => {
+    const h = harness();
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/bim-assignments?projectId=p1", { method: "PUT" }));
     expect(response.status).toBe(405);
-    expect(h.authenticator.authenticate).not.toHaveBeenCalled();
+  });
+
+  it("does not accept a client-supplied owner as identity on RFQ draft writes", async () => {
+    const h = harness();
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests?projectId=p1", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ownerId: "attacker", assignmentIds: [], region: "DE-HE", currency: "EUR" }),
+    }));
+    expect(response.status).toBe(400);
+    expect(h.procurementRequests.createDraft).not.toHaveBeenCalled();
   });
 });
