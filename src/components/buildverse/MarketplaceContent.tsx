@@ -78,6 +78,50 @@ const MarketplaceContent = () => {
       {error && <div role="alert" className="glass-card rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{error}</div>}
       {loading && <div role="status" className="glass-card rounded-xl p-4 text-sm text-muted-foreground">Получаем товары из серверного каталога…</div>}
       {searched && !loading && !error && products.length === 0 && <div className="glass-card rounded-xl p-5 text-sm text-muted-foreground">По этому запросу опубликованные товары не найдены.</div>}
+      <section className="glass-card rounded-2xl p-4 space-y-3" aria-labelledby="bim-market-requirements">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 id="bim-market-requirements" className="text-sm font-bold text-foreground">Потребности BIM-проекта</h3>
+            <p className="text-xs text-muted-foreground">Согласование выполняет уполномоченный участник проекта. СтройМакс не утверждает потребности вместо пользователя.</p>
+          </div>
+          <span className="text-xs text-muted-foreground">{requirements.length}</span>
+        </div>
+        {!activeProjectId && <p className="text-xs text-muted-foreground">Выберите проект, чтобы увидеть его BIM-потребности.</p>}
+        {activeProjectId && !user?.id && <p className="text-xs text-muted-foreground">Войдите в BUILDVERSE для просмотра проектных потребностей.</p>}
+        {requirementsLoading && <p role="status" className="text-xs text-muted-foreground">Загружаем потребности проекта…</p>}
+        {requirementsError && <p role="alert" className="text-xs text-red-300">{requirementsError}</p>}
+        {!requirementsLoading && activeProjectId && user?.id && !requirementsError && requirements.length === 0 &&
+          <p className="text-xs text-muted-foreground">В активном проекте пока нет сохранённых BIM-потребностей.</p>}
+        {requirements.map((requirement) => (
+          <article key={requirement.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-foreground">{requirement.productCategory}</p>
+              <span className="text-xs text-muted-foreground">{requirementStatus[requirement.status]}</span>
+            </div>
+            <p className="text-xs text-muted-foreground">IFC: {requirement.elementGlobalId} · Объём: {requirement.quantity} {requirement.unit}</p>
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              {Object.entries(requirement.specification).map(([key, value]) => <span key={key}>{key}: {String(value)}</span>)}
+            </div>
+            {requirement.status === "draft" && (
+              <div className="space-y-2 border-t border-white/10 pt-2">
+                <label className="block text-xs text-muted-foreground" htmlFor={`reject-reason-${requirement.id}`}>Причина отклонения (обязательна при отказе)</label>
+                <Input id={`reject-reason-${requirement.id}`} value={rejectionReasons[requirement.id] ?? ""}
+                  onChange={(event) => setRejectionReasons((state) => ({ ...state, [requirement.id]: event.target.value }))}
+                  placeholder="Укажите причину, если отклоняете" className="bg-white/5 border-white/10 text-foreground" />
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" disabled={reviewingRequirement !== null} onClick={() => void reviewRequirement(requirement.id, "approved")}>
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1" />Согласовать
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={reviewingRequirement !== null} onClick={() => void reviewRequirement(requirement.id, "rejected")}>
+                    <XCircle className="w-3.5 h-3.5 mr-1" />Отклонить
+                  </Button>
+                </div>
+                {reviewErrors[requirement.id] && <p role="alert" className="text-xs text-red-300">{reviewErrors[requirement.id]}</p>}
+              </div>
+            )}
+          </article>
+        ))}
+      </section>
       <div className="space-y-3">
         {products.map((product) => (
           <article key={product.id} className="glass-card rounded-2xl p-4 space-y-3">
