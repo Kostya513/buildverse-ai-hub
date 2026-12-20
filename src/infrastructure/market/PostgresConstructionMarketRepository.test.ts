@@ -9,7 +9,7 @@ const makePool = (query: (sql:string, values?:readonly unknown[])=>Promise<{rows
 
 describe("PostgresConstructionMarketRepository", () => {
   it("returns only published offers from verified suppliers and excludes expired offers", async () => {
-    const query=vi.fn(async (sql:string) => sql.includes("SELECT o.*") ? { rows:[{
+    const query=vi.fn(async (sql:string, _values?:readonly unknown[]) => sql.includes("SELECT o.*") ? { rows:[{
       id:"offer-1",supplier_id:"supplier-1",product_id:"product-1",source_type:"supplier_feed",
       source_reference:"feed:offer-1",observed_at:"2026-12-20T10:00:00.000Z",valid_until:"2026-12-21T10:00:00.000Z",
       price_minor:"12500",currency:"EUR",unit:"piece",tax_rate_percent:"19",tax_included:true,
@@ -28,7 +28,7 @@ describe("PostgresConstructionMarketRepository", () => {
   });
 
   it("rejects stale offer observations using the configured freshness window", async () => {
-    const query=vi.fn(async (sql:string) => sql.includes("SELECT o.*") ? {rows:[{
+    const query=vi.fn(async (sql:string, _values?:readonly unknown[]) => sql.includes("SELECT o.*") ? {rows:[{
       id:"offer-stale",supplier_id:"supplier-1",product_id:"product-1",source_type:"supplier_feed",
       source_reference:"feed:offer-stale",observed_at:"2026-12-18T10:00:00.000Z",valid_until:"2026-12-22T10:00:00.000Z",
       price_minor:"12500",currency:"EUR",unit:"piece",tax_rate_percent:"19",tax_included:true,
