@@ -1,0 +1,80 @@
+import type { ConstructionMarketRepository } from "@/application/ports/ConstructionMarketRepository";
+import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import type { BimMaterialRequirement, ConstructionProduct, MarketOffer, Supplier } from "@/domain/market/ConstructionMarket";
+import { assertValidBimMaterialRequirement, validateMarketOffer } from "@/domain/market/ConstructionMarket";
+
+type Row = Record<string, unknown>;
+const json = <T>(v: unknown, fallback: T): T => v == null ? fallback : (typeof v === "string" ? JSON.parse(v) : v) as T;
+const iso = (v: unknown): string => v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString();
+const nullableIso = (v: unknown): string | null => v == null ? null : iso(v);
+const mapSupplier = (r: Row): Supplier => ({ id:String(r.id), legalName:String(r.legal_name), displayName:String(r.display_name), countryCode:String(r.country_code).trim(), website:r.website == null ? undefined : String(r.website), verificationStatus:r.verification_status as Supplier["verificationStatus"] });
+const mapProduct = (r: Row): ConstructionProduct => ({ id:String(r.id), manufacturer:String(r.manufacturer), name:String(r.name), sku:r.sku == null ? undefined : String(r.sku), category:String(r.category), description:r.description == null ? undefined : String(r.description), technicalAttributes:json(r.technical_attributes,{}), declaredUnit:String(r.declared_unit), certificates:json(r.certificates,[]) });
+const mapOffer = (r: Row): MarketOffer => ({ id:String(r.id), supplierId:String(r.supplier_id), productId:String(r.product_id), sourceType:r.source_type as MarketOffer["sourceType"], sourceReference:String(r.source_reference), observedAt:iso(r.observed_at), validUntil:nullableIso(r.valid_until), priceMinor:Number(r.price_minor), currency:String(r.currency).trim(), unit:String(r.unit), taxRatePercent:r.tax_rate_percent == null ? null : Number(r.tax_rate_percent), taxIncluded:Boolean(r.tax_included), availability:r.availability as MarketOffer["availability"], leadTimeDays:r.lead_time_days == null ? null : Number(r.lead_time_days), deliveryRegion:String(r.delivery_region), deliveryTerms:r.delivery_terms == null ? undefined : String(r.delivery_terms), verificationStatus:r.verification_status as MarketOffer["verificationStatus"] });
+const mapRequirement = (r: Row): BimMaterialRequirement => ({ id:String(r.id), ownerId:String(r.owner_id), projectId:String(r.project_id), modelRevisionId:String(r.model_revision_id), elementGlobalId:String(r.element_global_id), productCategory:String(r.product_category), specification:json(r.specification,{}), quantity:Number(r.quantity), unit:String(r.unit), requiredBy:nullableIso(r.required_by), status:r.status as BimMaterialRequirement["status"] });
+
+/** Durable PostgreSQL adapter for the single shared BUILDVERSE construction market. */
+export class PostgresConstructionMarketRepository implements ConstructionMarketRepository {
+  constructor(private readonly pool:BimSqlPool, private readonly now:()=>Date=()=>new Date()) {}
+  async listSuppliers(region?:string):Promise<Supplier[]> {
+    const c=await this.pool.connect(); try {
+      const r=await c.query<Row>(`SELECT DISTINCT s.* FROM buildverse_market_suppliers s JOIN buildverse_market_offers o ON o.supplier_id=s.id
+        WHERE s.verification_status='verified' AND o.publication_status='published' AND (o.valid_until IS NULL OR o.valid_until>$1)
+        AND ($2::text IS NULL OR o.delivery_region=$2) ORDER BY s.display_name,s.id`,[this.now(),region?.trim()||null]);
+      return r.rows.map(mapSupplier);
+    } finally { c.release(); }
+  }
+  async getProduct(id:string):Promise<ConstructionProduct|null> {
+    if(!id.trim()) throw new Error("Product id is required");
+    const c=await this.pool.connect(); try { const r=await c.query<Row>("SELECT * FROM buildverse_market_products WHERE id=$1 AND publication_status='published'",[id]); return r.rows[0]?mapProduct(r.rows[0]):null; } finally { c.release(); }
+  }
+  async searchProducts(query:string,category?:string):Promise<ConstructionProduct[]> {
+    const q=query.trim(); if(q.length<2)return [];
+    const c=await this.pool.connect(); try {
+      const r=await c.query<Row>(`SELECT * FROM buildverse_market_products WHERE publication_status='published'
+        AND to_tsvector('simple',manufacturer||' '||name||' '||category||' '||coalesce(sku,'')) @@ plainto_tsquery('simple',$1)
+        AND ($2::text IS NULL OR category=$2)
+        ORDER BY ts_rank(to_tsvector('simple',manufacturer||' '||name||' '||category||' '||coalesce(sku,'')),plainto_tsquery('simple',$1)) DESC,name LIMIT 100`,[q,category?.trim()||null]);
+      return r.rows.map(mapProduct);
+    } finally { c.release(); }
+  }
+  async listOffers(productId:string,region:string):Promise<MarketOffer[]> {
+    if(!productId.trim()||!region.trim())throw new Error("Product id and delivery region are required");
+    const c=await this.pool.connect(); try {
+      const r=await c.query<Row>(`SELECT o.* FROM buildverse_market_offers o
+        JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published'
+        JOIN buildverse_market_suppliers s ON s.id=o.supplier_id AND s.verification_status='verified'
+        WHERE o.product_id=$1 AND o.delivery_region=$2 AND o.publication_status='published'
+        AND (o.valid_until IS NULL OR o.valid_until>$3) ORDER BY o.observed_at DESC,o.price_minor ASC LIMIT 200`,[productId,region,this.now()]);
+      return r.rows.map(mapOffer).filter(x=>validateMarketOffer(x,{now:this.now().toISOString()}).length===0);
+    } finally { c.release(); }
+  }
+  async saveRequirement(input:BimMaterialRequirement):Promise<BimMaterialRequirement> {
+    assertValidBimMaterialRequirement(input); const c=await this.pool.connect();
+    try {
+      await c.query("BEGIN");
+      const membership=await c.query<{role:string}>(`SELECT role FROM buildverse_project_memberships
+        WHERE project_id=$1 AND user_id=$2 AND model_id IS NULL AND revoked_at IS NULL
+        ORDER BY CASE role WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'editor' THEN 2 ELSE 0 END DESC LIMIT 1 FOR UPDATE`,[input.projectId,input.ownerId]);
+      if(!membership.rows[0]||!["owner","admin","editor"].includes(membership.rows[0].role))throw new Error("Forbidden: project edit membership required");
+      const r=await c.query<Row>(`INSERT INTO buildverse_market_requirements
+        (id,owner_id,project_id,model_revision_id,element_global_id,product_category,specification,quantity,unit,required_by,status)
+        VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING RETURNING *`,
+        [input.id,input.ownerId,input.projectId,input.modelRevisionId,input.elementGlobalId,input.productCategory,JSON.stringify(input.specification),input.quantity,input.unit,input.requiredBy,input.status]);
+      if(!r.rows[0])throw new Error("Requirement id already exists; immutable requirement creation was not repeated");
+      await c.query(`INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details)
+        VALUES($1,$2,'market.requirement.created','market_requirement',$3,$4::jsonb)`,
+        [input.ownerId,input.projectId,input.id,JSON.stringify({modelRevisionId:input.modelRevisionId,elementGlobalId:input.elementGlobalId})]);
+      await c.query("COMMIT"); return mapRequirement(r.rows[0]);
+    } catch(e) { try{await c.query("ROLLBACK");}catch{/* preserve original */} throw e; } finally { c.release(); }
+  }
+  async listRequirements(ownerId:string,projectId:string,revisionId?:string):Promise<BimMaterialRequirement[]> {
+    if(!ownerId.trim()||!projectId.trim())throw new Error("Owner and project scope are required");
+    const c=await this.pool.connect(); try {
+      const r=await c.query<Row>(`SELECT r.* FROM buildverse_market_requirements r WHERE r.owner_id=$1 AND r.project_id=$2
+        AND ($3::text IS NULL OR r.model_revision_id=$3) AND EXISTS(SELECT 1 FROM buildverse_project_memberships m
+          WHERE m.project_id=r.project_id AND m.user_id=$1 AND m.model_id IS NULL AND m.revoked_at IS NULL)
+        ORDER BY r.created_at DESC,r.id`,[ownerId,projectId,revisionId??null]);
+      return r.rows.map(mapRequirement);
+    } finally { c.release(); }
+  }
+}
