@@ -5,6 +5,7 @@ import { PostgresConstructionMarketRepository } from "../market/PostgresConstruc
 import { PostgresBimProductAssignmentRepository, PostgresProductCatalogueSnapshotRepository, PostgresProcurementRequestRepository } from "../market/PostgresBimMarketDecisionRepository";
 import { createProjectRequestHandler } from "./createProjectRequestHandler";
 import { createMarketRequestHandler } from "./createMarketRequestHandler";
+import { createBimMarketDecisionRequestHandler } from "./createBimMarketDecisionRequestHandler";
 import { PostgresAccountCredentialVerifier, PostgresAuthRateLimiter, WebCryptoPasswordHashVerifier, type PasswordHashVerifier } from "./bim/PostgresAccountSecurity";
 import { PostgresBimRevisionAccessControl, PostgresBimSessionAuthenticator } from "./bim/PostgresBimAccessControl";
 import { PostgresBimSessionService } from "./bim/PostgresBimSessionService";
@@ -46,8 +47,12 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
   const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market });
+  const marketDecisionsHandler = createBimMarketDecisionRequestHandler({
+    authenticator: bimAuthenticator, assignments: bimProductAssignments,
+    reviews: bimProductAssignments, procurementRequests,
+  });
   return {
-    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler }),
+    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
     bimProductAssignments, productCatalogueSnapshots, procurementRequests,
   };

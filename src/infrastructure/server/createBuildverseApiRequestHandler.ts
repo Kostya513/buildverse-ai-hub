@@ -9,6 +9,7 @@ export interface BuildverseApiRequestHandlerOptions {
   memberships?: BuildverseApiRouteHandler;
   projects?: BuildverseApiRouteHandler;
   market?: BuildverseApiRouteHandler;
+  marketDecisions?: BuildverseApiRouteHandler;
 }
 
 /** Single API composition point. No fallback identities or authorization bypasses. */
