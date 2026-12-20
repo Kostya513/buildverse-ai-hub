@@ -23,6 +23,7 @@ export interface CreateBuildverseApiServerOptions {
   passwordHashes?: PasswordHashVerifier; checksum?: (bytes: Uint8Array) => Promise<string>;
   randomBytes?: (length: number) => Uint8Array; now?: () => Date; sessionTtlSeconds?: number;
   maxAuthAttempts?: number; authRateWindowSeconds?: number; maxSourceBytes?: number;
+  stroymaxProvider?: StroyMaxChatCompletionProvider | null;
 }
 const sha256Hex = async (value: string): Promise<string> => {
   if (!globalThis.crypto?.subtle) throw new Error("Web Crypto SHA-256 is required by the BUILDVERSE API runtime");

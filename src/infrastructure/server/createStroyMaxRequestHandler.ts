@@ -137,7 +137,7 @@ export const createStroyMaxRequestHandler = (options: StroyMaxRequestHandlerOpti
           } catch (error) {
             result = { error: error instanceof Error ? error.message : "Tool execution failed" };
           }
-          conversation.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
+          conversation.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) ?? "null" });
         }
       }
       return json({ code: "STROYMAX_TOOL_ROUND_LIMIT" }, 502);
