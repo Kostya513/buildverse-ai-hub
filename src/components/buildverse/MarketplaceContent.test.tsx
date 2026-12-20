@@ -20,7 +20,7 @@ vi.mock("@/infrastructure/http/HttpConstructionMarketRepository", () => ({
   MarketApiError: class extends Error { status = 401; },
 }));
 describe("MarketplaceContent", () => {
-  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
+  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
   it("loads project BIM requirements and allows an authorized user to approve a draft", async () => {
     const draft = { id: "r-1", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
       elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", productCategory: "concrete", specification: { strength: "C30" },
