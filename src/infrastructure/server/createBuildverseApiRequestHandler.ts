@@ -1,16 +1,42 @@
 import type { BimAuthRequestHandlerOptions } from "./bim/createBimAuthRequestHandler";
 import { createBimAuthRequestHandler } from "./bim/createBimAuthRequestHandler";
+
 export type BuildverseApiRouteHandler = (request: Request) => Promise<Response>;
-export interface BuildverseApiRequestHandlerOptions { auth:BuildverseApiRouteHandler; bim:BuildverseApiRouteHandler; memberships?:BuildverseApiRouteHandler; projects?:BuildverseApiRouteHandler }
+
+export interface BuildverseApiRequestHandlerOptions {
+  auth: BuildverseApiRouteHandler;
+  bim: BuildverseApiRouteHandler;
+  memberships?: BuildverseApiRouteHandler;
+  projects?: BuildverseApiRouteHandler;
+  market?: BuildverseApiRouteHandler;
+}
+
 /** Single API composition point. No fallback identities or authorization bypasses. */
-export const createBuildverseApiRequestHandler = (options:BuildverseApiRequestHandlerOptions):BuildverseApiRouteHandler=>async(request)=>{
- const path=new URL(request.url).pathname;
- if(path==="/api/v1/auth/login"||path==="/api/v1/auth/logout"||path==="/api/v1/auth/session")return options.auth(request);
- if(path==="/api/v1/bim"||path.startsWith("/api/v1/bim/"))return options.bim(request);
- if(path==="/api/v1/projects"||path.startsWith("/api/v1/projects/")){
-  if(path.includes("/memberships")&&options.memberships)return options.memberships(request);
-  if(options.projects)return options.projects(request);
- }
- return new Response(JSON.stringify({code:"API_ROUTE_NOT_FOUND",message:"API route not found."}),{status:404,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store, private"}});
+export const createBuildverseApiRequestHandler = (
+  options: BuildverseApiRequestHandlerOptions,
+): BuildverseApiRouteHandler => async (request) => {
+  const path = new URL(request.url).pathname;
+  if (path === "/api/v1/auth/login" || path === "/api/v1/auth/logout" || path === "/api/v1/auth/session") {
+    return options.auth(request);
+  }
+  if (path === "/api/v1/bim" || path.startsWith("/api/v1/bim/")) return options.bim(request);
+  if (path === "/api/v1/market" || path.startsWith("/api/v1/market/")) {
+    if (options.market) return options.market(request);
+  }
+  if (path === "/api/v1/projects" || path.startsWith("/api/v1/projects/")) {
+    if (path.includes("/memberships") && options.memberships) return options.memberships(request);
+    if (options.projects) return options.projects(request);
+  }
+  return new Response(JSON.stringify({ code: "API_ROUTE_NOT_FOUND", message: "API route not found." }), {
+    status: 404,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private" },
+  });
 };
-export const createBuildverseApiRequestHandlerFromAuthOptions=(authOptions:BimAuthRequestHandlerOptions,bim:BuildverseApiRouteHandler):BuildverseApiRouteHandler=>createBuildverseApiRequestHandler({auth:createBimAuthRequestHandler(authOptions),bim});
+
+export const createBuildverseApiRequestHandlerFromAuthOptions = (
+  authOptions: BimAuthRequestHandlerOptions,
+  bim: BuildverseApiRouteHandler,
+): BuildverseApiRouteHandler => createBuildverseApiRequestHandler({
+  auth: createBimAuthRequestHandler(authOptions),
+  bim,
+});

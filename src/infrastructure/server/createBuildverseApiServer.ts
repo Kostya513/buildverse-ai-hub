@@ -1,7 +1,9 @@
 import type { IfcParser } from "@/application/ports/IfcParser";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import { PostgresProjectRepository } from "./PostgresProjectRepository";
+import { PostgresConstructionMarketRepository } from "../market/PostgresConstructionMarketRepository";
 import { createProjectRequestHandler } from "./createProjectRequestHandler";
+import { createMarketRequestHandler } from "./createMarketRequestHandler";
 import { PostgresAccountCredentialVerifier, PostgresAuthRateLimiter, WebCryptoPasswordHashVerifier, type PasswordHashVerifier } from "./bim/PostgresAccountSecurity";
 import { PostgresBimRevisionAccessControl, PostgresBimSessionAuthenticator } from "./bim/PostgresBimAccessControl";
 import { PostgresBimSessionService } from "./bim/PostgresBimSessionService";
@@ -36,10 +38,12 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const bim = createBimRevisionServer({ pool: options.pool, authenticator: bimAuthenticator, accessControl, parser: options.parser, checksum: options.checksum, maxSourceBytes: options.maxSourceBytes });
   const memberships = new PostgresProjectMembershipService(options.pool);
   const projects = new PostgresProjectRepository(options.pool);
+  const market = new PostgresConstructionMarketRepository(options.pool, options.now);
   const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
+  const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market });
   return {
-    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler }),
-    revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects,
+    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler }),
+    revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
   };
 };

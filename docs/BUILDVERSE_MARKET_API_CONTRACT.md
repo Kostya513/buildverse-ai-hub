@@ -1,6 +1,6 @@
 # BUILDVERSE Shared Market API Contract
 
-**Status:** production integration contract; server implementation and end-to-end verification are not yet present.
+**Status:** authenticated market routes are composed into the production API server and covered by automated routing, authentication and repository tests. External supplier onboarding and live commercial provider integrations remain separate production work.
 
 ## Architectural placement
 
@@ -26,10 +26,10 @@ Base path: `/api/v1/market`.
 | GET | `/products?query={query}&category={category}` | Search the shared product catalogue |
 | GET | `/products/{productId}` | Read a product; 404 means not found |
 | GET | `/products/{productId}/offers?region={region}` | Current offers for product and delivery region |
-| POST | `/requirements` | Create/update a validated BIM material requirement |
+| POST | `/requirements` | Create a validated BIM material requirement; returns the persisted requirement |
 | GET | `/requirements?projectId={id}&modelRevisionId={id}` | List requirements for the authenticated tenant/project |
 
-The response body for successful reads is the corresponding domain object or array defined in `src/domain/market/ConstructionMarket.ts`. Successful requirement creation returns the persisted requirement (201 for creation, 200 for an idempotent update). A successful empty response may use 204.
+The response body for successful reads is the corresponding domain object or array defined in `src/domain/market/ConstructionMarket.ts`. Requirement creation returns the persisted requirement object with HTTP 201.
 
 Error shape:
 
@@ -50,4 +50,4 @@ This read/catalogue contract does not create orders, accept supplier quotes, cha
 
 ## Integration status
 
-The TypeScript HTTP adapter and contract are implemented, but no server routes, durable production database, supplier onboarding, payment/shipping integrations or real provider connection are included yet. A 404/503 from the API must surface as an error; it must not trigger local sample data.
+The shared market handler is mounted in the central API composition and uses the same PostgreSQL pool and authenticated session service as the BIM API. The browser HTTP adapter is implemented. Existing marketplace UI integration and end-to-end browser acceptance are the next stage; external supplier onboarding, live provider connections, payments, shipping and commercial operations are not yet claimed as complete.

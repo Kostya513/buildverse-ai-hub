@@ -88,7 +88,7 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
         if (!parsed.success) return json({ code: "MARKET_REQUIREMENT_INVALID", message: "BIM procurement requirement is invalid." }, 400);
         const requirement = { ...parsed.data, ownerId: identity.ownerId } as BimMaterialRequirement;
         assertValidBimMaterialRequirement(requirement);
-        return json({ requirement: await options.market.saveRequirement(requirement) }, 201);
+        return json(await options.market.saveRequirement(requirement), 201);
       }
 
       return json({ code: "MARKET_ROUTE_NOT_FOUND" }, 404);
