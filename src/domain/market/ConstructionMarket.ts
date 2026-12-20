@@ -45,10 +45,11 @@ export const validateProductCertificates = (certificates: ProductCertificate[]):
       issues.push(`${prefix} name is required`);
       return;
     }
-    if (certificate.issuer !== undefined && !certificate.issuer.trim()) issues.push(`${prefix} issuer cannot be empty`);
-    if (certificate.documentId !== undefined && !certificate.documentId.trim()) issues.push(`${prefix} document id cannot be empty`);
-    if (certificate.validFrom !== undefined && !isIsoDate(certificate.validFrom)) issues.push(`${prefix} validFrom must be an ISO timestamp`);
-    if (certificate.validUntil !== undefined && !isIsoDate(certificate.validUntil)) issues.push(`${prefix} validUntil must be an ISO timestamp`);
+    if (certificate.issuer !== undefined && (typeof certificate.issuer !== "string" || !certificate.issuer.trim())) issues.push(`${prefix} issuer must be a non-empty string`);
+    if (certificate.documentId !== undefined && (typeof certificate.documentId !== "string" || !certificate.documentId.trim())) issues.push(`${prefix} document id must be a non-empty string`);
+    if (certificate.validFrom !== undefined && (typeof certificate.validFrom !== "string" || !isIsoDate(certificate.validFrom))) issues.push(`${prefix} validFrom must be an ISO timestamp`);
+    if (certificate.validUntil !== undefined && (typeof certificate.validUntil !== "string" || !isIsoDate(certificate.validUntil))) issues.push(`${prefix} validUntil must be an ISO timestamp`);
+    if (certificate.evidenceSha256 !== undefined && (typeof certificate.evidenceSha256 !== "string" || !/^[a-f0-9]{64}$/.test(certificate.evidenceSha256))) issues.push(`${prefix} evidence SHA-256 must contain 64 lowercase hexadecimal characters`);
     if (certificate.validFrom && certificate.validUntil && isIsoDate(certificate.validFrom) && isIsoDate(certificate.validUntil) &&
       Date.parse(certificate.validUntil) <= Date.parse(certificate.validFrom)) {
       issues.push(`${prefix} validity must end after it begins`);

@@ -1,14 +1,21 @@
 import type { ConstructionMarketRepository } from "@/application/ports/ConstructionMarketRepository";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import type { BimMaterialRequirement, ConstructionProduct, MarketOffer, Supplier } from "@/domain/market/ConstructionMarket";
-import { assertValidBimMaterialRequirement, validateMarketOffer } from "@/domain/market/ConstructionMarket";
+import { assertValidBimMaterialRequirement, validateMarketOffer, validateProductCertificates } from "@/domain/market/ConstructionMarket";
 
 type Row = Record<string, unknown>;
 const json = <T>(v: unknown, fallback: T): T => v == null ? fallback : (typeof v === "string" ? JSON.parse(v) : v) as T;
 const iso = (v: unknown): string => v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString();
 const nullableIso = (v: unknown): string | null => v == null ? null : iso(v);
 const mapSupplier = (r: Row): Supplier => ({ id:String(r.id), legalName:String(r.legal_name), displayName:String(r.display_name), countryCode:String(r.country_code).trim(), website:r.website == null ? undefined : String(r.website), verificationStatus:r.verification_status as Supplier["verificationStatus"], verificationEvidenceReference:r.verification_evidence_reference == null ? null : String(r.verification_evidence_reference), verifiedAt:nullableIso(r.verified_at) });
-const mapProduct = (r: Row): ConstructionProduct => ({ id:String(r.id), manufacturer:String(r.manufacturer), name:String(r.name), sku:r.sku == null ? undefined : String(r.sku), category:String(r.category), description:r.description == null ? undefined : String(r.description), technicalAttributes:json(r.technical_attributes,{}), declaredUnit:String(r.declared_unit), certificates:json(r.certificates,[]) });
+const mapProduct = (r: Row): ConstructionProduct => {
+  const certificates = json<ConstructionProduct["certificates"]>(r.certificates, []);
+  const certificateIssues = validateProductCertificates(certificates);
+  if (certificateIssues.length) {
+    throw new Error(`Published product ${String(r.id)} has invalid certificate metadata: ${certificateIssues.join("; ")}`);
+  }
+  return { id:String(r.id), manufacturer:String(r.manufacturer), name:String(r.name), sku:r.sku == null ? undefined : String(r.sku), category:String(r.category), description:r.description == null ? undefined : String(r.description), technicalAttributes:json(r.technical_attributes,{}), declaredUnit:String(r.declared_unit), certificates };
+};
 const mapOffer = (r: Row): MarketOffer => ({ id:String(r.id), supplierId:String(r.supplier_id), productId:String(r.product_id), sourceType:r.source_type as MarketOffer["sourceType"], sourceReference:String(r.source_reference), observedAt:iso(r.observed_at), validUntil:nullableIso(r.valid_until), priceMinor:Number(r.price_minor), currency:String(r.currency).trim(), unit:String(r.unit), taxRatePercent:r.tax_rate_percent == null ? null : Number(r.tax_rate_percent), taxIncluded:Boolean(r.tax_included), availability:r.availability as MarketOffer["availability"], leadTimeDays:r.lead_time_days == null ? null : Number(r.lead_time_days), deliveryRegion:String(r.delivery_region), deliveryTerms:r.delivery_terms == null ? undefined : String(r.delivery_terms), verificationStatus:r.verification_status as MarketOffer["verificationStatus"], evidenceUri:r.evidence_uri == null ? null : String(r.evidence_uri), evidenceDocumentId:r.evidence_document_id == null ? null : String(r.evidence_document_id), evidenceSha256:r.evidence_sha256 == null ? null : String(r.evidence_sha256), revokedAt:nullableIso(r.revoked_at), revocationReason:r.revocation_reason == null ? null : String(r.revocation_reason) });
 const mapRequirement = (r: Row): BimMaterialRequirement => ({ id:String(r.id), ownerId:String(r.owner_id), projectId:String(r.project_id), modelRevisionId:String(r.model_revision_id), elementGlobalId:String(r.element_global_id), productCategory:String(r.product_category), specification:json(r.specification,{}), quantity:Number(r.quantity), unit:String(r.unit), requiredBy:nullableIso(r.required_by), status:r.status as BimMaterialRequirement["status"] });
 

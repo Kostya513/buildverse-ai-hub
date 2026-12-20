@@ -48,6 +48,21 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(()=>new PostgresConstructionMarketRepository(pool,()=>new Date(),Number.NaN)).toThrow("positive finite duration");
   });
 
+
+  it("fails closed when a published product contains invalid certificate metadata", async () => {
+    const invalidProduct = {
+      id:"product-invalid",manufacturer:"Manufacturer",name:"Product",category:"concrete",
+      technical_attributes:{},declared_unit:"m3",
+      certificates:[{name:"CE declaration",validFrom:"2027-01-01T00:00:00.000Z",
+        validUntil:"2026-01-01T00:00:00.000Z",evidenceSha256:"invalid"}],
+    };
+    const query=vi.fn(async () => ({rows:[invalidProduct],rowCount:1}));
+    const {pool}=makePool(query);
+    const repository=new PostgresConstructionMarketRepository(pool);
+    await expect(repository.getProduct("product-invalid")).rejects.toThrow("invalid certificate metadata");
+    await expect(repository.searchProducts("concrete")).rejects.toThrow("invalid certificate metadata");
+  });
+
   it("creates a project-scoped BIM requirement and its audit event in one transaction", async () => {
     const calls:string[]=[];
     const query=vi.fn(async (sql:string) => {
