@@ -54,14 +54,14 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
         return json(await options.market.searchProducts(query, category));
       }
 
-      const offerMatch = path.match(/^\\/api\\/v1\\/market\\/products\\/([^/]+)\\/offers$/);
+      const offerMatch = path.match(/^\/api\/v1\/market\/products\/([^/]+)\/offers$/);
       if (offerMatch && request.method === "GET") {
         const region = url.searchParams.get("region")?.trim() ?? "";
         if (!region) return json({ code: "MARKET_REGION_REQUIRED" }, 400);
         return json(await options.market.listOffers(decodeURIComponent(offerMatch[1]), region));
       }
 
-      const productMatch = path.match(/^\\/api\\/v1\\/market\\/products\\/([^/]+)$/);
+      const productMatch = path.match(/^\/api\/v1\/market\/products\/([^/]+)$/);
       if (productMatch && request.method === "GET") {
         const product = await options.market.getProduct(decodeURIComponent(productMatch[1]));
         return product ? json(product) : json({ code: "MARKET_PRODUCT_NOT_FOUND" }, 404);
