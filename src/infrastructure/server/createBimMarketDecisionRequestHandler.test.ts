@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBimMarketDecisionRequestHandler } from "./createBimMarketDecisionRequestHandler";
 
-const harness = (authenticated = true) => {
-  const assignments = { list: vi.fn(async () => [{ id: "assignment-1" }]), getById: vi.fn(async () => null), create: vi.fn(async (value: unknown) => value) };
+const harness = (authenticated = true, assignmentRecord: unknown = null) => {
+  const assignments = { list: vi.fn(async () => [{ id: "assignment-1" }]), getById: vi.fn(async () => assignmentRecord), create: vi.fn(async (value: unknown) => value) };
   const reviews = { listAuditEvents: vi.fn(async () => []), commitDecision: vi.fn(async (value: { assignment: unknown }) => value.assignment) };
   const procurementRequests = {
     list: vi.fn(async () => [{ id: "rfq-1" }]),
