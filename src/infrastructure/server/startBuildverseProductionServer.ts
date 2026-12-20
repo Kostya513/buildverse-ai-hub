@@ -3,6 +3,7 @@ import { createPostgresBimSqlPool } from "@/infrastructure/bim/createPostgresBim
 import { createNodeWebIfcParser } from "@/infrastructure/bim/createNodeWebIfcParser";
 import { readPostgresDatabaseConfig } from "./PostgresDatabaseConfig";
 import { startBuildverseApiServer, type RunningBuildverseApi } from "./startBuildverseApiServer";
+import { OpenAICompatibleStroyMaxProvider } from "@/infrastructure/llm/OpenAICompatibleStroyMaxProvider";
 
 export interface BuildverseProductionEnvironment extends Record<string, string | undefined> {
   BUILDVERSE_DATABASE_URL?: string;
@@ -11,6 +12,9 @@ export interface BuildverseProductionEnvironment extends Record<string, string |
   BUILDVERSE_TRUSTED_PROXY_ADDRESSES?: string;
   BUILDVERSE_HTTP_HOST?: string;
   BUILDVERSE_HTTP_PORT?: string;
+  BUILDVERSE_STROYMAX_API_BASE_URL?: string;
+  BUILDVERSE_STROYMAX_API_KEY?: string;
+  BUILDVERSE_STROYMAX_MODEL?: string;
 }
 
 export interface BuildverseProductionConfig {
@@ -20,6 +24,7 @@ export interface BuildverseProductionConfig {
   trustedProxyAddresses: string[];
   host: string;
   port: number;
+  stroymaxModel: { baseUrl: string; apiKey: string; model: string } | null;
 }
 
 export const readBuildverseProductionConfig = (env: BuildverseProductionEnvironment): BuildverseProductionConfig => {
@@ -41,6 +46,22 @@ export const readBuildverseProductionConfig = (env: BuildverseProductionEnvironm
   if (trustedProxyAddresses.length === 0) {
     throw new Error("BUILDVERSE_TRUSTED_PROXY_ADDRESSES must identify the trusted immediate reverse proxy in production");
   }
+  const stroymaxValues = [env.BUILDVERSE_STROYMAX_API_BASE_URL, env.BUILDVERSE_STROYMAX_API_KEY, env.BUILDVERSE_STROYMAX_MODEL];
+  const configuredStroyMaxValues = stroymaxValues.filter((value) => Boolean(value?.trim())).length;
+  if (configuredStroyMaxValues !== 0 && configuredStroyMaxValues !== 3) {
+    throw new Error("BUILDVERSE_STROYMAX_API_BASE_URL, BUILDVERSE_STROYMAX_API_KEY and BUILDVERSE_STROYMAX_MODEL must be configured together");
+  }
+  const stroymaxModel = configuredStroyMaxValues === 3 ? {
+    baseUrl: env.BUILDVERSE_STROYMAX_API_BASE_URL!.trim(),
+    apiKey: env.BUILDVERSE_STROYMAX_API_KEY!.trim(),
+    model: env.BUILDVERSE_STROYMAX_MODEL!.trim(),
+  } : null;
+  if (stroymaxModel) {
+    const endpoint = new URL(stroymaxModel.baseUrl);
+    if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw new Error("BUILDVERSE_STROYMAX_API_BASE_URL must be an HTTPS URL without credentials, query or fragment");
+    }
+  }
   return {
     database,
     expectedOrigin,
@@ -48,6 +69,7 @@ export const readBuildverseProductionConfig = (env: BuildverseProductionEnvironm
     trustedProxyAddresses,
     host: env.BUILDVERSE_HTTP_HOST?.trim() || "127.0.0.1",
     port,
+    stroymaxModel,
   };
 };
 
@@ -75,6 +97,7 @@ export const startBuildverseProductionServer = async (
       parser: createNodeWebIfcParser({ wasmDirectory: config.wasmDirectory }),
       expectedOrigin: config.expectedOrigin,
       trustedProxyAddresses: config.trustedProxyAddresses,
+      stroymaxProvider: config.stroymaxModel ? new OpenAICompatibleStroyMaxProvider(config.stroymaxModel) : null,
       host: config.host,
       port: config.port,
     });

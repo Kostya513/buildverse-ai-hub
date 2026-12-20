@@ -6,6 +6,8 @@ import { PostgresBimProductAssignmentRepository, PostgresProductCatalogueSnapsho
 import { createProjectRequestHandler } from "./createProjectRequestHandler";
 import { createMarketRequestHandler } from "./createMarketRequestHandler";
 import { createBimMarketDecisionRequestHandler } from "./createBimMarketDecisionRequestHandler";
+import type { StroyMaxChatCompletionProvider } from "@/application/ports/StroyMaxChatCompletionProvider";
+import { createStroyMaxRequestHandler } from "./createStroyMaxRequestHandler";
 import { PostgresAccountCredentialVerifier, PostgresAuthRateLimiter, WebCryptoPasswordHashVerifier, type PasswordHashVerifier } from "./bim/PostgresAccountSecurity";
 import { PostgresBimRevisionAccessControl, PostgresBimSessionAuthenticator } from "./bim/PostgresBimAccessControl";
 import { PostgresBimSessionService } from "./bim/PostgresBimSessionService";
@@ -47,13 +49,14 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
   const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market });
+  const stroymaxHandler = createStroyMaxRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, market, provider: options.stroymaxProvider ?? null, now: options.now });
   const marketDecisionsHandler = createBimMarketDecisionRequestHandler({
     authenticator: bimAuthenticator, pool: options.pool, market,
     assignments: bimProductAssignments, reviews: bimProductAssignments,
     catalogue: productCatalogueSnapshots, procurementRequests,
   });
   return {
-    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler }),
+    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, stroymax: stroymaxHandler }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
     bimProductAssignments, productCatalogueSnapshots, procurementRequests,
   };

@@ -58,6 +58,22 @@ describe("createBuildverseApiRequestHandler", () => {
     expect(bim).not.toHaveBeenCalled();
     expect(market).not.toHaveBeenCalled();
   });
+  it("dispatches the StroyMax chat endpoint to the agent handler", async () => {
+    const stroymax = vi.fn(async () => new Response("agent", { status: 200 }));
+    const handler = createBuildverseApiRequestHandler({ auth: async () => new Response("auth"), bim: async () => new Response("bim"), stroymax });
+    const response = await handler(new Request("https://buildverse.test/api/v1/agent/stroymax/chat", { method: "POST" }));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("agent");
+    expect(stroymax).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns an explicit unavailable response when StroyMax is not configured", async () => {
+    const handler = createBuildverseApiRequestHandler({ auth: async () => new Response("auth"), bim: async () => new Response("bim") });
+    const response = await handler(new Request("https://buildverse.test/api/v1/agent/stroymax/chat", { method: "POST" }));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ code: "STROYMAX_NOT_CONFIGURED" });
+  });
+
   it("dispatches BIM market assignments and procurement routes to the decision handler before the catalogue handler", async () => {
     const auth = vi.fn(async () => new Response("auth"));
     const bim = vi.fn(async () => new Response("bim"));

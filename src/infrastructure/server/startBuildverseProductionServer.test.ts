@@ -18,6 +18,7 @@ describe("BUILDVERSE production runtime configuration", () => {
       host: "127.0.0.1",
       port: 3000,
       database: { ssl: true },
+      stroymaxModel: null,
     });
   });
 
@@ -31,6 +32,12 @@ describe("BUILDVERSE production runtime configuration", () => {
 
   it("rejects missing trusted proxy configuration", () => {
     expect(() => readBuildverseProductionConfig({ ...validEnvironment, BUILDVERSE_TRUSTED_PROXY_ADDRESSES: "" })).toThrow(/trusted immediate reverse proxy/);
+  });
+
+  it("requires all StroyMax provider settings together and validates secure endpoints", () => {
+    expect(() => readBuildverseProductionConfig({ ...validEnvironment, BUILDVERSE_STROYMAX_API_KEY: "secret" })).toThrow(/configured together/);
+    expect(() => readBuildverseProductionConfig({ ...validEnvironment, BUILDVERSE_STROYMAX_API_BASE_URL: "http://model.internal", BUILDVERSE_STROYMAX_API_KEY: "secret", BUILDVERSE_STROYMAX_MODEL: "model-x" })).toThrow(/HTTPS URL/);
+    expect(readBuildverseProductionConfig({ ...validEnvironment, BUILDVERSE_STROYMAX_API_BASE_URL: "https://api.example/v1", BUILDVERSE_STROYMAX_API_KEY: "secret", BUILDVERSE_STROYMAX_MODEL: "model-x" }).stroymaxModel).toEqual({ baseUrl: "https://api.example/v1", apiKey: "secret", model: "model-x" });
   });
 
   it("rejects invalid HTTP ports", () => {
