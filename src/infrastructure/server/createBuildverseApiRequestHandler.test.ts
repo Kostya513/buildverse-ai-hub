@@ -58,4 +58,19 @@ describe("createBuildverseApiRequestHandler", () => {
     expect(bim).not.toHaveBeenCalled();
     expect(market).not.toHaveBeenCalled();
   });
+  it("dispatches BIM market assignments and procurement routes to the decision handler before the catalogue handler", async () => {
+    const auth = vi.fn(async () => new Response("auth"));
+    const bim = vi.fn(async () => new Response("bim"));
+    const market = vi.fn(async () => new Response("catalogue"));
+    const marketDecisions = vi.fn(async () => new Response("decision", { status: 201 }));
+    const handler = createBuildverseApiRequestHandler({ auth, bim, market, marketDecisions });
+    const assignment = await handler(new Request("https://buildverse.test/api/v1/market/bim-assignments?projectId=p1"));
+    expect(assignment.status).toBe(201);
+    expect(await assignment.text()).toBe("decision");
+    const rfq = await handler(new Request("https://buildverse.test/api/v1/market/procurement-requests?projectId=p1"));
+    expect(rfq.status).toBe(201);
+    expect(marketDecisions).toHaveBeenCalledTimes(2);
+    expect(market).not.toHaveBeenCalled();
+  });
+
 });
