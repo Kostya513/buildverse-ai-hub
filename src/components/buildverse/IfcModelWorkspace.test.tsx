@@ -104,6 +104,8 @@ describe("IfcModelWorkspace server project integration", () => {
       expect(screen.queryByText("old-project.ifc")).not.toBeInTheDocument();
     });
     expect(mocks.listModels).toHaveBeenCalledWith("account-1", "project-server-2");
+    expect(screen.getByRole("button", { name: "Загрузить IFC" })).toBeEnabled();
+    expect(screen.queryByRole("status")).not.toHaveTextContent("Проверка IFC-файла");
   });
 
   it("does not request server BIM data when no project is selected", async () => {

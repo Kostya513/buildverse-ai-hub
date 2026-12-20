@@ -54,6 +54,9 @@ const IfcModelWorkspace = () => {
     let cancelled = false;
     projectContextGenerationRef.current += 1;
     setSaving(false);
+    setBusy(false);
+    setProgress(null);
+    setRestoring(false);
     setError(null);
     modelIdRef.current = globalThis.crypto.randomUUID();
     revisionIdRef.current = null;
