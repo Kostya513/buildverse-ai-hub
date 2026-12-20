@@ -59,6 +59,18 @@ describe("construction market domain invariants", () => {
     ]));
   });
 
+  it("rejects offers without a validity deadline or supplier-level confirmation", () => {
+    expect(validateMarketOffer(offer({ validUntil: null }))).toContain("Published offer must have an explicit validity deadline");
+    expect(validateMarketOffer(offer({ verificationStatus: "source_confirmed" }))).toContain("Published offer requires supplier or transaction verification");
+  });
+
+  it("rejects future and stale observations", () => {
+    expect(validateMarketOffer(offer({ observedAt: "2026-12-21T00:00:00.000Z" }), { now: "2026-12-20T12:00:00.000Z" }))
+      .toContain("Offer observedAt cannot be in the future");
+    expect(validateMarketOffer(offer(), { now: "2026-12-20T12:00:00.000Z", maxObservationAgeMs: 1000 }))
+      .toContain("Offer observation is stale");
+  });
+
   it("flags expired offers instead of presenting them as current", () => {
     expect(validateMarketOffer(offer(), { now: "2027-01-01T00:00:00.000Z" })).toContain("Offer is expired");
   });

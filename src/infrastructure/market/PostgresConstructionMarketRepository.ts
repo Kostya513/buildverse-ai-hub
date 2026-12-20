@@ -18,7 +18,9 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
   async listSuppliers(region?:string):Promise<Supplier[]> {
     const c=await this.pool.connect(); try {
       const r=await c.query<Row>(`SELECT DISTINCT s.* FROM buildverse_market_suppliers s JOIN buildverse_market_offers o ON o.supplier_id=s.id
-        WHERE s.verification_status='verified' AND o.publication_status='published' AND (o.valid_until IS NULL OR o.valid_until>$1)
+        WHERE s.verification_status='verified' AND o.publication_status='published'
+        AND o.verification_status IN ('supplier_confirmed','transaction_verified')
+        AND o.valid_until IS NOT NULL AND o.valid_until>$1 AND o.observed_at<=$1
         AND ($2::text IS NULL OR o.delivery_region=$2) ORDER BY s.display_name,s.id`,[this.now(),region?.trim()||null]);
       return r.rows.map(mapSupplier);
     } finally { c.release(); }
@@ -44,7 +46,9 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
         JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published'
         JOIN buildverse_market_suppliers s ON s.id=o.supplier_id AND s.verification_status='verified'
         WHERE o.product_id=$1 AND o.delivery_region=$2 AND o.publication_status='published'
-        AND (o.valid_until IS NULL OR o.valid_until>$3) ORDER BY o.observed_at DESC,o.price_minor ASC LIMIT 200`,[productId,region,this.now()]);
+        AND o.verification_status IN ('supplier_confirmed','transaction_verified')
+        AND o.valid_until IS NOT NULL AND o.valid_until>$3 AND o.observed_at<=$3
+        ORDER BY o.observed_at DESC,o.price_minor ASC LIMIT 200`,[productId,region,this.now()]);
       return r.rows.map(mapOffer).filter(x=>validateMarketOffer(x,{now:this.now().toISOString()}).length===0);
     } finally { c.release(); }
   }

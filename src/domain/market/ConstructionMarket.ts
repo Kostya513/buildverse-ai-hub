@@ -76,13 +76,25 @@ export const validateMarketOffer = (
   if (!offer.productId.trim()) issues.push("Product id is required");
   if (!offer.sourceReference.trim()) issues.push("Offer source reference is required");
   if (!isIsoDate(offer.observedAt)) issues.push("Offer observedAt must be an ISO timestamp");
-  if (offer.validUntil !== null && !isIsoDate(offer.validUntil)) issues.push("Offer validUntil must be an ISO timestamp or null");
+  if (!offer.validUntil) issues.push("Published offer must have an explicit validity deadline");
+  if (offer.validUntil !== null && !isIsoDate(offer.validUntil)) issues.push("Offer validUntil must be an ISO timestamp");
   if (offer.validUntil && isIsoDate(offer.validUntil) && isIsoDate(offer.observedAt) &&
-      Date.parse(offer.validUntil) < Date.parse(offer.observedAt)) {
-    issues.push("Offer validity cannot end before it was observed");
+      Date.parse(offer.validUntil) <= Date.parse(offer.observedAt)) {
+    issues.push("Offer validity must end after it was observed");
   }
-  if (context.now && isIsoDate(offer.validUntil ?? "") && Date.parse(offer.validUntil!) < Date.parse(context.now)) {
+  if (context.now && isIsoDate(context.now) && isIsoDate(offer.observedAt) &&
+      Date.parse(offer.observedAt) > Date.parse(context.now)) {
+    issues.push("Offer observedAt cannot be in the future");
+  }
+  if (context.now && isIsoDate(offer.validUntil ?? "") && Date.parse(offer.validUntil!) <= Date.parse(context.now)) {
     issues.push("Offer is expired");
+  }
+  if (context.now && context.maxObservationAgeMs !== undefined && isIsoDate(offer.observedAt) &&
+      Date.parse(context.now) - Date.parse(offer.observedAt) > context.maxObservationAgeMs) {
+    issues.push("Offer observation is stale");
+  }
+  if (!["supplier_confirmed", "transaction_verified"].includes(offer.verificationStatus)) {
+    issues.push("Published offer requires supplier or transaction verification");
   }
   if (!Number.isSafeInteger(offer.priceMinor) || offer.priceMinor < 0) issues.push("Offer priceMinor must be a non-negative safe integer");
   if (!/^[A-Z]{3}$/.test(offer.currency)) issues.push("Offer currency must be an ISO 4217 code");
