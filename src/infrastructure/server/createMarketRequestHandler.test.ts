@@ -71,6 +71,16 @@ describe("shared construction market HTTP API", () => {
     expect(r.status).toBe(403);
   });
 
+  it("returns an offer-specific conflict when an offer was already revoked", async () => {
+    const h=harness();
+    vi.mocked(h.market.revokeOffer).mockRejectedValueOnce(new Error("Market offer revocation conflict"));
+    const r=await h.handler(new Request("https://buildverse.test/api/v1/market/offers/offer-1/revoke",{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"Withdrawn"}),
+    }));
+    expect(r.status).toBe(409);
+    await expect(r.json()).resolves.toMatchObject({code:"MARKET_OFFER_REVOCATION_CONFLICT"});
+  });
+
   it("rejects malformed supplier offer revocation requests before repository access", async () => {
     const h=harness();
     const r=await h.handler(new Request("https://buildverse.test/api/v1/market/offers/offer-1/revoke",{

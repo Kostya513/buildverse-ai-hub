@@ -107,6 +107,7 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message.startsWith("Forbidden:")) return json({ code: "FORBIDDEN", message: "Project or supplier access denied." }, 403);
+      if (/Market offer revocation conflict/i.test(message)) return json({ code: "MARKET_OFFER_REVOCATION_CONFLICT", message: "The offer is no longer published or has already been revoked." }, 409);
       if (/already exists|conflict/i.test(message)) return json({ code: "MARKET_REQUIREMENT_CONFLICT", message: "Market operation conflicted with an existing state." }, 409);
       if (error instanceof z.ZodError || /required|valid IFC|positive finite/i.test(message)) {
         return json({ code: "MARKET_REQUEST_INVALID", message: "Market request data is invalid." }, 400);
