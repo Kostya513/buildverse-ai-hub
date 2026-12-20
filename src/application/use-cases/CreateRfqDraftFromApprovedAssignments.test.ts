@@ -83,6 +83,7 @@ const setup = (overrides: {
     getProduct: async () => overrides.savedProduct === undefined ? product : overrides.savedProduct,
     searchProducts: async () => [product],
     listOffers: async () => overrides.savedOffer === undefined ? [offer] : (overrides.savedOffer ? [overrides.savedOffer] : []),
+    revokeOffer: async () => undefined,
     saveRequirement: async (value) => value,
     listRequirements: async () => overrides.savedRequirement === undefined ? [requirement] : (overrides.savedRequirement ? [overrides.savedRequirement] : []),
   };
