@@ -23,7 +23,7 @@ export class PostgresBimProductAssignmentRepository implements BimProductAssignm
  constructor(private readonly pool:BimSqlPool){}
  async create(a:BimProductAssignment):Promise<BimProductAssignment>{
   assertValidBimProductAssignment(a);if(a.status!=="proposed")throw new Error("Only proposed BIM assignments can be created");
-  const c=await this.pool.connect();try{await c.query("BEGIN");await assertEditor(c,a.ownerId,a.projectId);
+  const c=await this.pool.connect();try{await c.query("BEGIN");await assertEditor(c,a.proposedBy,a.projectId);
    const r=await c.query<Row>(`INSERT INTO buildverse_bim_product_assignments(id,owner_id,project_id,model_revision_id,requirement_id,product_id,specification_snapshot_id,market_offer_id,supplier_id,status,assignment_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'proposed',$10::jsonb) RETURNING assignment_json`,
    [a.id,a.ownerId,a.projectId,a.modelRevisionId,a.requirementId,a.productId,a.specificationSnapshotId,a.marketOfferId,a.supplierId,JSON.stringify(a)]);
    await c.query(`INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details) VALUES($1,$2,'market.bim_assignment.proposed','bim_product_assignment',$3,$4::jsonb)`,[a.proposedBy,a.projectId,a.id,JSON.stringify({requirementId:a.requirementId,productId:a.productId,offerId:a.marketOfferId})]);
@@ -39,7 +39,7 @@ export class PostgresBimProductAssignmentRepository implements BimProductAssignm
  async commitDecision(input:{assignment:BimProductAssignment;expectedStatus:"proposed";auditEvent:BimProductAssignmentAuditEvent}):Promise<BimProductAssignment>{
   const a=input.assignment,e=input.auditEvent;assertValidBimProductAssignment(a);
   if(e.assignmentId!==a.id||e.ownerId!==a.ownerId||e.projectId!==a.projectId||e.resultingStatus!==a.status||e.previousStatus!=="proposed")throw new Error("Review assignment and audit event do not describe the same transition");
-  const c=await this.pool.connect();try{await c.query("BEGIN");await assertEditor(c,a.ownerId,a.projectId);
+  const c=await this.pool.connect();try{await c.query("BEGIN");await assertEditor(c,e.actorId,a.projectId);
    const r=await c.query(`UPDATE buildverse_bim_product_assignments SET status=$4,assignment_json=$5::jsonb,updated_at=now() WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND status=$6 RETURNING id`,[a.id,a.ownerId,a.projectId,a.status,JSON.stringify(a),input.expectedStatus]);
    if(r.rowCount!==1)throw new Error("BIM product assignment changed; expected proposed status (concurrent review)");
    await c.query(`INSERT INTO buildverse_bim_product_assignment_audit_events(id,owner_id,project_id,assignment_id,actor_id,decision,reason,occurred_at,previous_status,resulting_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[e.id,e.ownerId,e.projectId,e.assignmentId,e.actorId,e.decision,e.reason,e.occurredAt,e.previousStatus,e.resultingStatus]);
@@ -62,7 +62,7 @@ export class PostgresProcurementRequestRepository implements ProcurementRequestR
  constructor(private readonly pool:BimSqlPool){}
  async createDraft(r:ProcurementRequest):Promise<ProcurementRequest>{
   if(r.status!=="draft"||r.sentAt!==null||!r.lines.length)throw new Error("Only non-empty unsent RFQ drafts can be persisted");scope(r.ownerId,r.projectId);
-  const c=await this.pool.connect();try{await c.query("BEGIN");await assertEditor(c,r.ownerId,r.projectId);
+  const c=await this.pool.connect();try{await c.query("BEGIN");await assertEditor(c,r.createdBy,r.projectId);
    const saved=await c.query<Row>(`INSERT INTO buildverse_procurement_requests(id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json) VALUES($1,$2,$3,$4,'draft',$5,$6,$7::jsonb) RETURNING request_json`,[r.id,r.ownerId,r.projectId,r.supplierId,r.createdAt,r.createdBy,JSON.stringify(r)]);
    await c.query(`INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details) VALUES($1,$2,'market.rfq.draft_created','procurement_request',$3,$4::jsonb)`,[r.createdBy,r.projectId,r.id,JSON.stringify({supplierId:r.supplierId,lineCount:r.lines.length})]);
    await c.query("COMMIT");return request(saved.rows[0]);
