@@ -60,14 +60,17 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
     const now=this.now();
     const oldestAcceptedObservation=new Date(now.getTime()-this.maxObservationAgeMs);
     const c=await this.pool.connect(); try {
-      const r=await c.query<Row>(`SELECT o.* FROM buildverse_market_offers o
+      const r=await c.query<Row>(`SELECT o.*,p.declared_unit AS product_declared_unit FROM buildverse_market_offers o
         JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published'
         JOIN buildverse_market_suppliers s ON s.id=o.supplier_id AND s.verification_status='verified'
         WHERE o.product_id=$1 AND o.delivery_region=$2 AND o.publication_status='published'
         AND o.verification_status IN ('supplier_confirmed','transaction_verified')
         AND o.valid_until IS NOT NULL AND o.valid_until>$3 AND o.observed_at<=$3 AND o.observed_at>=$4 AND o.revoked_at IS NULL
         ORDER BY o.observed_at DESC,o.price_minor ASC LIMIT 200`,[productId,region,now,oldestAcceptedObservation]);
-      return r.rows.map(mapOffer).filter(x=>validateMarketOffer(x,{now:now.toISOString(),maxObservationAgeMs:this.maxObservationAgeMs}).length===0);
+      return r.rows
+        .filter(row=>String(row.unit).trim()===String(row.product_declared_unit).trim())
+        .map(mapOffer)
+        .filter(x=>validateMarketOffer(x,{now:now.toISOString(),maxObservationAgeMs:this.maxObservationAgeMs}).length===0);
     } finally { c.release(); }
   }
   async saveRequirement(input:BimMaterialRequirement):Promise<BimMaterialRequirement> {

@@ -10,7 +10,7 @@ const makePool = (query: (sql:string, values?:readonly unknown[])=>Promise<{rows
 describe("PostgresConstructionMarketRepository", () => {
   it("returns only published offers from verified suppliers and excludes expired offers", async () => {
     const query=vi.fn(async (sql:string, _values?:readonly unknown[]) => sql.includes("SELECT o.*") ? { rows:[{
-      id:"offer-1",supplier_id:"supplier-1",product_id:"product-1",source_type:"supplier_feed",
+      id:"offer-1",supplier_id:"supplier-1",product_id:"product-1",product_declared_unit:"piece",source_type:"supplier_feed",
       source_reference:"feed:offer-1",observed_at:"2026-12-20T10:00:00.000Z",valid_until:"2026-12-21T10:00:00.000Z",
       price_minor:"12500",currency:"EUR",unit:"piece",tax_rate_percent:"19",tax_included:true,
       availability:"in_stock",lead_time_days:2,delivery_region:"DE-HE",delivery_terms:"DAP",
@@ -28,9 +28,25 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(query.mock.calls[0][1]?.[3]).toEqual(new Date("2026-12-19T12:00:00.000Z"));
   });
 
+
+  it("does not expose offers whose commercial unit differs from the canonical product unit", async () => {
+    const query=vi.fn(async (sql:string) => sql.includes("SELECT o.*") ? {rows:[{
+      id:"offer-unit-mismatch",supplier_id:"supplier-1",product_id:"product-1",product_declared_unit:"m3",
+      source_type:"supplier_feed",source_reference:"feed:offer-unit-mismatch",
+      observed_at:"2026-12-20T10:00:00.000Z",valid_until:"2026-12-21T10:00:00.000Z",
+      price_minor:"12500",currency:"EUR",unit:"piece",tax_rate_percent:"19",tax_included:true,
+      availability:"in_stock",lead_time_days:2,delivery_region:"DE-HE",
+      verification_status:"supplier_confirmed",revoked_at:null,
+    }],rowCount:1}:{rows:[],rowCount:0});
+    const {pool}=makePool(query);
+    const repository=new PostgresConstructionMarketRepository(pool,()=>new Date("2026-12-20T12:00:00.000Z"));
+    expect(await repository.listOffers("product-1","DE-HE")).toEqual([]);
+    expect(query.mock.calls[0][0]).toContain("p.declared_unit AS product_declared_unit");
+  });
+
   it("rejects stale offer observations using the configured freshness window", async () => {
     const query=vi.fn(async (sql:string, _values?:readonly unknown[]) => sql.includes("SELECT o.*") ? {rows:[{
-      id:"offer-stale",supplier_id:"supplier-1",product_id:"product-1",source_type:"supplier_feed",
+      id:"offer-stale",supplier_id:"supplier-1",product_id:"product-1",product_declared_unit:"piece",source_type:"supplier_feed",
       source_reference:"feed:offer-stale",observed_at:"2026-12-18T10:00:00.000Z",valid_until:"2026-12-22T10:00:00.000Z",
       price_minor:"12500",currency:"EUR",unit:"piece",tax_rate_percent:"19",tax_included:true,
       availability:"in_stock",lead_time_days:2,delivery_region:"DE-HE",delivery_terms:"DAP",

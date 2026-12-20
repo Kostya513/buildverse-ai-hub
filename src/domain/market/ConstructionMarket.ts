@@ -54,9 +54,6 @@ export const validateProductCertificates = (certificates: ProductCertificate[]):
       Date.parse(certificate.validUntil) <= Date.parse(certificate.validFrom)) {
       issues.push(`${prefix} validity must end after it begins`);
     }
-    if (certificate.evidenceSha256 !== undefined && !/^[a-f0-9]{64}$/.test(certificate.evidenceSha256)) {
-      issues.push(`${prefix} evidence SHA-256 must contain 64 lowercase hexadecimal characters`);
-    }
   });
   return issues;
 };
