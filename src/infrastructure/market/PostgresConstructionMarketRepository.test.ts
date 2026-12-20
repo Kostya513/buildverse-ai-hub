@@ -24,6 +24,7 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(query.mock.calls[0][0]).toContain("s.verification_status='verified'");
     expect(query.mock.calls[0][0]).toContain("o.publication_status='published'");
     expect(query.mock.calls[0][0]).toContain("o.observed_at>=$4");
+    expect(query.mock.calls[0][0]).toContain("o.revoked_at IS NULL");
     expect(query.mock.calls[0][1]?.[3]).toEqual(new Date("2026-12-19T12:00:00.000Z"));
   });
 
