@@ -69,6 +69,16 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
         return product ? json(product) : json({ code: "MARKET_PRODUCT_NOT_FOUND" }, 404);
       }
 
+      const revokeMatch = path.match(/^\/api\/v1\/market\/offers\/([^/]+)\/revoke$/);
+      if (revokeMatch && request.method === "POST") {
+        if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return json({ code: "JSON_REQUIRED" }, 415);
+        let payload: unknown; try { payload = await request.json(); } catch { return json({ code: "MARKET_REVOCATION_INVALID" }, 400); }
+        const parsed = z.object({ reason: z.string().trim().min(1).max(1000) }).safeParse(payload);
+        if (!parsed.success) return json({ code: "MARKET_REVOCATION_INVALID" }, 400);
+        await options.market.revokeOffer(decodeURIComponent(revokeMatch[1]), identity.ownerId, parsed.data.reason);
+        return json({ revoked: true });
+      }
+
       if (path === "/api/v1/market/requirements" && request.method === "GET") {
         const projectId = url.searchParams.get("projectId")?.trim() ?? "";
         const revisionId = url.searchParams.get("modelRevisionId")?.trim() || undefined;
@@ -96,8 +106,8 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
       return json({ code: "MARKET_ROUTE_NOT_FOUND" }, 404);
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
-      if (message.startsWith("Forbidden:")) return json({ code: "FORBIDDEN", message: "Project access denied." }, 403);
-      if (/already exists|conflict/i.test(message)) return json({ code: "MARKET_REQUIREMENT_CONFLICT", message: "Requirement could not be created twice." }, 409);
+      if (message.startsWith("Forbidden:")) return json({ code: "FORBIDDEN", message: "Project or supplier access denied." }, 403);
+      if (/already exists|conflict/i.test(message)) return json({ code: "MARKET_REQUIREMENT_CONFLICT", message: "Market operation conflicted with an existing state." }, 409);
       if (error instanceof z.ZodError || /required|valid IFC|positive finite/i.test(message)) {
         return json({ code: "MARKET_REQUEST_INVALID", message: "Market request data is invalid." }, 400);
       }

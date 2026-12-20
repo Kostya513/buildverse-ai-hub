@@ -82,6 +82,19 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
         .filter(x=>validateMarketOffer(x,{now:now.toISOString(),maxObservationAgeMs:this.maxObservationAgeMs}).length===0);
     } finally { c.release(); }
   }
+  async revokeOffer(offerId:string,actorUserId:string,reason:string):Promise<void> {
+    if(!offerId.trim()||!actorUserId.trim()||!reason.trim()||reason.trim().length>1000)throw new Error("Offer id, actor and a revocation reason of at most 1000 characters are required");
+    const c=await this.pool.connect();
+    try { await c.query("BEGIN");
+      const permission=await c.query<{supplier_id:string}>(`SELECT o.supplier_id FROM buildverse_market_offers o JOIN buildverse_market_supplier_memberships m ON m.supplier_id=o.supplier_id
+        WHERE o.id=$1 AND m.user_id=$2 AND m.role IN ('owner','manager') AND m.revoked_at IS NULL AND o.publication_status='published' AND o.revoked_at IS NULL FOR UPDATE OF o,m`,[offerId,actorUserId]);
+      if(!permission.rows[0])throw new Error("Forbidden: active supplier owner or manager membership required");
+      const updated=await c.query(`UPDATE buildverse_market_offers SET revoked_at=now(),revocation_reason=$2,publication_status='withdrawn',updated_at=now() WHERE id=$1 AND revoked_at IS NULL AND publication_status='published'`,[offerId,reason.trim()]);
+      if(updated.rowCount!==1)throw new Error("Market offer revocation conflict");
+      await c.query(`INSERT INTO buildverse_market_supplier_audit_events(supplier_id,offer_id,actor_user_id,action,details) VALUES($1,$2,$3,'market.offer.revoked',$4::jsonb)`,[permission.rows[0].supplier_id,offerId,actorUserId,JSON.stringify({reason:reason.trim()})]);
+      await c.query("COMMIT");
+    } catch(e) { try{await c.query("ROLLBACK");}catch{/* preserve original */} throw e; } finally { c.release(); }
+  }
   async saveRequirement(input:BimMaterialRequirement):Promise<BimMaterialRequirement> {
     assertValidBimMaterialRequirement(input); const c=await this.pool.connect();
     try {

@@ -16,6 +16,7 @@ const harness = (authenticated = true) => {
     getProduct: vi.fn(async () => null),
     searchProducts: vi.fn(async () => []),
     listOffers: vi.fn(async () => []),
+    revokeOffer: vi.fn(async () => undefined),
     saveRequirement: vi.fn(async (input: BimMaterialRequirement) => { saved.push(input); return input; }),
     listRequirements: vi.fn(async () => []),
   } as unknown as ConstructionMarketRepository;
@@ -53,6 +54,12 @@ describe("shared construction market HTTP API", () => {
     const payload = await r.json() as Array<Record<string, unknown>>;
     expect(payload[0]).not.toHaveProperty("evidenceUri");
     expect(payload[0]).toHaveProperty("evidenceDocumentId", "DOC-1");
+  });
+
+  it("revokes an offer using only the authenticated supplier member identity", async () => {
+    const h=harness(); const r=await h.handler(new Request("https://buildverse.test/api/v1/market/offers/offer-1/revoke",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({reason:"Offer withdrawn"})}));
+    expect(r.status).toBe(200); expect(h.market.revokeOffer).toHaveBeenCalledWith("offer-1","session-owner","Offer withdrawn");
+    expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request),"write");
   });
 
   it("derives requirement owner from the server session and returns the persisted domain object", async () => {

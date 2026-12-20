@@ -126,6 +126,12 @@ export class LocalConstructionMarketRepository implements ConstructionMarketRepo
       .sort((a, b) => a.priceMinor - b.priceMinor || a.id.localeCompare(b.id));
   }
 
+  async revokeOffer(offerId: string, _actorUserId: string, reason: string): Promise<void> {
+    if (!offerId.trim() || !reason.trim()) throw new Error("Offer id and revocation reason are required");
+    const state=this.read(); const offer=state.offers.find(item=>item.id===offerId); if(!offer)throw new Error("Market offer not found");
+    this.write({...state,offers:state.offers.map(item=>item.id===offerId?{...item,revokedAt:this.now(),revocationReason:reason.trim()}:item)});
+  }
+
   async saveRequirement(requirement: BimMaterialRequirement): Promise<BimMaterialRequirement> {
     assertValidBimMaterialRequirement(requirement);
     const state = this.read();

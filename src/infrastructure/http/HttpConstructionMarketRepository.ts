@@ -103,6 +103,11 @@ export class HttpConstructionMarketRepository implements ConstructionMarketRepos
     return this.request<MarketOffer[]>(`/products/${encodeURIComponent(productId)}/offers?${params.toString()}`);
   }
 
+  async revokeOffer(offerId: string, _actorUserId: string, reason: string): Promise<void> {
+    if (!offerId.trim() || !reason.trim()) throw new Error("Offer id and revocation reason are required");
+    await this.request<void>(`/offers/${encodeURIComponent(offerId)}/revoke`, { method: "POST", body: JSON.stringify({ reason }) });
+  }
+
   async saveRequirement(requirement: BimMaterialRequirement): Promise<BimMaterialRequirement> {
     return this.request<BimMaterialRequirement>("/requirements", {
       method: "POST",
