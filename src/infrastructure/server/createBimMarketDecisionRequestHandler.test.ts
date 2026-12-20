@@ -99,4 +99,47 @@ describe("BIM market decision API", () => {
     expect(response.status).toBe(400);
     expect(h.procurementRequests.createDraft).not.toHaveBeenCalled();
   });
+
+  it("approves a proposed assignment using the authenticated actor and records the transition", async () => {
+    const assignment = {
+      id: "assignment-1",
+      ownerId: "session-owner",
+      projectId: "p1",
+      modelRevisionId: "revision-1",
+      requirementId: "requirement-1",
+      elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK",
+      productId: "product-1",
+      specificationSnapshotId: "snapshot-1",
+      catalogueVersion: "catalogue-v7",
+      marketOfferId: "offer-1",
+      supplierId: "supplier-1",
+      offerObservedAt: "2026-12-20T10:00:00.000Z",
+      offerValidUntil: "2026-12-31T23:59:59.000Z",
+      unitPriceMinor: 1250,
+      currency: "EUR",
+      taxRatePercent: 19,
+      taxIncluded: false,
+      quantity: 10,
+      unit: "m2",
+      status: "proposed",
+      proposedBy: "session-owner",
+      createdAt: "2026-12-20T11:00:00.000Z",
+    };
+    const h = harness(true, assignment);
+    const response = await h.handler(new Request(
+      "https://buildverse.test/api/v1/market/bim-assignments/assignment-1/review?projectId=p1",
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision: "approved" }) },
+    ));
+    expect(response.status).toBe(200);
+    expect(h.reviews.commitDecision).toHaveBeenCalledWith(expect.objectContaining({
+      expectedStatus: "proposed",
+      assignment: expect.objectContaining({ status: "approved", approvedBy: "session-owner" }),
+      auditEvent: expect.objectContaining({
+        actorId: "session-owner",
+        previousStatus: "proposed",
+        resultingStatus: "approved",
+      }),
+    }));
+  });
+
 });
