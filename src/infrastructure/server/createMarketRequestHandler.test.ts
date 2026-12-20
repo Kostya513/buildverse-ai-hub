@@ -1,0 +1,23 @@
+import { describe,expect,it,vi } from "vitest";
+import type { ConstructionMarketRepository } from "@/application/ports/ConstructionMarketRepository";
+import type { BimMaterialRequirement } from "@/domain/market/ConstructionMarket";
+import { createMarketRequestHandler } from "./createMarketRequestHandler";
+const valid={id:"requirement-1",ownerId:"attacker-controlled",projectId:"project-1",modelRevisionId:"revision-1",elementGlobalId:"0abcdefghijklmnopqrstu",productCategory:"concrete",specification:{grade:"C30/37"},quantity:2.5,unit:"m3",requiredBy:null,status:"draft" as const};
+const harness=(authenticated=true)=>{
+ const saved: BimMaterialRequirement[]=[];
+ const market={
+  listSuppliers:vi.fn(async()=>[]),getProduct:vi.fn(async()=>null),searchProducts:vi.fn(async()=>[]),listOffers:vi.fn(async()=>[]),
+  saveRequirement:vi.fn(async(input:BimMaterialRequirement)=>{saved.push(input);return input;}),
+  listRequirements:vi.fn(async()=>[]),
+ } as unknown as ConstructionMarketRepository;
+ const authenticator={authenticate:vi.fn(async()=>authenticated?{ownerId:"session-owner"}:null)};
+ return {handler:createMarketRequestHandler({authenticator,market}),market,authenticator,saved};
+};
+describe("shared construction market HTTP API",()=>{
+ it("rejects anonymous catalogue access",async()=>{const h=harness(false);const r=await h.handler(new Request("https://buildverse.test/api/v1/market/products?query=brick"));expect(r.status).toBe(401);expect(h.market.searchProducts).not.toHaveBeenCalled();});
+ it("searches the shared catalogue through the authenticated route",async()=>{const h=harness();const r=await h.handler(new Request("https://buildverse.test/api/v1/market/products?query=brick&category=masonry"));expect(r.status).toBe(200);expect(h.market.searchProducts).toHaveBeenCalledWith("brick","masonry");expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request),"read");});
+ it("derives requirement owner from the server session, ignoring submitted ownerId",async()=>{const h=harness();const r=await h.handler(new Request("https://buildverse.test/api/v1/market/requirements",{method:"POST",headers:{"content-type":"application/json","origin":"https://buildverse.test"},body:JSON.stringify(valid)}));expect(r.status).toBe(201);expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request),"write");expect(h.market.saveRequirement).toHaveBeenCalledWith(expect.objectContaining({ownerId:"session-owner",projectId:"project-1"}));expect(h.market.saveRequirement).not.toHaveBeenCalledWith(expect.objectContaining({ownerId:"attacker-controlled"}));});
+ it("rejects invalid BIM GlobalId before persistence",async()=>{const h=harness();const r=await h.handler(new Request("https://buildverse.test/api/v1/market/requirements",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...valid,elementGlobalId:"invalid"})}));expect(r.status).toBe(400);expect(h.market.saveRequirement).not.toHaveBeenCalled();});
+ it("maps project permission failures to 403",async()=>{const h=harness();vi.mocked(h.market.saveRequirement).mockRejectedValueOnce(new Error("Forbidden: project edit membership required"));const r=await h.handler(new Request("https://buildverse.test/api/v1/market/requirements",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(valid)}));expect(r.status).toBe(403);});
+ it("lists requirements using only session-derived tenant identity",async()=>{const h=harness();const r=await h.handler(new Request("https://buildverse.test/api/v1/market/requirements?projectId=project-1&ownerId=other"));expect(r.status).toBe(200);expect(h.market.listRequirements).toHaveBeenCalledWith("session-owner","project-1",undefined);});
+});
