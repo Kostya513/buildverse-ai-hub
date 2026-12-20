@@ -9,6 +9,7 @@ import type {
 export interface HttpConstructionMarketRepositoryOptions {
   basePath?: string;
   fetcher?: typeof fetch;
+  csrfTokenProvider?: () => string | null;
 }
 
 export class MarketApiError extends Error {
@@ -31,22 +32,26 @@ export class MarketApiError extends Error {
 export class HttpConstructionMarketRepository implements ConstructionMarketRepository {
   private readonly basePath: string;
   private readonly fetcher: typeof fetch;
+  private readonly csrfTokenProvider?: () => string | null;
 
   constructor(options: HttpConstructionMarketRepositoryOptions = {}) {
     this.basePath = (options.basePath ?? "/api/v1/market").replace(/\/$/, "");
     this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
+    this.csrfTokenProvider = options.csrfTokenProvider;
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const method = (init.method ?? "GET").toUpperCase();
+    const headers = new Headers(init.headers);
+    headers.set("Accept", "application/json");
+    if (init.body) headers.set("Content-Type", "application/json");
+    if (method !== "GET" && method !== "HEAD") {
+      const csrfToken = this.csrfTokenProvider?.();
+      if (!csrfToken) throw new MarketApiError("A valid CSRF token is required for market changes.", 403, "CSRF_TOKEN_MISSING");
+      headers.set("x-csrf-token", csrfToken);
+    }
     const response = await this.fetcher(`${this.basePath}${path}`, {
-      ...init,
-      credentials: "include",
-      cache: "no-store",
-      headers: {
-        Accept: "application/json",
-        ...(init.body ? { "Content-Type": "application/json" } : {}),
-        ...init.headers,
-      },
+      ...init, credentials: "include", cache: "no-store", headers,
     });
 
     if (!response.ok) {

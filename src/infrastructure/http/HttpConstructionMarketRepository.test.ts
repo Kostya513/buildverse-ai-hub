@@ -76,15 +76,13 @@ describe("HttpConstructionMarketRepository", () => {
 
   it("sends requirements as authenticated POST requests", async () => {
     const fetcher = vi.fn().mockResolvedValue(response(requirement, 201));
-    const repository = new HttpConstructionMarketRepository({ fetcher });
+    const repository = new HttpConstructionMarketRepository({ fetcher, csrfTokenProvider: () => "csrf-token" });
     await expect(repository.saveRequirement(requirement)).resolves.toEqual(requirement);
     expect(fetcher).toHaveBeenCalledWith(
       "/api/v1/market/requirements",
-      expect.objectContaining({
-        method: "POST",
-        credentials: "include",
-        body: JSON.stringify(requirement),
-      }),
+      expect.objectContaining({ method: "POST", credentials: "include", body: JSON.stringify(requirement) }),
     );
+    const requestInit = fetcher.mock.calls[0][1] as RequestInit;
+    expect(new Headers(requestInit.headers).get("x-csrf-token")).toBe("csrf-token");
   });
 });
