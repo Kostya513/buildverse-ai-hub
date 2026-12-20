@@ -21,6 +21,10 @@ export const createBuildverseApiRequestHandler = (
     return options.auth(request);
   }
   if (path === "/api/v1/bim" || path.startsWith("/api/v1/bim/")) return options.bim(request);
+  if (path === "/api/v1/market/bim-assignments" || path.startsWith("/api/v1/market/bim-assignments/") ||
+      path === "/api/v1/market/procurement-requests" || path.startsWith("/api/v1/market/procurement-requests/")) {
+    if (options.marketDecisions) return options.marketDecisions(request);
+  }
   if (path === "/api/v1/market" || path.startsWith("/api/v1/market/")) {
     if (options.market) return options.market(request);
   }
