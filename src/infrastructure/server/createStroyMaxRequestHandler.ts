@@ -14,6 +14,7 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
 const requestSchema = z.object({
   message: z.string().trim().min(1).max(8000), projectId: z.string().trim().min(1).max(128).optional(),
   modelRevisionId: z.string().trim().min(1).max(128).optional(), region: z.string().trim().min(1).max(64).optional(),
+  currency: z.string().trim().regex(/^[A-Z]{3}$/).optional(),
 });
 const tools: StroyMaxToolDefinition[] = [
   { type: "function", function: { name: "market_search_products",
@@ -46,7 +47,7 @@ export const createStroyMaxRequestHandler = (options: StroyMaxRequestHandlerOpti
     try { body = await request.json(); } catch { return json({ code: "INVALID_JSON" }, 400); }
     const parsed = requestSchema.safeParse(body);
     if (!parsed.success) return json({ code: "STROYMAX_REQUEST_INVALID" }, 400);
-    const { message, projectId, modelRevisionId, region } = parsed.data;
+    const { message, projectId, modelRevisionId, region, currency } = parsed.data;
     if (projectId) {
       const client = await options.pool.connect();
       try {
@@ -69,6 +70,7 @@ export const createStroyMaxRequestHandler = (options: StroyMaxRequestHandlerOpti
       projectId ? `Активный проект: ${projectId}.` : "Проект не выбран; не выполняй проектные операции.",
       modelRevisionId ? `Версия BIM-модели: ${modelRevisionId}.` : "",
       region ? `Регион поставки, указанный пользователем: ${region}.` : "Регион поставки не указан; не делай выводов о доступности доставки.",
+      currency ? `Валюта сравнения, указанная пользователем: ${currency}.` : "Валюта сравнения не указана; не делай выводов о сопоставимости цен.",
       "Отвечай на языке пользователя. Будь конкретным и кратким.",
     ].filter(Boolean).join("\n");
     const conversation: StroyMaxMessage[] = [{ role: "system", content: systemPrompt }, { role: "user", content: message }];
@@ -78,7 +80,7 @@ export const createStroyMaxRequestHandler = (options: StroyMaxRequestHandlerOpti
         const completion = await options.provider.complete({
           messages: conversation,
           tools: projectId ? tools.filter((tool) => {
-            if (tool.function.name === "market_list_offers" || tool.function.name === "market_compare_requirement_offers") return Boolean(region);
+            if (tool.function.name === "market_list_offers" || tool.function.name === "market_compare_requirement_offers") return Boolean(region && currency);
             return true;
           }) : [],
         });
@@ -111,7 +113,7 @@ export const createStroyMaxRequestHandler = (options: StroyMaxRequestHandlerOpti
               }
               case "market_compare_requirement_offers": {
                 const input = z.object({ requirementId: z.string().trim().min(1).max(128) }).strict().parse(args);
-                if (!projectId || !region) throw new Error("Project and delivery region are required");
+                if (!projectId || !region || !currency) throw new Error("Project, delivery region and comparison currency are required");
                 const requirements = await options.market.listRequirements(session.ownerId, projectId, modelRevisionId);
                 const requirement = requirements.find((item) => item.id === input.requirementId);
                 if (!requirement) throw new Error("BIM requirement not found in the active project");
@@ -125,7 +127,7 @@ export const createStroyMaxRequestHandler = (options: StroyMaxRequestHandlerOpti
                   for (const offer of offers.slice(0, 10)) {
                     const supplier = suppliers.find((item) => item.id === offer.supplierId) ?? null;
                     const match = matchMarketOffer(requirement, product, offer, supplier, {
-                      region, now: (options.now ?? (() => new Date()))().toISOString(),
+                      region, currency, now: (options.now ?? (() => new Date()))().toISOString(),
                     });
                     comparisons.push({ product, offer, supplier, match });
                   }
