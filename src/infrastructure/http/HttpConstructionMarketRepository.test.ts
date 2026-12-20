@@ -60,6 +60,18 @@ describe("HttpConstructionMarketRepository", () => {
     );
   });
 
+  it("reviews a requirement through the authenticated API with CSRF protection", async () => {
+    const reviewed = { ...requirement, status: "approved" as const };
+    const fetcher = vi.fn().mockResolvedValue(response(reviewed));
+    const repository = new HttpConstructionMarketRepository({ fetcher, csrfTokenProvider: () => "csrf-token" });
+    await expect(repository.reviewRequirement("req-1", "untrusted-client-actor", "approved")).resolves.toEqual(reviewed);
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/market/requirements/req-1/review", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ decision: "approved", reason: undefined }),
+    }));
+    const init = fetcher.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-token");
+  });
+
   it("returns null only for a missing product and propagates other API errors", async () => {
     const missing = new HttpConstructionMarketRepository({
       fetcher: vi.fn().mockResolvedValue(response({ code: "NOT_FOUND", message: "Missing" }, 404)),

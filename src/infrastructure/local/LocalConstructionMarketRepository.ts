@@ -148,6 +148,20 @@ export class LocalConstructionMarketRepository implements ConstructionMarketRepo
     return requirement;
   }
 
+  async reviewRequirement(requirementId: string, actorUserId: string, decision: "approved" | "rejected", reason?: string): Promise<BimMaterialRequirement> {
+    const normalizedReason = reason?.trim() ?? "";
+    if (!requirementId.trim() || !actorUserId.trim() || (decision === "rejected" && !normalizedReason)) {
+      throw new Error("Requirement id, actor and rejection reason are required");
+    }
+    const state = this.read();
+    const current = state.requirements.find((item) => item.id === requirementId);
+    if (!current || current.ownerId !== actorUserId) throw new Error("Forbidden: requirement owner is required in local test mode");
+    if (current.status !== "draft" && current.status !== "review") throw new Error("Market requirement review conflict");
+    const updated = { ...current, status: decision };
+    this.write({ ...state, requirements: state.requirements.map((item) => item.id === requirementId ? updated : item) });
+    return updated;
+  }
+
   async listRequirements(ownerId: string, projectId: string, modelRevisionId?: string): Promise<BimMaterialRequirement[]> {
     return this.read().requirements.filter((requirement) =>
       requirement.ownerId === ownerId &&

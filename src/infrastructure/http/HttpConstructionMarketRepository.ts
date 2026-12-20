@@ -115,6 +115,13 @@ export class HttpConstructionMarketRepository implements ConstructionMarketRepos
     });
   }
 
+  async reviewRequirement(requirementId: string, _actorUserId: string, decision: "approved" | "rejected", reason?: string): Promise<BimMaterialRequirement> {
+    if (!requirementId.trim()) throw new Error("Requirement id is required");
+    return this.request<BimMaterialRequirement>(`/requirements/${encodeURIComponent(requirementId)}/review`, {
+      method: "POST", body: JSON.stringify({ decision, reason }),
+    });
+  }
+
   async listRequirements(
     ownerId: string,
     projectId: string,

@@ -85,6 +85,7 @@ const setup = (overrides: {
     listOffers: async () => overrides.savedOffer === undefined ? [offer] : (overrides.savedOffer ? [overrides.savedOffer] : []),
     revokeOffer: async () => undefined,
     saveRequirement: async (value) => value,
+    reviewRequirement: async (id, actor, decision) => ({ ...requirement, id, ownerId: actor, status: decision }),
     listRequirements: async () => overrides.savedRequirement === undefined ? [requirement] : (overrides.savedRequirement ? [overrides.savedRequirement] : []),
   };
   return { assignments, catalogue, market, requests };

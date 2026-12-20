@@ -62,6 +62,16 @@ describe("LocalConstructionMarketRepository", () => {
     await expect(repository.saveRequirement({ ...requirement, id: "req-duplicate" })).rejects.toThrow("already exists");
   });
 
+  it("reviews only owner-scoped draft requirements and rejects repeated decisions", async () => {
+    const { repository, reopen } = setup();
+    await repository.saveRequirement(requirement);
+    await expect(repository.reviewRequirement("req-1", "another-user", "approved")).rejects.toThrow("Forbidden");
+    await expect(repository.reviewRequirement("req-1", "owner-a", "rejected")).rejects.toThrow("rejection reason");
+    await expect(repository.reviewRequirement("req-1", "owner-a", "approved")).resolves.toMatchObject({ status: "approved" });
+    expect(await reopen().listRequirements("owner-a", "project-a")).toMatchObject([{ status: "approved" }]);
+    await expect(repository.reviewRequirement("req-1", "owner-a", "rejected", "Changed mind")).rejects.toThrow("conflict");
+  });
+
   it("allows an explicit upsert of an existing catalog identity", async () => {
     const { repository } = setup();
     await repository.upsertProduct(product);
