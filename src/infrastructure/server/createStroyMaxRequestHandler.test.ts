@@ -122,7 +122,7 @@ describe("createStroyMaxRequestHandler", () => {
     expect(response.status).toBe(200);
     expect(h.market.listRequirements).toHaveBeenCalledWith("user-1", "project-1", "revision-1");
     expect(h.market.listOffers).toHaveBeenCalledWith("product-1", "DE-HE");
-    const toolMessage = (provider.complete as ReturnType<typeof vi.fn>).mock.calls[1][0].messages.at(-1);
+    const toolMessage = (provider.complete as ReturnType<typeof vi.fn>).mock.calls[1][0].messages.find((item: { role: string }) => item.role === "tool");
     expect(toolMessage?.role).toBe("tool");
     expect(toolMessage?.content).toContain('"status":"compatible"');
     expect(toolMessage?.content).toContain('"score":100');
@@ -165,7 +165,7 @@ describe("createStroyMaxRequestHandler", () => {
       message: "Compare this requirement", projectId: "project-1", region: "DE-HE", currency: "EUR",
     }));
     expect(response.status).toBe(200);
-    const toolMessage = (provider.complete as ReturnType<typeof vi.fn>).mock.calls[1][0].messages.at(-1);
+    const toolMessage = (provider.complete as ReturnType<typeof vi.fn>).mock.calls[1][0].messages.find((item: { role: string }) => item.role === "tool");
     expect(toolMessage?.content).toContain("Only approved BIM requirements");
     expect(h.market.searchProducts).not.toHaveBeenCalled();
   });
