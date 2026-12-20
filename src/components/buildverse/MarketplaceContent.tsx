@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from "react";
-import { AlertCircle, Clock3, Package, Search, ShoppingCart } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { AlertCircle, CheckCircle2, Clock3, Package, Search, ShoppingCart, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getCurrentCsrfToken } from "@/hooks/useAuth";
+import { getCurrentCsrfToken, useAuth } from "@/hooks/useAuth";
+import { useAppStore } from "@/store/useAppStore";
 import { HttpConstructionMarketRepository, MarketApiError } from "@/infrastructure/http/HttpConstructionMarketRepository";
-import type { ConstructionProduct, MarketOffer, Supplier } from "@/domain/market/ConstructionMarket";
+import type { BimMaterialRequirement, ConstructionProduct, MarketOffer, Supplier } from "@/domain/market/ConstructionMarket";
 
 const availabilityLabel: Record<MarketOffer["availability"], string> = {
   in_stock: "В наличии", limited: "Остаток ограничен", on_order: "Под заказ",
@@ -27,7 +28,13 @@ const MarketOfferCard = ({ offer, supplier }: { offer: MarketOffer; supplier?: S
     <p className="text-[11px] text-muted-foreground">Доказательство: {offer.evidenceDocumentId ? `документ ${offer.evidenceDocumentId}` : offer.evidenceSha256 ? `SHA-256 ${offer.evidenceSha256.slice(0, 16)}…` : offer.evidenceUri ? "ссылка на подтверждение зарегистрирована" : "не указано"}</p>
   </div>
 );
+const requirementStatus: Record<BimMaterialRequirement["status"], string> = {
+  draft: "Ожидает согласования", review: "На рассмотрении", approved: "Согласовано",
+  rejected: "Отклонено", procurement: "В закупке", fulfilled: "Обеспечено", cancelled: "Отменено",
+};
 const MarketplaceContent = () => {
+  const { user } = useAuth();
+  const activeProjectId = useAppStore((state) => state.activeProject.id);
   const [query, setQuery] = useState("");
   const [products, setProducts] = useState<ConstructionProduct[]>([]);
   const [searched, setSearched] = useState(false);
@@ -38,7 +45,52 @@ const MarketplaceContent = () => {
   const [loadingProduct, setLoadingProduct] = useState<string | null>(null);
   const [offerErrors, setOfferErrors] = useState<Record<string, string>>({});
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [requirements, setRequirements] = useState<BimMaterialRequirement[]>([]);
+  const [requirementsLoading, setRequirementsLoading] = useState(false);
+  const [requirementsError, setRequirementsError] = useState<string | null>(null);
+  const [reviewingRequirement, setReviewingRequirement] = useState<string | null>(null);
+  const [rejectionReasons, setRejectionReasons] = useState<Record<string, string>>({});
+  const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
   const repository = new HttpConstructionMarketRepository({ csrfTokenProvider: getCurrentCsrfToken });
+  useEffect(() => {
+    let current = true;
+    if (!activeProjectId || !user?.id) {
+      setRequirements([]);
+      setRequirementsError(null);
+      setRequirementsLoading(false);
+      return () => { current = false; };
+    }
+    setRequirementsLoading(true);
+    setRequirementsError(null);
+    void repository.listRequirements(user.id, activeProjectId)
+      .then((items) => { if (current) setRequirements(items); })
+      .catch(() => { if (current) setRequirementsError("Не удалось загрузить BIM-потребности активного проекта."); })
+      .finally(() => { if (current) setRequirementsLoading(false); });
+    return () => { current = false; };
+  }, [activeProjectId, user?.id]);
+  const reviewRequirement = async (requirementId: string, decision: "approved" | "rejected") => {
+    const reason = rejectionReasons[requirementId]?.trim();
+    if (decision === "rejected" && !reason) {
+      setReviewErrors((state) => ({ ...state, [requirementId]: "Укажите причину отклонения." }));
+      return;
+    }
+    if (!user?.id || reviewingRequirement) return;
+    setReviewingRequirement(requirementId);
+    setReviewErrors((state) => ({ ...state, [requirementId]: "" }));
+    try {
+      const updated = await repository.reviewRequirement(requirementId, user.id, decision, reason);
+      setRequirements((items) => items.map((item) => item.id === updated.id ? updated : item));
+    } catch (cause) {
+      setReviewErrors((state) => ({
+        ...state,
+        [requirementId]: cause instanceof MarketApiError && cause.status === 403
+          ? "Недостаточно прав для согласования этой потребности."
+          : cause instanceof MarketApiError && cause.status === 409
+            ? "Потребность уже была рассмотрена. Обновите список."
+            : "Не удалось сохранить решение. Проверьте соединение и права доступа.",
+      }));
+    } finally { setReviewingRequirement(null); }
+  };
   const search = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (query.trim().length < 2 || loading) return;
