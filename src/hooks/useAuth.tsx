@@ -48,6 +48,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const payload = await parsePayload(response);
         if (!active) return;
         if (response.ok && payload.authenticated && payload.userId && payload.csrfToken && payload.expiresAt) {
+          // A project selection persisted by another account must never be reused after session restoration.
+          useAppStore.getState().setActiveProject(null);
           csrfToken = payload.csrfToken;
           const nextUser = { id: payload.userId, email: "" };
           setUser(nextUser); setSession({ expiresAt: payload.expiresAt });
@@ -66,6 +68,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ email, password }) });
       const payload = await parsePayload(response);
       if (!response.ok || !payload.userId || !payload.csrfToken || !payload.expiresAt) return { error: errorMessage(payload, response.status) };
+      // Project selection is account-scoped; discard any selection left by the previous account.
+      useAppStore.getState().setActiveProject(null);
       csrfToken = payload.csrfToken; const nextUser = { id: payload.userId, email };
       setUser(nextUser); setSession({ expiresAt: payload.expiresAt });
       setAuth({ isAuthenticated: true, userId: payload.userId, role: "member", profile: { id: payload.userId, user_id: payload.userId, role: "member" } });
