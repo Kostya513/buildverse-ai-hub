@@ -1,0 +1,106 @@
+import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
+import type { BimProductAssignmentAuditEvent, BimAssignmentDecision } from "@/application/ports/BimProductAssignmentReviewRepository";
+import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
+
+export class BimMarketDecisionApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+    this.name = "BimMarketDecisionApiError";
+  }
+}
+
+export interface HttpBimMarketDecisionRepositoryOptions {
+  basePath?: string;
+  fetcher?: typeof fetch;
+  csrfTokenProvider?: () => string | null;
+}
+
+/** Same-origin, session-authenticated adapter for BIM sourcing decisions and RFQ drafts. */
+export class HttpBimMarketDecisionRepository {
+  private readonly basePath: string;
+  private readonly fetcher: typeof fetch;
+  private readonly csrfTokenProvider?: () => string | null;
+
+  constructor(options: HttpBimMarketDecisionRepositoryOptions = {}) {
+    this.basePath = (options.basePath ?? "/api/v1/market").replace(/\/$/, "");
+    this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
+    this.csrfTokenProvider = options.csrfTokenProvider;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const method = (init.method ?? "GET").toUpperCase();
+    const headers = new Headers(init.headers);
+    headers.set("Accept", "application/json");
+    if (init.body) headers.set("Content-Type", "application/json");
+    if (method !== "GET" && method !== "HEAD") {
+      const token = this.csrfTokenProvider?.();
+      if (!token) throw new BimMarketDecisionApiError("A valid CSRF token is required.", 403, "CSRF_TOKEN_MISSING");
+      headers.set("x-csrf-token", token);
+    }
+    const response = await this.fetcher(`${this.basePath}${path}`, {
+      ...init, credentials: "include", cache: "no-store", headers,
+    });
+    if (!response.ok) {
+      let message = `BIM market API request failed (${response.status})`;
+      let code: string | undefined;
+      try {
+        const payload: unknown = await response.json();
+        if (payload && typeof payload === "object") {
+          const record = payload as Record<string, unknown>;
+          if (typeof record.message === "string") message = record.message;
+          if (typeof record.code === "string") code = record.code;
+        }
+      } catch { /* status remains authoritative */ }
+      throw new BimMarketDecisionApiError(message, response.status, code);
+    }
+    return response.json() as Promise<T>;
+  }
+
+  async listAssignments(projectId: string, modelRevisionId?: string): Promise<BimProductAssignment[]> {
+    const params = new URLSearchParams({ projectId });
+    if (modelRevisionId) params.set("modelRevisionId", modelRevisionId);
+    const result = await this.request<{ assignments: BimProductAssignment[] }>(`/bim-assignments?${params}`);
+    return result.assignments;
+  }
+
+  async proposeAssignment(input: {
+    projectId: string; requirementId: string; productId: string;
+    offerId: string; region: string; currency: string;
+  }): Promise<BimProductAssignment> {
+    const { projectId, ...body } = input;
+    const result = await this.request<{ assignment: BimProductAssignment }>(
+      `/bim-assignments?projectId=${encodeURIComponent(projectId)}`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+    return result.assignment;
+  }
+
+  async reviewAssignment(input: {
+    projectId: string; assignmentId: string; decision: BimAssignmentDecision; reason?: string;
+  }): Promise<BimProductAssignment> {
+    const { projectId, assignmentId, ...body } = input;
+    return this.request<BimProductAssignment>(
+      `/bim-assignments/${encodeURIComponent(assignmentId)}/review?projectId=${encodeURIComponent(projectId)}`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+  }
+
+  async listAuditEvents(projectId: string, assignmentId: string): Promise<BimProductAssignmentAuditEvent[]> {
+    const result = await this.request<{ events: BimProductAssignmentAuditEvent[] }>(
+      `/bim-assignments/${encodeURIComponent(assignmentId)}/audit?projectId=${encodeURIComponent(projectId)}`,
+    );
+    return result.events;
+  }
+
+  async createRfqDraft(input: {
+    projectId: string; assignmentIds: string[]; region: string; currency: string; notes?: string;
+  }): Promise<ProcurementRequest> {
+    const { projectId, ...body } = input;
+    const result = await this.request<{ request: ProcurementRequest; sent: false }>(
+      `/procurement-requests?projectId=${encodeURIComponent(projectId)}`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+    if (result.sent !== false) throw new Error("RFQ API returned an unexpected dispatch state");
+    return result.request;
+  }
+}
