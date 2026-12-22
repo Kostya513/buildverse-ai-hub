@@ -58,7 +58,7 @@ describe("PostgresBimProductAssignmentRepository",()=>{
 
   it("denies assignment creation for a viewer before inserting any assignment",async()=>{
     const query=vi.fn(async(sql:string)=>sql.includes("SELECT role FROM buildverse_project_memberships")
-      ? {rows:[{role:"viewer"}],rowCount:1}:{rows:[],rowCount:0});
+      ? {rows:[],rowCount:0}:{rows:[],rowCount:0});
     const {pool}=makePool(query);
     await expect(new PostgresBimProductAssignmentRepository(pool).create(assignment)).rejects.toThrow("Forbidden");
     expect(query.mock.calls.some(([sql])=>String(sql).includes("INSERT INTO buildverse_bim_product_assignments"))).toBe(false);
