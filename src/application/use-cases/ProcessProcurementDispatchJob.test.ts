@@ -67,6 +67,49 @@ describe("processProcurementDispatchJob", () => {
     expect(calls).toEqual(["claim", "delivered"]);
   });
 
+  it("renews the lease while a slow provider call is in progress", async () => {
+    const { calls, repository } = setup(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 140));
+      return { ok: false, retryable: true, errorCode: "SLOW_PROVIDER" };
+    });
+    let clock = Date.parse("2026-12-19T10:00:01.000Z");
+    const result = await processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30_000,
+      leaseRenewalIntervalMs: 100, currentTime: () => new Date(clock += 1_000),
+      nextRetryAt: () => "2026-12-19T10:01:00.000Z",
+    }, { jobs: repository, providers: [{ channel: "supplier_portal", deliver: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 140));
+      return { ok: false, retryable: true, errorCode: "SLOW_PROVIDER" };
+    } }] });
+    expect(result?.state).toBe("retryable_failed");
+    expect(calls).toContain("renew");
+  });
+
+  it("does not persist a provider result after lease renewal is rejected", async () => {
+    const { calls, repository } = setup(async () => ({
+      ok: true, receipt: { providerMessageId: "late-receipt",
+        acceptedAt: "2026-12-19T10:00:02.000Z", channel: "supplier_portal" },
+    }));
+    repository.renewLease = async () => false;
+    const providers: ProcurementDeliveryProvider[] = [{
+      channel: "supplier_portal",
+      async deliver({ signal }) {
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) return resolve();
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { ok: true, receipt: { providerMessageId: "late-receipt",
+          acceptedAt: "2026-12-19T10:00:02.000Z", channel: "supplier_portal" } };
+      },
+    }];
+    const result = await processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30_000,
+      leaseRenewalIntervalMs: 100, nextRetryAt: () => null,
+    }, { jobs: repository, providers });
+    expect(result).toBeNull();
+    expect(calls).not.toContain("delivered");
+  });
+
   it("does not call a provider when the queued route does not match the RFQ supplier", async () => {
     const { calls, repository, providers } = setup(async () => {
       throw new Error("Provider must not be called");

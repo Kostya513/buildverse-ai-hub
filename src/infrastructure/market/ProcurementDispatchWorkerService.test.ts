@@ -5,6 +5,7 @@ import type { ProcurementDeliveryProvider, ProcurementDispatchWorkerRepository }
 
 const jobs = (): ProcurementDispatchWorkerRepository => ({
   claimDue: vi.fn(async () => null),
+  renewLease: vi.fn(async () => true),
   markDelivered: vi.fn(async () => { throw new Error("unexpected delivery"); }),
   markFailed: vi.fn(async () => { throw new Error("unexpected failure"); }),
 });

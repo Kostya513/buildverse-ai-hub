@@ -9,6 +9,9 @@ export interface ProcessProcurementDispatchJobInput {
   leaseToken: string;
   leaseDurationMs: number;
   nextRetryAt: (attempt: number, failedAt: string) => string | null;
+  /** Defaults to one third of the lease duration. */
+  leaseRenewalIntervalMs?: number;
+  currentTime?: () => Date;
 }
 
 export interface ProcessProcurementDispatchJobDependencies {
@@ -52,6 +55,37 @@ export const processProcurementDispatchJob = async (
     });
   }
 
+  const currentTime = input.currentTime ?? (() => new Date());
+  const renewalIntervalMs = input.leaseRenewalIntervalMs ?? Math.max(1_000, Math.floor(input.leaseDurationMs / 3));
+  if (!Number.isSafeInteger(renewalIntervalMs) || renewalIntervalMs < 100 ||
+      renewalIntervalMs >= input.leaseDurationMs) {
+    throw new Error("Lease renewal interval must be a positive value shorter than the lease");
+  }
+  const controller = new AbortController();
+  let leaseLost = false;
+  let renewalInFlight: Promise<void> | null = null;
+  const renew = async (): Promise<void> => {
+    if (leaseLost) return;
+    try {
+      const timestamp = currentTime();
+      if (!Number.isFinite(timestamp.getTime())) throw new Error("Worker clock is invalid during lease renewal");
+      const now = timestamp.toISOString();
+      const leaseExpiresAt = new Date(timestamp.getTime() + input.leaseDurationMs).toISOString();
+      const renewed = await dependencies.jobs.renewLease({
+        dispatchId: job.dispatchId, leaseToken: input.leaseToken, now, leaseExpiresAt,
+      });
+      if (!renewed) throw new Error("Dispatch lease is no longer owned by this worker");
+    } catch {
+      leaseLost = true;
+      controller.abort();
+    }
+  };
+  const heartbeat = setInterval(() => {
+    if (!renewalInFlight && !leaseLost) {
+      renewalInFlight = renew().finally(() => { renewalInFlight = null; });
+    }
+  }, renewalIntervalMs);
+
   let result;
   try {
     result = await provider.deliver({
@@ -61,10 +95,19 @@ export const processProcurementDispatchJob = async (
       providerConfigRef: job.route.providerConfigRef,
       supplierId: job.rfqSnapshot.supplierId,
       rfqSnapshot: job.rfqSnapshot,
+      signal: controller.signal,
     });
   } catch {
+    if (leaseLost) return null;
     result = { ok: false as const, retryable: true, errorCode: "PROVIDER_TRANSPORT_ERROR" };
+  } finally {
+    clearInterval(heartbeat);
+    if (renewalInFlight) await renewalInFlight;
   }
+  // Never write a result after a failed/expired lease renewal. The remote
+  // transport must honor AbortSignal where possible and the stable idempotency
+  // key remains mandatory for crash/retry safety.
+  if (leaseLost) return null;
 
   if (result.ok) {
     if (!result.receipt.providerMessageId.trim() ||

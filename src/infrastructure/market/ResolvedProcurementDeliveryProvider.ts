@@ -23,6 +23,7 @@ export interface ProcurementProviderTransport {
     supplierId: string;
     rfqSnapshot: Parameters<ProcurementDeliveryProvider["deliver"]>[0]["rfqSnapshot"];
     credentials: Readonly<Record<string, string>>;
+    signal?: AbortSignal;
   }): Promise<ProcurementDeliveryResult>;
 }
 
@@ -51,12 +52,14 @@ export class ResolvedProcurementDeliveryProvider implements ProcurementDeliveryP
         Object.entries(resolved).some(([key, value]) => !key.trim() || typeof value !== "string" || !value.trim())) {
       return { ok: false, retryable: false, errorCode: "PROVIDER_CREDENTIALS_UNAVAILABLE" };
     }
+    if (input.signal?.aborted) return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
     return this.transport.send({
       dispatchId: input.dispatchId,
       idempotencyKey: input.idempotencyKey,
       supplierId: input.supplierId,
       rfqSnapshot: input.rfqSnapshot,
       credentials: resolved,
+      signal: input.signal,
     });
   }
 }

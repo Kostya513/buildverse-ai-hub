@@ -76,6 +76,15 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
   expect(query.mock.calls[1][0]).toContain("buildverse_supplier_delivery_routes");
  });
 
+ it("renews only the current unexpired processing lease using compare-and-set",async()=>{
+  const query=vi.fn(async(sql:string)=>sql.includes("UPDATE buildverse_procurement_dispatch_outbox")?{rows:[{dispatch_id:"dispatch-1"}],rowCount:1}:{rows:[],rowCount:1});
+  const {pool,client}=makePool(query);
+  const repository=new PostgresProcurementDispatchWorkerRepository(pool);
+  await expect(repository.renewLease({dispatchId:"dispatch-1",leaseToken:"lease-1",now:"2026-12-22T06:10:00.000Z",leaseExpiresAt:"2026-12-22T06:20:00.000Z"})).resolves.toBe(true);
+  expect(query.mock.calls[0][0]).toContain("lease_expires_at > $3");
+  expect(query.mock.calls[0][0]).toContain("AND $4 > lease_expires_at");
+  expect(client.release).toHaveBeenCalledOnce();
+ });
  it("commits delivery receipt and audit only for the current lease",async()=>{
   const row={dispatch_id:command.dispatchId,idempotency_key:command.idempotencyKey,owner_id:command.ownerId,project_id:command.projectId,requested_by:command.requestedBy,requested_at:command.requestedAt,route_snapshot:JSON.stringify(route),rfq_snapshot:JSON.stringify(rfq),state:"delivered",attempt:1,available_at:command.requestedAt,lease_token:null,lease_expires_at:null,provider_message_id:"provider-42",delivered_at:"2026-12-22T06:11:00.000Z",last_error_code:null};
   const query=vi.fn(async(sql:string,_values:readonly unknown[] = [])=>sql.includes("UPDATE buildverse_procurement_dispatch_outbox")?{rows:[row],rowCount:1}:{rows:[],rowCount:1});

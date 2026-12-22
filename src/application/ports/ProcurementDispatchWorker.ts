@@ -26,6 +26,8 @@ export type ProcurementDeliveryResult =
 export interface ProcurementDispatchWorkerRepository {
   /** Atomically claims one due job and assigns a unique, expiring lease. */
   claimDue(input: { now: string; leaseToken: string; leaseExpiresAt: string }): Promise<ProcurementDispatchJob | null>;
+  /** Extends a live lease only while this worker still owns the unexpired processing job. */
+  renewLease(input: { dispatchId: string; leaseToken: string; now: string; leaseExpiresAt: string }): Promise<boolean>;
   /** Compare-and-set by dispatch ID + lease token; append immutable delivery audit. */
   markDelivered(input: {
     dispatchId: string; leaseToken: string; receipt: ProcurementDeliveryReceipt; processedAt: string;
@@ -46,5 +48,6 @@ export interface ProcurementDeliveryProvider {
     providerConfigRef: string;
     supplierId: string;
     rfqSnapshot: ProcurementDispatchCommand["rfqSnapshot"];
+    signal?: AbortSignal;
   }): Promise<ProcurementDeliveryResult>;
 }

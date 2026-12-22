@@ -201,6 +201,23 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
     } catch(error) { try{await client.query("ROLLBACK");}catch{/* preserve */} throw error; }
     finally { client.release(); }
   }
+  async renewLease(input:{dispatchId:string;leaseToken:string;now:string;leaseExpiresAt:string}):Promise<boolean> {
+    requireText(input.dispatchId,"Dispatch id");requireText(input.leaseToken,"Lease token");
+    const now=Date.parse(input.now), expiry=Date.parse(input.leaseExpiresAt);
+    if(!Number.isFinite(now)||!Number.isFinite(expiry)||expiry<=now)throw new Error("A valid future worker lease expiry is required");
+    const client=await this.pool.connect();
+    try {
+      const result=await client.query(
+        `UPDATE buildverse_procurement_dispatch_outbox
+            SET lease_expires_at=$4,updated_at=$3
+          WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing' AND lease_expires_at > $3
+            AND $4 > lease_expires_at
+          RETURNING dispatch_id`,
+        [input.dispatchId,input.leaseToken,input.now,input.leaseExpiresAt],
+      );
+      return result.rowCount===1;
+    } finally { client.release(); }
+  }
   async markDelivered(input:{dispatchId:string;leaseToken:string;receipt:ProcurementDeliveryReceipt;processedAt:string}):Promise<ProcurementDispatchJob> {
     requireText(input.dispatchId,"Dispatch id");requireText(input.leaseToken,"Lease token");requireText(input.receipt.providerMessageId,"Provider message id");
     if(!Number.isFinite(Date.parse(input.processedAt))||!Number.isFinite(Date.parse(input.receipt.acceptedAt)))throw new Error("Delivery receipt timestamps must be valid");
