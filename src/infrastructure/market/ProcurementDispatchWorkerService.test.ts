@@ -19,12 +19,11 @@ describe("startProcurementDispatchWorker", () => {
 
   it("polls the durable queue when a provider is configured and shuts down cleanly", async () => {
     const repository = jobs();
-    const provider: ProcurementDeliveryProvider = {
-      channel: "supplier_portal",
-      async deliver() { throw new Error("no job should be claimed in this test"); },
-    };
+    const provider = (channel: ProcurementDeliveryProvider["channel"]): ProcurementDeliveryProvider => ({
+      channel, async deliver() { throw new Error("no job should be claimed in this test"); },
+    });
     const worker = startProcurementDispatchWorker({
-      jobs: repository, providers: [provider], pollIntervalMs: 100,
+      jobs: repository, providers: [provider("supplier_portal"), provider("email_gateway"), provider("edi")], pollIntervalMs: 100,
       createLeaseToken: () => "lease-test",
     });
     await new Promise((resolve) => setTimeout(resolve, 10));

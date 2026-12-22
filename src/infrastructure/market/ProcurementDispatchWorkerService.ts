@@ -56,9 +56,11 @@ export const startProcurementDispatchWorker = (
   };
 
   loop = (async () => {
-    // No provider means no claim: queued work remains safely available for a
-    // deployment with a configured, trusted supplier integration.
-    if (options.providers.length === 0) return;
+    // Queue claims are channel-agnostic. Require full channel coverage so a
+    // partial provider registry cannot claim and permanently fail other work.
+    const requiredChannels = ["supplier_portal", "email_gateway", "edi"] as const;
+    const configuredChannels = new Set(options.providers.map((provider) => provider.channel));
+    if (requiredChannels.some((channel) => !configuredChannels.has(channel))) return;
     while (!stopped) {
       try {
         const timestamp = now();
@@ -68,7 +70,6 @@ export const startProcurementDispatchWorker = (
           leaseToken: createLeaseToken(),
           leaseDurationMs,
           nextRetryAt: (attempt, failedAt) => {
-            if (attempt >= 12) return null;
             return nextRetryAt(attempt, failedAt);
           },
         }, { jobs: options.jobs, providers: options.providers });
