@@ -5,6 +5,18 @@ import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimR
 
 type Row = Record<string, unknown>;
 const parseJson = <T>(value: unknown): T => typeof value === "string" ? JSON.parse(value) as T : value as T;
+const canonicalJson = (value: unknown): string => {
+  const normalize = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(normalize);
+    if (item && typeof item === "object") {
+      return Object.fromEntries(Object.entries(item as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, nested]) => [key, normalize(nested)]));
+    }
+    return item;
+  };
+  return JSON.stringify(normalize(value));
+};
 const iso = (value: unknown): string => value instanceof Date ? value.toISOString() : new Date(String(value)).toISOString();
 const nullableIso = (value: unknown): string | null => value == null ? null : iso(value);
 const requireText = (value: string, label: string): void => { if (!value.trim()) throw new Error(label + " is required"); };
@@ -90,8 +102,8 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
         if (String(existing.rows[0].state) !== "queued") throw new Error("Dispatch idempotency key already progressed beyond queued state");
         if (previous.dispatchId !== command.dispatchId || previous.requestedBy !== command.requestedBy ||
             previous.requestedAt !== new Date(command.requestedAt).toISOString() ||
-            JSON.stringify(previous.route) !== JSON.stringify(command.route) ||
-            JSON.stringify(previous.rfqSnapshot) !== JSON.stringify(command.rfqSnapshot)) {
+            canonicalJson(previous.route) !== canonicalJson(command.route) ||
+            canonicalJson(previous.rfqSnapshot) !== canonicalJson(command.rfqSnapshot)) {
           throw new Error("Dispatch idempotency key was reused with a different payload");
         }
         await client.query("COMMIT");
@@ -104,12 +116,16 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
         [command.route.routeId,command.route.supplierId,command.route.channel,command.requestedAt],
       );
       if (!route.rows[0]) throw new Error("Verified supplier route is no longer active");
+      const persistedRoute = routeFrom(route.rows[0]);
+      if (canonicalJson(persistedRoute) !== canonicalJson(command.route)) {
+        throw new Error("Supplier route snapshot does not match the currently verified database route");
+      }
       const rfq = await client.query<Row>(
         `SELECT request_json FROM buildverse_procurement_requests
           WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND supplier_id=$4 FOR SHARE`,
         [command.rfqSnapshot.id,command.ownerId,command.projectId,command.rfqSnapshot.supplierId],
       );
-      if (!rfq.rows[0] || JSON.stringify(parseJson(rfq.rows[0].request_json)) !== JSON.stringify(command.rfqSnapshot)) {
+      if (!rfq.rows[0] || canonicalJson(parseJson(rfq.rows[0].request_json)) !== canonicalJson(command.rfqSnapshot)) {
         throw new Error("RFQ snapshot does not match the persisted server-owned draft");
       }
       await client.query(
@@ -119,7 +135,7 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,'queued',$7)`,
         [command.dispatchId,command.idempotencyKey,command.ownerId,command.projectId,command.rfqSnapshot.id,
           command.requestedBy,command.requestedAt,command.route.supplierId,command.route.routeId,
-          command.route.channel,JSON.stringify(command.route),JSON.stringify(command.rfqSnapshot)],
+          command.route.channel,JSON.stringify(persistedRoute),JSON.stringify(command.rfqSnapshot)],
       );
       await audit(client,command.requestedBy,command.projectId,"procurement.rfq.dispatch_queued",command.dispatchId,
         {rfqId:command.rfqSnapshot.id,supplierId:command.route.supplierId,routeId:command.route.routeId});
