@@ -46,11 +46,16 @@ describe("startBuildverseProductionDispatchWorker", () => {
     expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects incomplete provider registries before returning a running process", () => {
-    expect(() => startBuildverseProductionDispatchWorker({
-      pool: pool(),
+  it("fails closed without claiming jobs when the provider registry is incomplete", async () => {
+    const databasePool = pool();
+    const closeDatabase = vi.fn(async () => undefined);
+    const worker = startBuildverseProductionDispatchWorker({
+      pool: databasePool,
       providers: [provider("edi")],
-      closeDatabase: async () => undefined,
-    })).not.toThrow();
+      closeDatabase,
+    });
+    await worker.close();
+    expect(databasePool.connect).not.toHaveBeenCalled();
+    expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
 });
