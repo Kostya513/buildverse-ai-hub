@@ -20,6 +20,16 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
   expect(query.mock.calls[0][0]).toContain("valid_until > $2");
  });
 
+ it("rejects supplier route configuration containing arbitrary endpoint or secret fields",async()=>{
+  const query=vi.fn(async()=>({rows:[{id:"route-1",supplier_id:"supplier-1",channel:"supplier_portal",
+   verified_at:route.verifiedAt,valid_until:route.validUntil,active:true,
+   route_json:{providerConfigRef:route.providerConfigRef,endpoint:"https://untrusted.example"}}],rowCount:1}));
+  const {pool}=makePool(query);
+  const repository=new PostgresSupplierDeliveryRouteRepository(pool,()=>new Date("2026-12-22T06:30:00.000Z"));
+  await expect(repository.getVerifiedActiveRoute("supplier-1"))
+   .rejects.toThrow("only a valid opaque provider configuration reference");
+ });
+
  it("writes the immutable RFQ and route snapshots with the outbox and audit in one transaction",async()=>{
   const calls:string[]=[];
   const query=vi.fn(async(sql:string,_values?:readonly unknown[])=>{
