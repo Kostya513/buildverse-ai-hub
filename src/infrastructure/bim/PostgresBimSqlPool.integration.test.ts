@@ -828,10 +828,16 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(typeof persisted.rows[0].rfq_snapshot === "string" ? JSON.parse(persisted.rows[0].rfq_snapshot) : persisted.rows[0].rfq_snapshot).toEqual(rfq);
 
       const worker = new PostgresProcurementDispatchWorkerRepository(pool!);
-      const leaseToken = `lease-${suffix}`;
       const leaseExpiresAt = new Date(Date.parse(acceptedAt) + 60_000).toISOString();
-      const claimed = await worker.claimDue({ now: acceptedAt, leaseToken, leaseExpiresAt });
-      expect(claimed).toMatchObject({ dispatchId, state: "processing", leaseToken, attempt: 1 });
+      const competingClaims = await Promise.all([
+        worker.claimDue({ now: acceptedAt, leaseToken: `lease-a-${suffix}`, leaseExpiresAt }),
+        worker.claimDue({ now: acceptedAt, leaseToken: `lease-b-${suffix}`, leaseExpiresAt }),
+      ]);
+      expect(competingClaims.filter(Boolean)).toHaveLength(1);
+      expect(competingClaims.filter((job) => job === null)).toHaveLength(1);
+      const claimed = competingClaims.find((job) => job !== null)!;
+      const leaseToken = claimed.leaseToken!;
+      expect(claimed).toMatchObject({ dispatchId, state: "processing", attempt: 1 });
       const expiredAt = new Date(Date.parse(leaseExpiresAt) + 1).toISOString();
       await expect(worker.markDelivered({ dispatchId, leaseToken,
         receipt: { providerMessageId: `stale-provider-message-${suffix}`, acceptedAt, channel: "supplier_portal" },
