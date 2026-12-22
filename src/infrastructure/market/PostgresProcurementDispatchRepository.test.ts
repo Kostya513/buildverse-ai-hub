@@ -1,0 +1,74 @@
+import { describe, expect, it, vi } from "vitest";
+import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import { PostgresProcurementDispatchRepository, PostgresProcurementDispatchWorkerRepository, PostgresSupplierDeliveryRouteRepository } from "./PostgresProcurementDispatchRepository";
+import type { ProcurementDispatchCommand } from "@/application/ports/ProcurementDispatchRepository";
+
+const route={supplierId:"supplier-1",routeId:"route-1",channel:"supplier_portal" as const,verifiedAt:"2026-12-22T06:00:00.000Z",validUntil:"2027-01-22T06:00:00.000Z",active:true};
+const rfq={id:"rfq-1",ownerId:"owner-1",projectId:"project-1",supplierId:"supplier-1",currency:"EUR",status:"draft" as const,lines:[{requirementId:"req-1",elementGlobalId:"0abcdefghijklmnopqrstu",productId:"product-1",offerId:"offer-1",quantity:2,unit:"piece",unitPriceMinor:1000,currency:"EUR",supplierId:"supplier-1"}],createdAt:"2026-12-22T06:05:00.000Z",createdBy:"editor-1",sentAt:null,notes:""};
+const command:ProcurementDispatchCommand={idempotencyKey:"idem-1",dispatchId:"dispatch-1",ownerId:"owner-1",projectId:"project-1",requestedBy:"editor-1",requestedAt:"2026-12-22T06:10:00.000Z",route,rfqSnapshot:rfq};
+const makePool=(query: (sql:string,values?:readonly unknown[])=>Promise<{rows:unknown[];rowCount:number|null}>)=>{
+ const client={query,release:vi.fn()} as unknown as BimSqlClient;
+ return {pool:{connect:async()=>client} as BimSqlPool,client};
+};
+
+describe("PostgreSQL procurement dispatch repositories",()=>{
+ it("returns only a currently verified active supplier route",async()=>{
+  const query=vi.fn(async()=>({rows:[{id:"route-1",supplier_id:"supplier-1",channel:"supplier_portal",verified_at:route.verifiedAt,valid_until:route.validUntil,active:true}],rowCount:1}));
+  const {pool}=makePool(query);
+  const repository=new PostgresSupplierDeliveryRouteRepository(pool,()=>new Date("2026-12-22T06:30:00.000Z"));
+  await expect(repository.getVerifiedActiveRoute("supplier-1")).resolves.toEqual(route);
+  expect(query.mock.calls[0][0]).toContain("valid_until > $2");
+ });
+
+ it("writes the immutable RFQ and route snapshots with the outbox and audit in one transaction",async()=>{
+  const calls:string[]=[];
+  const query=vi.fn(async(sql:string)=>{
+   calls.push(sql);
+   if(sql.includes("SELECT role FROM buildverse_project_memberships"))return {rows:[{role:"editor"}],rowCount:1};
+   if(sql.includes("SELECT * FROM buildverse_procurement_dispatch_outbox"))return {rows:[],rowCount:0};
+   if(sql.includes("SELECT id,supplier_id,channel,verified_at,valid_until,active FROM buildverse_supplier_delivery_routes"))return {rows:[{id:"route-1",supplier_id:"supplier-1",channel:"supplier_portal",verified_at:route.verifiedAt,valid_until:route.validUntil,active:true}],rowCount:1};
+   return {rows:[],rowCount:1};
+  });
+  const {pool,client}=makePool(query);
+  const repository=new PostgresProcurementDispatchRepository(pool);
+  await expect(repository.enqueue(command)).resolves.toMatchObject({dispatchId:"dispatch-1",status:"queued"});
+  expect(calls.some(sql=>sql.includes("INSERT INTO buildverse_procurement_dispatch_outbox"))).toBe(true);
+  expect(calls.some(sql=>sql.includes("procurement.rfq.dispatch_queued"))).toBe(true);
+  expect(calls[0]).toBe("BEGIN");
+  expect(calls.at(-1)).toBe("COMMIT");
+  expect(client.release).toHaveBeenCalledOnce();
+ });
+
+ it("rejects a route belonging to a different RFQ supplier before enqueue",async()=>{
+  const query=vi.fn(async(sql:string)=>sql.includes("SELECT role FROM buildverse_project_memberships")?{rows:[{role:"editor"}],rowCount:1}:{rows:[],rowCount:0});
+  const {pool}=makePool(query);
+  await expect(new PostgresProcurementDispatchRepository(pool).enqueue({...command,route:{...route,supplierId:"other-supplier"}})).rejects.toThrow("inconsistent");
+ });
+
+ it("claims a due job with a lease and skips locked work",async()=>{
+  const row={...command,route_snapshot:JSON.stringify(route),rfq_snapshot:JSON.stringify(rfq),state:"processing",attempt:1,available_at:command.requestedAt,lease_token:"lease-1",lease_expires_at:"2026-12-22T06:20:00.000Z",provider_message_id:null,delivered_at:null,last_error_code:null};
+  const query=vi.fn(async(sql:string)=>sql.includes("WITH candidate")?{rows:[row],rowCount:1}:{rows:[],rowCount:1});
+  const {pool}=makePool(query);
+  const repository=new PostgresProcurementDispatchWorkerRepository(pool);
+  const job=await repository.claimDue({now:"2026-12-22T06:10:00.000Z",leaseToken:"lease-1",leaseExpiresAt:"2026-12-22T06:20:00.000Z"});
+  expect(job).toMatchObject({dispatchId:"dispatch-1",state:"processing",attempt:1,leaseToken:"lease-1",route,rfqSnapshot:rfq});
+  expect(query.mock.calls[0][0]).toContain("FOR UPDATE SKIP LOCKED");
+ });
+
+ it("commits delivery receipt and audit only for the current lease",async()=>{
+  const row={...command,route_snapshot:JSON.stringify(route),rfq_snapshot:JSON.stringify(rfq),state:"delivered",attempt:1,available_at:command.requestedAt,lease_token:null,lease_expires_at:null,provider_message_id:"provider-42",delivered_at:"2026-12-22T06:11:00.000Z",last_error_code:null};
+  const query=vi.fn(async(sql:string)=>sql.includes("UPDATE buildverse_procurement_dispatch_outbox")?{rows:[row],rowCount:1}:{rows:[],rowCount:1});
+  const {pool}=makePool(query);
+  const repository=new PostgresProcurementDispatchWorkerRepository(pool);
+  await expect(repository.markDelivered({dispatchId:"dispatch-1",leaseToken:"lease-1",receipt:{providerMessageId:"provider-42",acceptedAt:"2026-12-22T06:11:00.000Z",channel:"supplier_portal"},processedAt:"2026-12-22T06:11:01.000Z"})).resolves.toMatchObject({state:"delivered",providerMessageId:"provider-42"});
+  expect(query.mock.calls.some(([sql])=>sql.includes("procurement.rfq.delivered"))).toBe(true);
+ });
+
+ it("schedules retryable failures strictly after updated_at and rejects a lost lease",async()=>{
+  const query=vi.fn(async(sql:string)=>sql.includes("UPDATE buildverse_procurement_dispatch_outbox")?{rows:[],rowCount:0}:{rows:[],rowCount:1});
+  const {pool}=makePool(query);
+  const repository=new PostgresProcurementDispatchWorkerRepository(pool);
+  await expect(repository.markFailed({dispatchId:"dispatch-1",leaseToken:"stale-lease",errorCode:"TEMPORARY",retryable:true,failedAt:"2026-12-22T06:10:00.000Z",nextAttemptAt:"2026-12-22T06:15:00.000Z"})).rejects.toThrow("lease was lost");
+  await expect(repository.markFailed({dispatchId:"dispatch-1",leaseToken:"lease-1",errorCode:"TEMPORARY",retryable:true,failedAt:"2026-12-22T06:10:00.000Z",nextAttemptAt:"2026-12-22T06:10:00.000Z"})).rejects.toThrow("future attempt");
+ });
+});
