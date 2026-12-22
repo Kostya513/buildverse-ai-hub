@@ -12,6 +12,7 @@ import { PostgresBimRevisionAccessControl } from "@/infrastructure/server/bim/Po
 import { PostgresProjectMembershipService } from "@/infrastructure/server/bim/PostgresProjectMembershipService";
 import { PostgresBimSessionService } from "@/infrastructure/server/bim/PostgresBimSessionService";
 import { runPostgresMigrations, type PostgresMigration } from "@/infrastructure/server/PostgresMigrationRunner";
+import { PostgresProcurementDispatchRepository, PostgresProcurementDispatchWorkerRepository, PostgresSupplierDeliveryRouteRepository } from "@/infrastructure/market/PostgresProcurementDispatchRepository";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
 const enabled = Boolean(connectionString);
@@ -773,6 +774,83 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])",[[ownerId,viewerId]]);
+    }
+  });
+
+  it("persists an RFQ dispatch, replays its idempotency key and completes a leased delivery in PostgreSQL", async () => {
+    const suffix = randomUUID();
+    const ownerId = `dispatch-owner-${suffix}`;
+    const projectId = `dispatch-project-${suffix}`;
+    const supplierId = `dispatch-supplier-${suffix}`;
+    const routeId = `dispatch-route-${suffix}`;
+    const rfqId = `dispatch-rfq-${suffix}`;
+    const dispatchId = `dispatch-job-${suffix}`;
+    const now = new Date(Date.now() - 60_000).toISOString();
+    const acceptedAt = new Date().toISOString();
+    const rfq = {
+      id: rfqId, ownerId, projectId, supplierId, currency: "EUR", status: "draft" as const,
+      lines: [{ requirementId: `requirement-${suffix}`, elementGlobalId: "0abcdefghijklmnopqrstu",
+        productId: `product-${suffix}`, offerId: `offer-${suffix}`, quantity: 2,
+        unit: "piece", unitPriceMinor: 1250, currency: "EUR", supplierId }],
+      createdAt: now, createdBy: ownerId, sentAt: null, notes: "",
+    };
+    try {
+      await pool!.query("INSERT INTO buildverse_account_credentials (user_id,email_normalized,password_hash,status) VALUES ($1,$2,$3,'active')",
+        [ownerId, `${suffix}@buildverse.dispatch-integration`, "c".repeat(64)]);
+      await new PostgresProjectRepository(pool!, () => projectId).create({
+        ownerId, name: "Procurement dispatch integration", type: "private_house",
+      });
+      await pool!.query("INSERT INTO buildverse_market_suppliers (id,legal_name,display_name,country_code,verification_status) VALUES ($1,$2,$3,'DE','verified')",
+        [supplierId, `Dispatch Supplier ${suffix}`, "Dispatch Supplier"]);
+      await pool!.query(`INSERT INTO buildverse_supplier_delivery_routes
+        (id,supplier_id,channel,verified_at,valid_until,active,route_json)
+        VALUES ($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb)`,
+        [routeId, supplierId, now, new Date(Date.now() + 86_400_000).toISOString(),
+          JSON.stringify({ portalAccount: "integration-only", endpointKey: "route-reference" })]);
+      await pool!.query(`INSERT INTO buildverse_procurement_requests
+        (id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json)
+        VALUES ($1,$2,$3,$4,'draft',$5,$2,$6::jsonb)`,
+        [rfqId, ownerId, projectId, supplierId, now, JSON.stringify(rfq)]);
+
+      const route = await new PostgresSupplierDeliveryRouteRepository(pool!, () => new Date(acceptedAt))
+        .getVerifiedActiveRoute(supplierId);
+      expect(route).toMatchObject({ supplierId, routeId, channel: "supplier_portal", active: true });
+      const command = { idempotencyKey: `idem-${suffix}`, dispatchId, ownerId, projectId,
+        requestedBy: ownerId, requestedAt: acceptedAt, route: route!, rfqSnapshot: rfq };
+      const repository = new PostgresProcurementDispatchRepository(pool!);
+      await expect(repository.enqueue(command)).resolves.toMatchObject({ dispatchId, status: "queued" });
+      await expect(repository.enqueue(command)).resolves.toMatchObject({ dispatchId, status: "queued" });
+      const persisted = await pool!.query<{ state: string; rfq_snapshot: Record<string, unknown> }>(
+        "SELECT state,rfq_snapshot FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1", [dispatchId]);
+      expect(persisted.rows).toHaveLength(1);
+      expect(persisted.rows[0].state).toBe("queued");
+      expect(persisted.rows[0].rfq_snapshot).toEqual(rfq);
+
+      const worker = new PostgresProcurementDispatchWorkerRepository(pool!);
+      const leaseToken = `lease-${suffix}`;
+      const claimed = await worker.claimDue({ now: acceptedAt, leaseToken,
+        leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() });
+      expect(claimed).toMatchObject({ dispatchId, state: "processing", leaseToken, attempt: 1 });
+      await expect(worker.markDelivered({ dispatchId, leaseToken,
+        receipt: { providerMessageId: `provider-message-${suffix}`, acceptedAt, channel: "supplier_portal" },
+        processedAt: acceptedAt })).resolves.toMatchObject({
+          state: "delivered", providerMessageId: `provider-message-${suffix}`,
+        });
+      const audit = await pool!.query<{ action: string }>(
+        "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2 ORDER BY occurred_at",
+        [projectId, dispatchId]);
+      expect(audit.rows.map((row) => row.action)).toEqual([
+        "procurement.rfq.dispatch_queued", "procurement.rfq.delivered",
+      ]);
+    } finally {
+      await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1", [dispatchId]);
+      await pool!.query("DELETE FROM buildverse_procurement_requests WHERE id=$1", [rfqId]);
+      await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE id=$1", [routeId]);
+      await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1", [supplierId]);
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_projects WHERE id=$1", [projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id=$1", [ownerId]);
     }
   });
 
