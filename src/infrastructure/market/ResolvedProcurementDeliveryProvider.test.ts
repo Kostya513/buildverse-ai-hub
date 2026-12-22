@@ -9,7 +9,9 @@ const deliveryInput = {
   supplierId: "supplier-1",
   rfqSnapshot: {
     id: "rfq-1", ownerId: "owner-1", projectId: "project-1",
-    supplierId: "supplier-1", status: "draft", sentAt: null,
+    supplierId: "supplier-1", currency: "EUR", status: "draft", lines: [],
+    createdAt: "2026-12-22T20:00:00.000Z", createdBy: "owner-1",
+    sentAt: null, notes: "",
   },
 };
 
