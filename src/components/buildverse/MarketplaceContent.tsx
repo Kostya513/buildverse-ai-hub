@@ -6,6 +6,11 @@ import { getCurrentCsrfToken, useAuth } from "@/hooks/useAuth";
 import { useAppStore } from "@/store/useAppStore";
 import { HttpConstructionMarketRepository, MarketApiError } from "@/infrastructure/http/HttpConstructionMarketRepository";
 import type { BimMaterialRequirement, ConstructionProduct, MarketOffer, Supplier } from "@/domain/market/ConstructionMarket";
+import { matchMarketOffer } from "@/domain/market/MarketMatching";
+import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
+import type { BimProductAssignmentAuditEvent } from "@/application/ports/BimProductAssignmentReviewRepository";
+import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
+import { HttpBimMarketDecisionRepository, BimMarketDecisionApiError } from "@/infrastructure/http/HttpBimMarketDecisionRepository";
 
 const availabilityLabel: Record<MarketOffer["availability"], string> = {
   in_stock: "В наличии", limited: "Остаток ограничен", on_order: "Под заказ",
@@ -51,7 +56,16 @@ const MarketplaceContent = () => {
   const [reviewingRequirement, setReviewingRequirement] = useState<string | null>(null);
   const [rejectionReasons, setRejectionReasons] = useState<Record<string, string>>({});
   const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
+  const [assignments, setAssignments] = useState<BimProductAssignment[]>([]);
+  const [assignmentsLoading, setAssignmentsLoading] = useState(false);
+  const [assignmentBusy, setAssignmentBusy] = useState<string | null>(null);
+  const [assignmentErrors, setAssignmentErrors] = useState<Record<string, string>>({});
+  const [auditByAssignment, setAuditByAssignment] = useState<Record<string, BimProductAssignmentAuditEvent[]>>({});
+  const [rfqDrafts, setRfqDrafts] = useState<ProcurementRequest[]>([]);
+  const [rfqBusy, setRfqBusy] = useState<string | null>(null);
+  const [rfqError, setRfqError] = useState<string | null>(null);
   const repository = new HttpConstructionMarketRepository({ csrfTokenProvider: getCurrentCsrfToken });
+  const decisions = new HttpBimMarketDecisionRepository({ csrfTokenProvider: getCurrentCsrfToken });
   useEffect(() => {
     let current = true;
     if (!activeProjectId || !user?.id) {
@@ -68,6 +82,85 @@ const MarketplaceContent = () => {
       .finally(() => { if (current) setRequirementsLoading(false); });
     return () => { current = false; };
   }, [activeProjectId, user?.id]);
+  useEffect(() => {
+    let current = true;
+    if (!activeProjectId || !user?.id) {
+      setAssignments([]);
+      return () => { current = false; };
+    }
+    setAssignmentsLoading(true);
+    void decisions.listAssignments(activeProjectId)
+      .then((items) => { if (current) setAssignments(items); })
+      .catch(() => { if (current) setAssignmentErrors((state) => ({ ...state, list: "Не удалось загрузить назначения BIM-проекта." })); })
+      .finally(() => { if (current) setAssignmentsLoading(false); });
+    return () => { current = false; };
+  }, [activeProjectId, user?.id]);
+  const createAssignmentProposal = async (requirement: BimMaterialRequirement, product: ConstructionProduct, offer: MarketOffer, supplier?: Supplier) => {
+    if (!activeProjectId || !region.trim() || !user?.id || assignmentBusy) return;
+    const match = matchMarketOffer(requirement, product, offer, supplier ?? null, {
+      region: region.trim(), currency: offer.currency, now: new Date().toISOString(),
+    });
+    if (match.status !== "compatible") return;
+    const key = `${requirement.id}:${offer.id}`;
+    setAssignmentBusy(key);
+    setAssignmentErrors((state) => ({ ...state, [key]: "" }));
+    try {
+      const created = await decisions.proposeAssignment({
+        projectId: activeProjectId, requirementId: requirement.id, productId: product.id,
+        offerId: offer.id, region: region.trim(), currency: offer.currency,
+      });
+      setAssignments((items) => [created, ...items.filter((item) => item.id !== created.id)]);
+    } catch (cause) {
+      setAssignmentErrors((state) => ({ ...state, [key]: cause instanceof BimMarketDecisionApiError && cause.status === 409
+        ? "Сервер не подтвердил полную совместимость или предложение уже изменилось. Обновите данные."
+        : cause instanceof BimMarketDecisionApiError && cause.status === 403
+          ? "Недостаточно прав для создания назначения."
+          : "Не удалось создать назначение. Проверьте технические документы и актуальность предложения." }));
+    } finally { setAssignmentBusy(null); }
+  };
+  const reviewAssignment = async (assignmentId: string, decision: "approved" | "rejected", reason?: string) => {
+    if (!activeProjectId || assignmentBusy) return;
+    const key = `review:${assignmentId}`;
+    setAssignmentBusy(key);
+    try {
+      const updated = await decisions.reviewAssignment({ projectId: activeProjectId, assignmentId, decision, reason });
+      setAssignments((items) => items.map((item) => item.id === assignmentId ? updated : item));
+      const events = await decisions.listAuditEvents(activeProjectId, assignmentId);
+      setAuditByAssignment((state) => ({ ...state, [assignmentId]: events }));
+    } catch (cause) {
+      setAssignmentErrors((state) => ({ ...state, [assignmentId]: cause instanceof BimMarketDecisionApiError && cause.status === 403
+        ? "Недостаточно прав для согласования назначения."
+        : cause instanceof BimMarketDecisionApiError && cause.status === 409
+          ? "Назначение уже изменено другим участником. Обновите список."
+          : "Не удалось сохранить решение и получить аудит." }));
+    } finally { setAssignmentBusy(null); }
+  };
+  const loadAssignmentAudit = async (assignmentId: string) => {
+    if (!activeProjectId) return;
+    try {
+      const events = await decisions.listAuditEvents(activeProjectId, assignmentId);
+      setAuditByAssignment((state) => ({ ...state, [assignmentId]: events }));
+    } catch {
+      setAssignmentErrors((state) => ({ ...state, [assignmentId]: "Не удалось загрузить журнал решений." }));
+    }
+  };
+  const createRfqDraft = async (assignment: BimProductAssignment) => {
+    if (!activeProjectId || !region.trim() || rfqBusy) return;
+    const key = assignment.id;
+    setRfqBusy(key); setRfqError(null);
+    try {
+      const draft = await decisions.createRfqDraft({
+        projectId: activeProjectId, assignmentIds: [assignment.id],
+        region: region.trim(), currency: assignment.currency,
+        notes: "Черновик RFQ сформирован из согласованного BIM-назначения. Отправка не выполнялась.",
+      });
+      setRfqDrafts((items) => [draft, ...items]);
+    } catch (cause) {
+      setRfqError(cause instanceof BimMarketDecisionApiError && cause.status === 409
+        ? "Коммерческие условия изменились или предложение больше не действует. Требуется повторная проверка и согласование."
+        : "Не удалось создать черновик RFQ. Проверьте права и актуальность назначения.");
+    } finally { setRfqBusy(null); }
+  };
   const reviewRequirement = async (requirementId: string, decision: "approved" | "rejected") => {
     const reason = rejectionReasons[requirementId]?.trim();
     if (decision === "rejected" && !reason) {
@@ -154,6 +247,28 @@ const MarketplaceContent = () => {
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
               {Object.entries(requirement.specification).map(([key, value]) => <span key={key}>{key}: {String(value)}</span>)}
             </div>
+            {requirement.status === "approved" && region.trim() && products.map((product) =>
+              product.category.trim().toLowerCase() === requirement.productCategory.trim().toLowerCase() &&
+              (offersByProduct[product.id] ?? []).map((offer) => {
+                const supplier = supplierById.get(offer.supplierId);
+                const match = matchMarketOffer(requirement, product, offer, supplier ?? null, {
+                  region: region.trim(), currency: offer.currency, now: new Date().toISOString(),
+                });
+                const key = `${requirement.id}:${offer.id}`;
+                const alreadyProposed = assignments.some((item) => item.requirementId === requirement.id && item.marketOfferId === offer.id);
+                return <div key={key} className="rounded-lg border border-white/10 p-2 space-y-1">
+                  <p className="text-xs text-foreground">{product.name} · {supplier?.displayName ?? "Поставщик не найден"} · {money(offer.priceMinor, offer.currency)}/{offer.unit}</p>
+                  <p className="text-[11px] text-muted-foreground">Совместимость: {match.status} · оценка {match.score}/100</p>
+                  {match.blockers.length > 0 && <p className="text-[11px] text-red-300">{match.blockers.join("; ")}</p>}
+                  {match.missingAttributes.length > 0 && <p className="text-[11px] text-amber-300">Нет атрибутов: {match.missingAttributes.join(", ")}</p>}
+                  <Button size="sm" type="button" disabled={match.status !== "compatible" || alreadyProposed || assignmentBusy !== null}
+                    onClick={() => void createAssignmentProposal(requirement, product, offer, supplier)}>
+                    {assignmentBusy === key ? "Создаём…" : alreadyProposed ? "Назначение уже создано" : "Предложить назначение"}
+                  </Button>
+                  {assignmentErrors[key] && <p role="alert" className="text-xs text-red-300">{assignmentErrors[key]}</p>}
+                </div>;
+              })
+            )}
             {requirement.status === "draft" && (
               <div className="space-y-2 border-t border-white/10 pt-2">
                 <label className="block text-xs text-muted-foreground" htmlFor={`reject-reason-${requirement.id}`}>Причина отклонения (обязательна при отказе)</label>
@@ -173,6 +288,27 @@ const MarketplaceContent = () => {
             )}
           </article>
         ))}
+      </section>
+      <section className="glass-card rounded-2xl p-4 space-y-3" aria-labelledby="bim-market-assignments">
+        <div className="flex items-center justify-between gap-2"><h3 id="bim-market-assignments" className="text-sm font-bold text-foreground">Назначения товаров BIM</h3><span className="text-xs text-muted-foreground">{assignments.length}</span></div>
+        {assignmentsLoading && <p role="status" className="text-xs text-muted-foreground">Загружаем назначения…</p>}
+        {assignmentErrors.list && <p role="alert" className="text-xs text-red-300">{assignmentErrors.list}</p>}
+        {!assignmentsLoading && assignments.length === 0 && <p className="text-xs text-muted-foreground">Назначений пока нет. Согласуйте BIM-потребность, найдите товар и загрузите предложения поставщиков.</p>}
+        {assignments.map((assignment) => <article key={assignment.id} className="rounded-xl border border-white/10 p-3 space-y-2">
+          <div className="flex flex-wrap justify-between gap-2"><p className="text-sm font-semibold text-foreground">Товар {assignment.productId}</p><span className="text-xs text-muted-foreground">{assignment.status}</span></div>
+          <p className="text-xs text-muted-foreground">IFC {assignment.elementGlobalId} · {assignment.quantity} {assignment.unit} · {money(assignment.unitPriceMinor, assignment.currency)}/{assignment.unit}</p>
+          <p className="text-[11px] text-muted-foreground">Поставщик: {supplierById.get(assignment.supplierId)?.displayName ?? assignment.supplierId} · предложение действительно до {assignment.offerValidUntil ? new Date(assignment.offerValidUntil).toLocaleString() : "не указано"}</p>
+          {assignment.status === "proposed" && <div className="flex gap-2">
+            <Button size="sm" disabled={assignmentBusy !== null} onClick={() => void reviewAssignment(assignment.id, "approved")}>Утвердить назначение</Button>
+            <Button size="sm" variant="outline" disabled={assignmentBusy !== null} onClick={() => void reviewAssignment(assignment.id, "rejected", "Отклонено уполномоченным участником проекта")}>Отклонить</Button>
+          </div>}
+          {assignment.status === "approved" && <Button size="sm" variant="outline" disabled={rfqBusy !== null || !region.trim()} onClick={() => void createRfqDraft(assignment)}>{rfqBusy === assignment.id ? "Создаём RFQ…" : "Создать черновик RFQ"}</Button>}
+          <Button size="sm" variant="ghost" onClick={() => void loadAssignmentAudit(assignment.id)}>Показать аудит</Button>
+          {auditByAssignment[assignment.id]?.map((event) => <p key={event.id} className="text-[11px] text-muted-foreground">Аудит: {event.decision} · {event.actorId} · {new Date(event.occurredAt).toLocaleString()}{event.reason ? ` · ${event.reason}` : ""}</p>)}
+          {assignmentErrors[assignment.id] && <p role="alert" className="text-xs text-red-300">{assignmentErrors[assignment.id]}</p>}
+        </article>)}
+        {rfqError && <p role="alert" className="text-xs text-red-300">{rfqError}</p>}
+        {rfqDrafts.map((draft) => <p key={draft.id} className="text-xs text-emerald-300">Черновик RFQ {draft.id} создан. Статус: {draft.status}. Не отправлен.</p>)}
       </section>
       <div className="space-y-3">
         {products.map((product) => (

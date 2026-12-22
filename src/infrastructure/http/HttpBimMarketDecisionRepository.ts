@@ -79,10 +79,11 @@ export class HttpBimMarketDecisionRepository {
     projectId: string; assignmentId: string; decision: BimAssignmentDecision; reason?: string;
   }): Promise<BimProductAssignment> {
     const { projectId, assignmentId, ...body } = input;
-    return this.request<BimProductAssignment>(
+    const result = await this.request<{ assignment: BimProductAssignment; auditEvent: BimProductAssignmentAuditEvent }>(
       `/bim-assignments/${encodeURIComponent(assignmentId)}/review?projectId=${encodeURIComponent(projectId)}`,
       { method: "POST", body: JSON.stringify(body) },
     );
+    return result.assignment;
   }
 
   async listAuditEvents(projectId: string, assignmentId: string): Promise<BimProductAssignmentAuditEvent[]> {
