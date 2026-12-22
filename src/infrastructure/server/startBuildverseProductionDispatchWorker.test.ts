@@ -46,16 +46,22 @@ describe("startBuildverseProductionDispatchWorker", () => {
     expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it("fails closed without claiming jobs when the provider registry is incomplete", async () => {
-    const databasePool = pool();
-    const closeDatabase = vi.fn(async () => undefined);
-    const worker = startBuildverseProductionDispatchWorker({
-      pool: databasePool,
+  it("rejects startup when the provider registry is incomplete", () => {
+    expect(() => startBuildverseProductionDispatchWorker({
+      pool: pool(),
       providers: [provider("edi")],
-      closeDatabase,
-    });
-    await worker.close();
-    expect(databasePool.connect).not.toHaveBeenCalled();
-    expect(closeDatabase).toHaveBeenCalledTimes(1);
+      closeDatabase: async () => undefined,
+    })).toThrow("every delivery channel");
+  });
+
+  it("rejects duplicate channel adapters", () => {
+    expect(() => startBuildverseProductionDispatchWorker({
+      pool: pool(),
+      providers: [
+        provider("supplier_portal"), provider("supplier_portal"),
+        provider("email_gateway"), provider("edi"),
+      ],
+      closeDatabase: async () => undefined,
+    })).toThrow("valid trusted adapters");
   });
 });
