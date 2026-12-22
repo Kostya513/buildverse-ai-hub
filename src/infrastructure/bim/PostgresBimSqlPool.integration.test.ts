@@ -873,7 +873,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const claimed = competingClaims.find((job) => job !== null)!;
       const leaseToken = claimed.leaseToken!;
       expect(claimed).toMatchObject({ dispatchId, state: "processing", attempt: 1 });
-      const expiredAt = new Date(Date.parse(leaseExpiresAt) + 1).toISOString();
+      const renewalAt = new Date(Date.parse(acceptedAt) + 30_000).toISOString();
+      const renewedExpiry = new Date(Date.parse(renewalAt) + 60_000).toISOString();
+      await expect(worker.renewLease({ dispatchId, leaseToken, now: renewalAt,
+        leaseExpiresAt: renewedExpiry })).resolves.toBe(true);
+      const expiredAt = new Date(Date.parse(renewedExpiry) + 1).toISOString();
+      await expect(worker.renewLease({ dispatchId, leaseToken, now: expiredAt,
+        leaseExpiresAt: new Date(Date.parse(expiredAt) + 60_000).toISOString() })).resolves.toBe(false);
       await expect(worker.markDelivered({ dispatchId, leaseToken,
         receipt: { providerMessageId: `stale-provider-message-${suffix}`, acceptedAt, channel: "supplier_portal" },
         processedAt: expiredAt })).rejects.toThrow("lease was lost");
@@ -881,6 +887,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const reclaimed = await worker.claimDue({ now: expiredAt, leaseToken: replacementLease,
         leaseExpiresAt: new Date(Date.parse(expiredAt) + 60_000).toISOString() });
       expect(reclaimed).toMatchObject({ dispatchId, state: "processing", leaseToken: replacementLease, attempt: 2 });
+      await expect(worker.renewLease({ dispatchId, leaseToken, now: expiredAt,
+        leaseExpiresAt: new Date(Date.parse(expiredAt) + 120_000).toISOString() })).resolves.toBe(false);
       await expect(worker.markDelivered({ dispatchId, leaseToken: replacementLease,
         receipt: { providerMessageId: `provider-message-${suffix}`, acceptedAt: expiredAt, channel: "supplier_portal" },
         processedAt: new Date(Date.parse(expiredAt) + 1).toISOString() })).resolves.toMatchObject({
