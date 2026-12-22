@@ -65,6 +65,7 @@ describe("processProcurementDispatchJob", () => {
     });
     const result = await processProcurementDispatchJob({
       now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      currentTime: () => new Date("2026-12-19T10:00:02.000Z"),
       nextRetryAt: () => "2026-12-19T10:01:00.000Z",
     }, { jobs: repository, providers });
     expect(result?.state).toBe("delivered");
