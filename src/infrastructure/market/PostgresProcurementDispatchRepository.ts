@@ -18,11 +18,7 @@ const commandFrom = (row: Row): ProcurementDispatchCommand => ({
   idempotencyKey: String(row.idempotency_key), dispatchId: String(row.dispatch_id),
   ownerId: String(row.owner_id), projectId: String(row.project_id),
   requestedBy: String(row.requested_by), requestedAt: iso(row.requested_at),
-  route: {
-    supplierId: String(row.supplier_id), routeId: String(row.route_id),
-    channel: row.channel as VerifiedSupplierDeliveryRoute["channel"],
-    verifiedAt: iso(row.route_verified_at), validUntil: nullableIso(row.route_valid_until), active: true,
-  },
+  route: parseJson<VerifiedSupplierDeliveryRoute>(row.route_snapshot),
   rfqSnapshot: parseJson(row.rfq_snapshot),
 });
 const jobFrom = (row: Row): ProcurementDispatchJob => ({
