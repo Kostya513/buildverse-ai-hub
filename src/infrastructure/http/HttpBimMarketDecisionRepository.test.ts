@@ -1,0 +1,246 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+import {
+  BimMarketDecisionApiError,
+  HttpBimMarketDecisionRepository,
+} from "./HttpBimMarketDecisionRepository";
+import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
+import type { BimProductAssignmentAuditEvent } from "@/application/ports/BimProductAssignmentReviewRepository";
+import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
+
+const assignment: BimProductAssignment = {
+  id: "assignment-1",
+  ownerId: "owner-1",
+  projectId: "project-1",
+  modelRevisionId: "revision-1",
+  elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK",
+  requirementId: "requirement-1",
+  productId: "product-1",
+  catalogueVersion: "catalogue-v1",
+  specificationSnapshotId: "spec-snapshot-1",
+  marketOfferId: "offer-1",
+  supplierId: "supplier-1",
+  offerObservedAt: "2026-12-21T09:00:00.000Z",
+  offerValidUntil: "2026-12-28T09:00:00.000Z",
+  unitPriceMinor: 12500,
+  currency: "EUR",
+  taxRatePercent: 19,
+  taxIncluded: false,
+  quantity: 12,
+  unit: "m3",
+  status: "proposed",
+  proposedBy: "user-1",
+  createdAt: "2026-12-21T09:05:00.000Z",
+};
+
+const auditEvent: BimProductAssignmentAuditEvent = {
+  id: "audit-1",
+  ownerId: "owner-1",
+  projectId: "project-1",
+  assignmentId: assignment.id,
+  actorId: "user-1",
+  decision: "approved",
+  reason: null,
+  occurredAt: "2026-12-21T09:10:00.000Z",
+  previousStatus: "proposed",
+  resultingStatus: "approved",
+};
+
+const procurementRequest: ProcurementRequest = {
+  id: "rfq-1",
+  ownerId: "owner-1",
+  projectId: "project-1",
+  supplierId: "supplier-1",
+  currency: "EUR",
+  status: "draft",
+  lines: [{
+    requirementId: "requirement-1",
+    elementGlobalId: assignment.elementGlobalId,
+    productId: "product-1",
+    offerId: "offer-1",
+    quantity: 12,
+    unit: "m3",
+    unitPriceMinor: 12500,
+    currency: "EUR",
+    supplierId: "supplier-1",
+  }],
+  createdAt: "2026-12-21T09:15:00.000Z",
+  createdBy: "user-1",
+  sentAt: null,
+  notes: "Please confirm current availability.",
+};
+
+const response = (body: unknown, status = 200) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+} as Response);
+
+describe("HttpBimMarketDecisionRepository", () => {
+  it("lists assignments scoped to a project and optional model revision", async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ assignments: [assignment] }));
+    const repository = new HttpBimMarketDecisionRepository({ fetcher });
+
+    await expect(repository.listAssignments("project-1", "revision-1")).resolves.toEqual([assignment]);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/bim-assignments?projectId=project-1&modelRevisionId=revision-1",
+      expect.objectContaining({ method: undefined, credentials: "include", cache: "no-store" }),
+    );
+  });
+
+  it("proposes an assignment through the authenticated API and adds CSRF protection", async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ assignment }, 201));
+    const repository = new HttpBimMarketDecisionRepository({
+      fetcher,
+      csrfTokenProvider: () => "csrf-token",
+    });
+
+    await expect(repository.proposeAssignment({
+      projectId: "project-1",
+      requirementId: "requirement-1",
+      productId: "product-1",
+      offerId: "offer-1",
+      region: "DE-HE",
+      currency: "EUR",
+    })).resolves.toEqual(assignment);
+
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/bim-assignments?projectId=project-1",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        body: JSON.stringify({
+          requirementId: "requirement-1",
+          productId: "product-1",
+          offerId: "offer-1",
+          region: "DE-HE",
+          currency: "EUR",
+        }),
+      }),
+    );
+    const init = fetcher.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-token");
+  });
+
+  it("reviews an assignment and encodes its identifier", async () => {
+    const approved = { ...assignment, status: "approved" as const, approvedBy: "user-1", approvedAt: auditEvent.occurredAt };
+    const fetcher = vi.fn().mockResolvedValue(response(approved));
+    const repository = new HttpBimMarketDecisionRepository({
+      fetcher,
+      csrfTokenProvider: () => "csrf-token",
+    });
+
+    await expect(repository.reviewAssignment({
+      projectId: "project-1",
+      assignmentId: "assignment/1",
+      decision: "approved",
+    })).resolves.toEqual(approved);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/bim-assignments/assignment%2F1/review?projectId=project-1",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ decision: "approved" }),
+      }),
+    );
+  });
+
+  it("loads assignment audit events without accepting a client actor identity", async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ events: [auditEvent] }));
+    const repository = new HttpBimMarketDecisionRepository({ fetcher });
+
+    await expect(repository.listAuditEvents("project-1", "assignment-1")).resolves.toEqual([auditEvent]);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/bim-assignments/assignment-1/audit?projectId=project-1",
+      expect.objectContaining({ credentials: "include", cache: "no-store" }),
+    );
+  });
+
+  it("creates an RFQ draft and verifies that it was not dispatched", async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ request: procurementRequest, sent: false }, 201));
+    const repository = new HttpBimMarketDecisionRepository({
+      fetcher,
+      csrfTokenProvider: () => "csrf-token",
+    });
+
+    await expect(repository.createRfqDraft({
+      projectId: "project-1",
+      assignmentIds: ["assignment-1"],
+      region: "DE-HE",
+      currency: "EUR",
+      notes: procurementRequest.notes,
+    })).resolves.toEqual(procurementRequest);
+
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/procurement-requests?projectId=project-1",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          assignmentIds: ["assignment-1"],
+          region: "DE-HE",
+          currency: "EUR",
+          notes: procurementRequest.notes,
+        }),
+      }),
+    );
+    const init = fetcher.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-token");
+  });
+
+  it("refuses write requests when a CSRF token is unavailable", async () => {
+    const fetcher = vi.fn();
+    const repository = new HttpBimMarketDecisionRepository({ fetcher });
+
+    await expect(repository.reviewAssignment({
+      projectId: "project-1",
+      assignmentId: "assignment-1",
+      decision: "approved",
+    })).rejects.toMatchObject({
+      name: "BimMarketDecisionApiError",
+      status: 403,
+      code: "CSRF_TOKEN_MISSING",
+    } satisfies Partial<BimMarketDecisionApiError>);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("preserves API status and error code for authorization and conflict responses", async () => {
+    const forbidden = new HttpBimMarketDecisionRepository({
+      fetcher: vi.fn().mockResolvedValue(response({ code: "FORBIDDEN", message: "Project access denied." }, 403)),
+    });
+    await expect(forbidden.listAssignments("project-1")).rejects.toMatchObject({
+      name: "BimMarketDecisionApiError",
+      status: 403,
+      code: "FORBIDDEN",
+      message: "Project access denied.",
+    });
+
+    const conflict = new HttpBimMarketDecisionRepository({
+      fetcher: vi.fn().mockResolvedValue(response({ code: "BIM_MARKET_DECISION_CONFLICT" }, 409)),
+    });
+    await expect(conflict.reviewAssignment({
+      projectId: "project-1",
+      assignmentId: "assignment-1",
+      decision: "rejected",
+      reason: "Does not meet the project specification.",
+    })).rejects.toMatchObject({
+      name: "BimMarketDecisionApiError",
+      status: 409,
+      code: "BIM_MARKET_DECISION_CONFLICT",
+    });
+  });
+
+  it("rejects an RFQ response that claims it was sent", async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ request: procurementRequest, sent: true }, 201));
+    const repository = new HttpBimMarketDecisionRepository({
+      fetcher,
+      csrfTokenProvider: () => "csrf-token",
+    });
+
+    await expect(repository.createRfqDraft({
+      projectId: "project-1",
+      assignmentIds: ["assignment-1"],
+      region: "DE-HE",
+      currency: "EUR",
+    })).rejects.toThrow("RFQ API returned an unexpected dispatch state");
+  });
+});
