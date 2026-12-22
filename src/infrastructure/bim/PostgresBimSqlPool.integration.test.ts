@@ -831,7 +831,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         (id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json)
         VALUES ($1,$2,$3,$4,'draft',$5,$2,$6::jsonb)`,
         [rollbackRfqId, ownerId, projectId, supplierId, now, JSON.stringify(rollbackRfq)]);
-      await pool!.query(`CREATE FUNCTION ${functionName}() RETURNS trigger LANGUAGE plpgsql AS $
+      await pool!.query(`CREATE FUNCTION ${functionName}() RETURNS trigger LANGUAGE plpgsql AS $dispatch_audit$
         BEGIN
           IF NEW.resource_id = '${rollbackDispatchId}' THEN
             RAISE EXCEPTION 'forced dispatch audit failure';
