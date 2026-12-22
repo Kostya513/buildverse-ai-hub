@@ -43,7 +43,6 @@ export const startProcurementDispatchWorker = (
   }
 
   let stopped = false;
-  let loop: Promise<void>;
   let wake: (() => void) | undefined;
   const wait = (): Promise<void> => new Promise((resolve) => {
     const timer = setTimeout(() => { wake = undefined; resolve(); }, pollIntervalMs);
@@ -55,7 +54,7 @@ export const startProcurementDispatchWorker = (
     return new Date(Date.parse(failedAt) + delay).toISOString();
   };
 
-  loop = (async () => {
+  const loop = (async () => {
     // Queue claims are channel-agnostic. Require full channel coverage so a
     // partial provider registry cannot claim and permanently fail other work.
     const requiredChannels = ["supplier_portal", "email_gateway", "edi"] as const;
