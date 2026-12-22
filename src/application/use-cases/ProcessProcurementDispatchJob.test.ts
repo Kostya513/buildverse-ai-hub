@@ -31,6 +31,10 @@ const setup = (delivery: ProcurementDeliveryProvider["deliver"]) => {
       calls.push("claim");
       return { ...job, state: "processing", leaseToken: input.leaseToken, leaseExpiresAt: input.leaseExpiresAt };
     },
+    async renewLease() {
+      calls.push("renew");
+      return true;
+    },
     async markDelivered(input) {
       calls.push("delivered");
       return { ...job, state: "delivered", providerMessageId: input.receipt.providerMessageId,
