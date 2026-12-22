@@ -5,7 +5,7 @@ const deliveryInput = {
   dispatchId: "dispatch-1",
   idempotencyKey: "rfq-1-send-1",
   routeId: "route-1",
-  providerConfigRef: "secret://supplier-1/edi",
+  providerConfigRef: "supplier-1.edi.config",
   supplierId: "supplier-1",
   rfqSnapshot: {
     id: "rfq-1", ownerId: "owner-1", projectId: "project-1",
@@ -23,7 +23,7 @@ describe("ResolvedProcurementDeliveryProvider", () => {
     const provider = new ResolvedProcurementDeliveryProvider("edi", { resolve }, { send });
     await expect(provider.deliver(deliveryInput)).resolves.toMatchObject({ ok: true });
     expect(resolve).toHaveBeenCalledWith({
-      providerConfigRef: "secret://supplier-1/edi", channel: "edi", supplierId: "supplier-1",
+      providerConfigRef: "supplier-1.edi.config", channel: "edi", supplierId: "supplier-1",
     });
     expect(send).toHaveBeenCalledWith(expect.objectContaining({
       dispatchId: "dispatch-1", idempotencyKey: "rfq-1-send-1",
