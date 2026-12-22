@@ -29,6 +29,7 @@ const setup = (options: { authorized?: boolean; route?: boolean; request?: Procu
         return options.route === false ? null : {
           supplierId: "supplier-1", routeId: "route-1", channel: "supplier_portal" as const,
           verifiedAt: "2026-12-18T12:00:00.000Z", validUntil: "2027-01-01T00:00:00.000Z", active: true,
+          providerConfigRef: "test-provider:route-1",
         };
       } },
       dispatches: { async enqueue(command: ProcurementDispatchCommand): Promise<ProcurementDispatchOutboxRecord> {
@@ -66,6 +67,7 @@ describe("queueProcurementDispatch", () => {
     dependencies.routes.getVerifiedActiveRoute = async () => ({
       supplierId: "supplier-1", routeId: "route-1", channel: "supplier_portal",
       verifiedAt: "2026-12-18T12:00:00.000Z", validUntil: "2026-12-18T23:59:59.000Z", active: true,
+      providerConfigRef: "test-provider:route-1",
     });
     await expect(queueProcurementDispatch(input, dependencies)).rejects.toThrow("verified, active supplier");
     expect(commands).toHaveLength(0);
