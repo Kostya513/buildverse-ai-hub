@@ -120,7 +120,7 @@ export const processProcurementDispatchJob = async (
       return dependencies.jobs.markFailed({
         dispatchId: job.dispatchId, leaseToken: input.leaseToken,
         errorCode: "INVALID_PROVIDER_RECEIPT", retryable: false,
-        failedAt: input.now, nextAttemptAt: null,
+        failedAt: completedAt, nextAttemptAt: null,
       });
     }
     return dependencies.jobs.markDelivered({

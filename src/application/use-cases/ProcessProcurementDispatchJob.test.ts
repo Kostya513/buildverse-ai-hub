@@ -26,6 +26,7 @@ const job: ProcurementDispatchJob = {
 };
 const setup = (delivery: ProcurementDeliveryProvider["deliver"]) => {
   const calls: string[] = [];
+  const failureTimes: string[] = [];
   const repository: ProcurementDispatchWorkerRepository = {
     async claimDue(input) {
       calls.push("claim");
@@ -42,12 +43,13 @@ const setup = (delivery: ProcurementDeliveryProvider["deliver"]) => {
     },
     async markFailed(input) {
       calls.push(input.retryable ? "retryable_failed" : "permanent_failed");
+      failureTimes.push(input.failedAt);
       return { ...job, state: input.retryable ? "retryable_failed" : "permanent_failed",
         lastErrorCode: input.errorCode, leaseToken: null, leaseExpiresAt: null };
     },
   };
   return {
-    calls, repository,
+    calls, failureTimes, repository,
     providers: [{ channel: "supplier_portal" as const, deliver: delivery }],
   };
 };
@@ -159,16 +161,18 @@ describe("processProcurementDispatchJob", () => {
     expect(calls).toEqual(["claim", "permanent_failed"]);
   });
 
-  it("fails closed on a malformed provider receipt", async () => {
-    const { calls, repository, providers } = setup(async () => ({
+  it("fails closed on a malformed provider receipt using completion time", async () => {
+    const { calls, failureTimes, repository, providers } = setup(async () => ({
       ok: true, receipt: { providerMessageId: "", acceptedAt: "invalid", channel: "supplier_portal" },
     }));
     const result = await processProcurementDispatchJob({
       now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      currentTime: () => new Date("2026-12-19T10:00:03.000Z"),
       nextRetryAt: () => "2026-12-19T10:01:00.000Z",
     }, { jobs: repository, providers });
     expect(result?.state).toBe("permanent_failed");
     expect(calls).toEqual(["claim", "permanent_failed"]);
+    expect(failureTimes).toEqual(["2026-12-19T10:00:03.000Z"]);
   });
 
   it("requires a future retry schedule", async () => {
