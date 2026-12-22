@@ -21,12 +21,15 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
   const authenticator = {
     authenticate: vi.fn(async (_request: Request, _intent: "read" | "write") => authenticated ? { ownerId: "session-owner" } : null),
   };
+  const deliveryRoutes = { getVerifiedActiveRoute: vi.fn(async () => ({ supplierId: "supplier-1", routeId: "route-1", channel: "supplier_portal" as const, verifiedAt: "2026-12-20T00:00:00.000Z", validUntil: null, active: true })) };
+  const dispatches = { enqueue: vi.fn(async (value: unknown) => ({ ...value as object, status: "queued" })) };
   const handler = createBimMarketDecisionRequestHandler({
     authenticator, pool: pool as never, market: market as never,
     assignments: assignments as never, reviews: reviews as never,
     catalogue: catalogue as never, procurementRequests: procurementRequests as never,
+    deliveryRoutes: deliveryRoutes as never, dispatches: dispatches as never,
   });
-  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator };
+  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches };
 };
 
 describe("BIM market decision API", () => {
@@ -142,4 +145,30 @@ describe("BIM market decision API", () => {
     }));
   });
 
+});
+
+describe("RFQ dispatch API", () => {
+  it("requires a session and idempotency key before dispatching", async () => {
+    const anonymous = harness(false);
+    const denied = await anonymous.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/dispatch?projectId=p1", { method: "POST", headers: { "idempotency-key": "key-1" } }));
+    expect(denied.status).toBe(401);
+    const missingKey = harness();
+    const invalid = await missingKey.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/dispatch?projectId=p1", { method: "POST" }));
+    expect(invalid.status).toBe(400);
+    expect(missingKey.dispatches.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("queues a server-scoped RFQ using the session identity and idempotency key", async () => {
+    const h = harness();
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/dispatch?projectId=p1&ownerId=attacker", {
+      method: "POST", headers: { "idempotency-key": "dispatch-key-1" },
+    }));
+    expect(response.status).toBe(202);
+    expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request), "write");
+    expect(h.procurementRequests.getById).toHaveBeenCalledWith("session-owner", "p1", "rfq-1");
+    expect(h.deliveryRoutes.getVerifiedActiveRoute).toHaveBeenCalledWith("supplier-1");
+    expect(h.dispatches.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+      idempotencyKey: "dispatch-key-1", ownerId: "session-owner", projectId: "p1", requestedBy: "session-owner",
+    }));
+  });
 });
