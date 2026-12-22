@@ -87,6 +87,7 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
       );
       if (existing.rows[0]) {
         const previous = commandFrom(existing.rows[0]);
+        if (String(existing.rows[0].state) !== "queued") throw new Error("Dispatch idempotency key already progressed beyond queued state");
         if (previous.dispatchId !== command.dispatchId || previous.requestedBy !== command.requestedBy ||
             previous.requestedAt !== new Date(command.requestedAt).toISOString() ||
             JSON.stringify(previous.route) !== JSON.stringify(command.route) ||
