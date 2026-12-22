@@ -4,7 +4,7 @@ import MarketplaceContent from "./MarketplaceContent";
 const mocks = vi.hoisted(() => ({
   searchProducts: vi.fn(), listOffers: vi.fn(), listSuppliers: vi.fn(),
   listRequirements: vi.fn(), reviewRequirement: vi.fn(),
-  listAssignments: vi.fn(), proposeAssignment: vi.fn(), reviewAssignment: vi.fn(),
+  listAssignments: vi.fn().mockResolvedValue([]), proposeAssignment: vi.fn(), reviewAssignment: vi.fn(),
   listAuditEvents: vi.fn(), createRfqDraft: vi.fn(),
   user: { id: "user-1" }, activeProjectId: "project-1",
 }));

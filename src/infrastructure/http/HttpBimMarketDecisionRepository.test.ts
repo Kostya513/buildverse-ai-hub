@@ -125,7 +125,7 @@ describe("HttpBimMarketDecisionRepository", () => {
 
   it("reviews an assignment and encodes its identifier", async () => {
     const approved = { ...assignment, status: "approved" as const, approvedBy: "user-1", approvedAt: auditEvent.occurredAt };
-    const fetcher = vi.fn().mockResolvedValue(response(approved));
+    const fetcher = vi.fn().mockResolvedValue(response({ assignment: approved, auditEvent }));
     const repository = new HttpBimMarketDecisionRepository({
       fetcher,
       csrfTokenProvider: () => "csrf-token",
