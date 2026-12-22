@@ -821,6 +821,35 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await expect(repository.enqueue(command)).resolves.toMatchObject({ dispatchId, status: "queued" });
       await expect(repository.enqueue(command)).resolves.toMatchObject({ dispatchId, status: "queued" });
       await expect(repository.enqueue({ ...command, rfqSnapshot: { ...rfq, notes: "changed payload" } })).rejects.toThrow("reused with a different payload");
+
+      const rollbackDispatchId = `dispatch-rollback-${suffix}`;
+      const rollbackRfqId = `rfq-rollback-${suffix}`;
+      const rollbackRfq = { ...rfq, id: rollbackRfqId };
+      const triggerName = `reject_dispatch_audit_${suffix.replace(/-/g, "_")}`;
+      const functionName = `reject_dispatch_audit_fn_${suffix.replace(/-/g, "_")}`;
+      await pool!.query(`INSERT INTO buildverse_procurement_requests
+        (id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json)
+        VALUES ($1,$2,$3,$4,'draft',$5,$2,$6::jsonb)`,
+        [rollbackRfqId, ownerId, projectId, supplierId, now, JSON.stringify(rollbackRfq)]);
+      await pool!.query(`CREATE FUNCTION ${functionName}() RETURNS trigger LANGUAGE plpgsql AS $
+        BEGIN
+          IF NEW.resource_id = '${rollbackDispatchId}' THEN
+            RAISE EXCEPTION 'forced dispatch audit failure';
+          END IF;
+          RETURN NEW;
+        END $`);
+      await pool!.query(`CREATE TRIGGER ${triggerName} BEFORE INSERT ON buildverse_market_audit_events
+        FOR EACH ROW EXECUTE FUNCTION ${functionName}()`);
+      await expect(repository.enqueue({ ...command, dispatchId: rollbackDispatchId,
+        idempotencyKey: `idem-rollback-${suffix}`, rfqSnapshot: rollbackRfq }))
+        .rejects.toThrow("forced dispatch audit failure");
+      const rolledBack = await pool!.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1",
+        [rollbackDispatchId]);
+      expect(rolledBack.rows[0].count).toBe("0");
+      await pool!.query(`DROP TRIGGER ${triggerName} ON buildverse_market_audit_events`);
+      await pool!.query(`DROP FUNCTION ${functionName}()`);
+
       const persisted = await pool!.query<{ state: string; rfq_snapshot: Record<string, unknown> }>(
         "SELECT state,rfq_snapshot FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1", [dispatchId]);
       expect(persisted.rows).toHaveLength(1);
@@ -859,8 +888,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       ]);
     } finally {
       await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1", [projectId]);
-      await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1", [dispatchId]);
-      await pool!.query("DELETE FROM buildverse_procurement_requests WHERE id=$1", [rfqId]);
+      await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id IN ($1,$2)", [dispatchId, `dispatch-rollback-${suffix}`]);
+      await pool!.query("DELETE FROM buildverse_procurement_requests WHERE id IN ($1,$2)", [rfqId, `rfq-rollback-${suffix}`]);
       await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE id=$1", [routeId]);
       await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1", [supplierId]);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1", [projectId]);
