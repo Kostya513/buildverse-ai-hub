@@ -53,7 +53,7 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
   const repository=new PostgresProcurementDispatchWorkerRepository(pool);
   const job=await repository.claimDue({now:"2026-12-22T06:10:00.000Z",leaseToken:"lease-1",leaseExpiresAt:"2026-12-22T06:20:00.000Z"});
   expect(job).toMatchObject({dispatchId:"dispatch-1",state:"processing",attempt:1,leaseToken:"lease-1",route,rfqSnapshot:rfq});
-  expect(query.mock.calls[0][0]).toContain("FOR UPDATE SKIP LOCKED");
+  expect(query.mock.calls[1][0]).toContain("FOR UPDATE SKIP LOCKED");
  });
 
  it("commits delivery receipt and audit only for the current lease",async()=>{
