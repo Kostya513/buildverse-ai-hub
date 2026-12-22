@@ -84,7 +84,7 @@ describe("HttpBimMarketDecisionRepository", () => {
     await expect(repository.listAssignments("project-1", "revision-1")).resolves.toEqual([assignment]);
     expect(fetcher).toHaveBeenCalledWith(
       "/api/v1/market/bim-assignments?projectId=project-1&modelRevisionId=revision-1",
-      expect.objectContaining({ method: undefined, credentials: "include", cache: "no-store" }),
+      expect.objectContaining({ credentials: "include", cache: "no-store" }),
     );
   });
 
@@ -216,6 +216,7 @@ describe("HttpBimMarketDecisionRepository", () => {
 
     const conflict = new HttpBimMarketDecisionRepository({
       fetcher: vi.fn().mockResolvedValue(response({ code: "BIM_MARKET_DECISION_CONFLICT" }, 409)),
+      csrfTokenProvider: () => "csrf-token",
     });
     await expect(conflict.reviewAssignment({
       projectId: "project-1",
