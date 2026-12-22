@@ -16,7 +16,7 @@ const deliveryInput = {
 };
 
 describe("ResolvedProcurementDeliveryProvider", () => {
-  it("resolves opaque credentials with channel and supplier scope before transport", async () => {
+  it("resolves route-scoped credentials and forwards the exact route to transport", async () => {
     const resolve = vi.fn(async () => ({ apiToken: "secret-token" }));
     const send = vi.fn(async () => ({
       ok: true as const,
@@ -25,19 +25,23 @@ describe("ResolvedProcurementDeliveryProvider", () => {
     const provider = new ResolvedProcurementDeliveryProvider("edi", { resolve }, { send });
     await expect(provider.deliver(deliveryInput)).resolves.toMatchObject({ ok: true });
     expect(resolve).toHaveBeenCalledWith({
-      providerConfigRef: "supplier-1.edi.config", channel: "edi", supplierId: "supplier-1",
+      providerConfigRef: "supplier-1.edi.config", routeId: "route-1",
+      channel: "edi", supplierId: "supplier-1",
     });
     expect(send).toHaveBeenCalledWith(expect.objectContaining({
-      dispatchId: "dispatch-1", idempotencyKey: "rfq-1-send-1",
+      dispatchId: "dispatch-1", idempotencyKey: "rfq-1-send-1", routeId: "route-1",
       credentials: { apiToken: "secret-token" },
     }));
   });
 
-  it("fails closed when the secret reference is malformed", async () => {
+  it("fails closed when the secret or route reference is malformed", async () => {
     const resolve = vi.fn(async () => ({ apiToken: "secret-token" }));
     const send = vi.fn();
     const provider = new ResolvedProcurementDeliveryProvider("edi", { resolve }, { send } as never);
     await expect(provider.deliver({ ...deliveryInput, providerConfigRef: "../secret" })).resolves.toEqual({
+      ok: false, retryable: false, errorCode: "INVALID_PROVIDER_CONFIG_REFERENCE",
+    });
+    await expect(provider.deliver({ ...deliveryInput, routeId: "../other-route" })).resolves.toEqual({
       ok: false, retryable: false, errorCode: "INVALID_PROVIDER_CONFIG_REFERENCE",
     });
     expect(resolve).not.toHaveBeenCalled();
