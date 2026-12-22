@@ -43,8 +43,10 @@ CREATE TABLE IF NOT EXISTS buildverse_procurement_dispatch_outbox (
   FOREIGN KEY (owner_id, project_id, rfq_id)
     REFERENCES buildverse_procurement_requests(owner_id, project_id, id),
   UNIQUE (owner_id, project_id, idempotency_key),
-  CHECK ((state = 'processing') = (lease_token IS NOT NULL AND lease_expires_at IS NOT NULL)),
-  CHECK ((state = 'delivered') = (provider_message_id IS NOT NULL AND delivered_at IS NOT NULL)),
+  CHECK ((lease_token IS NULL) = (lease_expires_at IS NULL)),
+  CHECK ((state = 'processing') = (lease_token IS NOT NULL)),
+  CHECK ((provider_message_id IS NULL) = (delivered_at IS NULL)),
+  CHECK ((state = 'delivered') = (provider_message_id IS NOT NULL)),
   CHECK (state <> 'retryable_failed' OR available_at > updated_at)
 );
 CREATE INDEX IF NOT EXISTS buildverse_procurement_dispatch_due_idx
