@@ -189,7 +189,7 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
       const result=await client.query<Row>(
         `UPDATE buildverse_procurement_dispatch_outbox
             SET state='delivered',provider_message_id=$3,delivered_at=$4,lease_token=NULL,lease_expires_at=NULL,updated_at=$5
-          WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing' AND channel=$6
+          WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing' AND channel=$6 AND lease_expires_at > $5
           RETURNING *`,
         [input.dispatchId,input.leaseToken,input.receipt.providerMessageId,input.receipt.acceptedAt,input.processedAt,input.receipt.channel],
       );
@@ -213,7 +213,7 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
         `UPDATE buildverse_procurement_dispatch_outbox
             SET state=$3,available_at=CASE WHEN $3='retryable_failed' THEN $4 ELSE available_at END,
                 lease_token=NULL,lease_expires_at=NULL,last_error_code=$5,updated_at=$6
-          WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing'
+          WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing' AND lease_expires_at > $6
           RETURNING *`,
         [input.dispatchId,input.leaseToken,input.retryable?"retryable_failed":"permanent_failed",input.nextAttemptAt,input.errorCode,input.failedAt],
       );

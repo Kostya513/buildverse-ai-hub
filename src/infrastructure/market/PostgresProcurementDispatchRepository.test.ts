@@ -24,7 +24,7 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
   const calls:string[]=[];
   const query=vi.fn(async(sql:string,_values?:readonly unknown[])=>{
    calls.push(sql);
-   if(sql.includes("SELECT role FROM buildverse_project_memberships"))return {rows:[{role:"editor"}],rowCount:1};
+   if(sql.includes("FROM buildverse_project_memberships m"))return {rows:[{role:"editor"}],rowCount:1};
    if(sql.includes("SELECT * FROM buildverse_procurement_dispatch_outbox"))return {rows:[],rowCount:0};
    if(sql.includes("SELECT id,supplier_id,channel,verified_at,valid_until,active FROM buildverse_supplier_delivery_routes"))return {rows:[{id:"route-1",supplier_id:"supplier-1",channel:"supplier_portal",verified_at:route.verifiedAt,valid_until:route.validUntil,active:true}],rowCount:1};
    if(sql.includes("SELECT request_json FROM buildverse_procurement_requests"))return {rows:[{request_json:rfq}],rowCount:1};
@@ -41,7 +41,7 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
  });
 
  it("rejects a route belonging to a different RFQ supplier before enqueue",async()=>{
-  const query=vi.fn(async(sql:string,_values?:readonly unknown[])=>sql.includes("SELECT role FROM buildverse_project_memberships")?{rows:[{role:"editor"}],rowCount:1}:{rows:[],rowCount:0});
+  const query=vi.fn(async(sql:string,_values?:readonly unknown[])=>sql.includes("FROM buildverse_project_memberships m")?{rows:[{role:"editor"}],rowCount:1}:{rows:[],rowCount:0});
   const {pool}=makePool(query);
   await expect(new PostgresProcurementDispatchRepository(pool).enqueue({...command,route:{...route,supplierId:"other-supplier"}})).rejects.toThrow("inconsistent");
  });

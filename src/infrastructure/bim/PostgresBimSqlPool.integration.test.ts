@@ -820,20 +820,29 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const repository = new PostgresProcurementDispatchRepository(pool!);
       await expect(repository.enqueue(command)).resolves.toMatchObject({ dispatchId, status: "queued" });
       await expect(repository.enqueue(command)).resolves.toMatchObject({ dispatchId, status: "queued" });
+      await expect(repository.enqueue({ ...command, rfqSnapshot: { ...rfq, notes: "changed payload" } })).rejects.toThrow("reused with a different payload");
       const persisted = await pool!.query<{ state: string; rfq_snapshot: Record<string, unknown> }>(
         "SELECT state,rfq_snapshot FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1", [dispatchId]);
       expect(persisted.rows).toHaveLength(1);
       expect(persisted.rows[0].state).toBe("queued");
-      expect(persisted.rows[0].rfq_snapshot).toEqual(rfq);
+      expect(typeof persisted.rows[0].rfq_snapshot === "string" ? JSON.parse(persisted.rows[0].rfq_snapshot) : persisted.rows[0].rfq_snapshot).toEqual(rfq);
 
       const worker = new PostgresProcurementDispatchWorkerRepository(pool!);
       const leaseToken = `lease-${suffix}`;
-      const claimed = await worker.claimDue({ now: acceptedAt, leaseToken,
-        leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() });
+      const leaseExpiresAt = new Date(Date.parse(acceptedAt) + 60_000).toISOString();
+      const claimed = await worker.claimDue({ now: acceptedAt, leaseToken, leaseExpiresAt });
       expect(claimed).toMatchObject({ dispatchId, state: "processing", leaseToken, attempt: 1 });
+      const expiredAt = new Date(Date.parse(leaseExpiresAt) + 1).toISOString();
       await expect(worker.markDelivered({ dispatchId, leaseToken,
-        receipt: { providerMessageId: `provider-message-${suffix}`, acceptedAt, channel: "supplier_portal" },
-        processedAt: acceptedAt })).resolves.toMatchObject({
+        receipt: { providerMessageId: `stale-provider-message-${suffix}`, acceptedAt, channel: "supplier_portal" },
+        processedAt: expiredAt })).rejects.toThrow("lease was lost");
+      const replacementLease = `replacement-lease-${suffix}`;
+      const reclaimed = await worker.claimDue({ now: expiredAt, leaseToken: replacementLease,
+        leaseExpiresAt: new Date(Date.parse(expiredAt) + 60_000).toISOString() });
+      expect(reclaimed).toMatchObject({ dispatchId, state: "processing", leaseToken: replacementLease, attempt: 2 });
+      await expect(worker.markDelivered({ dispatchId, leaseToken: replacementLease,
+        receipt: { providerMessageId: `provider-message-${suffix}`, acceptedAt: expiredAt, channel: "supplier_portal" },
+        processedAt: new Date(Date.parse(expiredAt) + 1).toISOString() })).resolves.toMatchObject({
           state: "delivered", providerMessageId: `provider-message-${suffix}`,
         });
       const audit = await pool!.query<{ action: string }>(
