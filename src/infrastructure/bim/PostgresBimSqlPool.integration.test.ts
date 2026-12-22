@@ -930,7 +930,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(retryAudit.rows.map((row) => row.action)).toEqual([
         "procurement.rfq.dispatch_queued", "procurement.rfq.retry_scheduled",
       ]);
-      expect(retryAudit.rows[1].details).toMatchObject({
+      expect(typeof retryAudit.rows[1].details === "string" ? JSON.parse(retryAudit.rows[1].details) : retryAudit.rows[1].details).toMatchObject({
         errorCode: "supplier_gateway_temporarily_unavailable", nextAttemptAt,
       });
     } finally {

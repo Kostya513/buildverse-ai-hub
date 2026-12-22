@@ -6,7 +6,7 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
   const reviews = { listAuditEvents: vi.fn(async () => []), commitDecision: vi.fn(async (value: { assignment: unknown }) => value.assignment) };
   const procurementRequests = {
     list: vi.fn(async () => [{ id: "rfq-1" }]),
-    getById: vi.fn(async () => ({ id: "rfq-1", status: "draft" })),
+    getById: vi.fn(async () => ({ id: "rfq-1", ownerId: "session-owner", projectId: "p1", supplierId: "supplier-1", status: "draft", createdAt: "2026-12-20T00:00:00.000Z", sentAt: null })),
     createDraft: vi.fn(async (value: unknown) => value),
   };
   const market = {
