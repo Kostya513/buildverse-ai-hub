@@ -1,0 +1,62 @@
+import type {
+  ProcurementDeliveryProvider, ProcurementDeliveryResult,
+} from "@/application/ports/ProcurementDispatchWorker";
+import type { ProcurementDispatchChannel } from "@/application/ports/ProcurementDispatchRepository";
+
+/**
+ * Resolves opaque route references through a trusted secret/configuration
+ * backend. Implementations must enforce tenant/supplier scope and must never
+ * expose resolved values to browser-facing APIs or logs.
+ */
+export interface ProcurementProviderCredentialResolver {
+  resolve(input: {
+    providerConfigRef: string;
+    channel: ProcurementDispatchChannel;
+    supplierId: string;
+  }): Promise<Readonly<Record<string, string>> | null>;
+}
+
+export interface ProcurementProviderTransport {
+  send(input: {
+    dispatchId: string;
+    idempotencyKey: string;
+    supplierId: string;
+    rfqSnapshot: Parameters<ProcurementDeliveryProvider["deliver"]>[0]["rfqSnapshot"];
+    credentials: Readonly<Record<string, string>>;
+  }): Promise<ProcurementDeliveryResult>;
+}
+
+/**
+ * Infrastructure boundary shared by protocol-specific supplier adapters.
+ * It resolves credentials at delivery time and passes them only to the
+ * configured transport; concrete portal/email/EDI protocols remain separate.
+ */
+export class ResolvedProcurementDeliveryProvider implements ProcurementDeliveryProvider {
+  constructor(
+    readonly channel: ProcurementDispatchChannel,
+    private readonly credentials: ProcurementProviderCredentialResolver,
+    private readonly transport: ProcurementProviderTransport,
+  ) {}
+
+  async deliver(input: Parameters<ProcurementDeliveryProvider["deliver"]>[0]): Promise<ProcurementDeliveryResult> {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(input.providerConfigRef)) {
+      return { ok: false, retryable: false, errorCode: "INVALID_PROVIDER_CONFIG_REFERENCE" };
+    }
+    const resolved = await this.credentials.resolve({
+      providerConfigRef: input.providerConfigRef,
+      channel: this.channel,
+      supplierId: input.supplierId,
+    });
+    if (!resolved || Object.keys(resolved).length === 0 ||
+        Object.entries(resolved).some(([key, value]) => !key.trim() || typeof value !== "string" || !value.trim())) {
+      return { ok: false, retryable: false, errorCode: "PROVIDER_CREDENTIALS_UNAVAILABLE" };
+    }
+    return this.transport.send({
+      dispatchId: input.dispatchId,
+      idempotencyKey: input.idempotencyKey,
+      supplierId: input.supplierId,
+      rfqSnapshot: input.rfqSnapshot,
+      credentials: resolved,
+    });
+  }
+}
