@@ -11,8 +11,7 @@ const requireText = (value: string, label: string): void => { if (!value.trim())
 const routeFrom = (row: Row): VerifiedSupplierDeliveryRoute => ({
   supplierId: String(row.supplier_id), routeId: String(row.id),
   channel: row.channel as VerifiedSupplierDeliveryRoute["channel"],
-  verifiedAt: iso(row.verified_at), validUntil: nullableIso(row.valid_until),
-  active: Boolean(row.active),
+  verifiedAt: iso(row.verified_at), validUntil: nullableIso(row.valid_until), active: Boolean(row.active),
 });
 const commandFrom = (row: Row): ProcurementDispatchCommand => ({
   idempotencyKey: String(row.idempotency_key), dispatchId: String(row.dispatch_id),
@@ -22,8 +21,7 @@ const commandFrom = (row: Row): ProcurementDispatchCommand => ({
   rfqSnapshot: parseJson(row.rfq_snapshot),
 });
 const jobFrom = (row: Row): ProcurementDispatchJob => ({
-  ...commandFrom(row),
-  state: row.state as ProcurementDispatchJob["state"],
+  ...commandFrom(row), state: row.state as ProcurementDispatchJob["state"],
   attempt: Number(row.attempt), availableAt: iso(row.available_at),
   leaseToken: row.lease_token == null ? null : String(row.lease_token),
   leaseExpiresAt: nullableIso(row.lease_expires_at),
@@ -31,7 +29,6 @@ const jobFrom = (row: Row): ProcurementDispatchJob => ({
   deliveredAt: nullableIso(row.delivered_at),
   lastErrorCode: row.last_error_code == null ? null : String(row.last_error_code),
 });
-const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const audit = async (client: BimSqlClient, actor: string, project: string, action: string, id: string, details: unknown) => {
   await client.query(
     `INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details)
@@ -40,7 +37,7 @@ const audit = async (client: BimSqlClient, actor: string, project: string, actio
   );
 };
 
-/** Reads only currently verified, active supplier routes; callers still validate the RFQ supplier. */
+/** Reads only currently verified, active supplier routes. */
 export class PostgresSupplierDeliveryRouteRepository implements SupplierDeliveryRouteRepository {
   constructor(private readonly pool: BimSqlPool, private readonly now: () => Date = () => new Date()) {}
   async getVerifiedActiveRoute(supplierId: string): Promise<VerifiedSupplierDeliveryRoute | null> {
@@ -50,7 +47,7 @@ export class PostgresSupplierDeliveryRouteRepository implements SupplierDelivery
     const client = await this.pool.connect();
     try {
       const result = await client.query<Row>(
-        `SELECT id,supplier_id,channel,verified_at,valid_until,active,route_json
+        `SELECT id,supplier_id,channel,verified_at,valid_until,active
            FROM buildverse_supplier_delivery_routes
           WHERE supplier_id=$1 AND active=TRUE AND verified_at <= $2
             AND (valid_until IS NULL OR valid_until > $2)
@@ -69,7 +66,7 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
     for (const [value,label] of [[command.idempotencyKey,"Idempotency key"],[command.dispatchId,"Dispatch id"],[command.ownerId,"Owner id"],[command.projectId,"Project id"],[command.requestedBy,"Requester"],[command.route.supplierId,"Route supplier"],[command.route.routeId,"Route id"]] as const) requireText(value,label);
     if (!Number.isFinite(Date.parse(command.requestedAt)) || command.route.supplierId !== command.rfqSnapshot.supplierId ||
         command.rfqSnapshot.ownerId !== command.ownerId || command.rfqSnapshot.projectId !== command.projectId ||
-        command.rfqSnapshot.id.trim() === "" || command.rfqSnapshot.status !== "draft" || command.rfqSnapshot.sentAt !== null) {
+        !command.rfqSnapshot.id.trim() || command.rfqSnapshot.status !== "draft" || command.rfqSnapshot.sentAt !== null) {
       throw new Error("Dispatch snapshot, route and project scope are inconsistent");
     }
     const client = await this.pool.connect();
@@ -84,17 +81,16 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
       if (!membership.rows[0]) throw new Error("Forbidden: active project editor membership required");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[`${command.ownerId}:${command.projectId}:dispatch:${command.idempotencyKey}`]);
       const existing = await client.query<Row>(
-        `SELECT o.*,r.verified_at AS route_verified_at,r.valid_until AS route_valid_until
-           FROM buildverse_procurement_dispatch_outbox o
-           JOIN buildverse_supplier_delivery_routes r ON r.supplier_id=o.supplier_id AND r.id=o.route_id
-          WHERE o.owner_id=$1 AND o.project_id=$2 AND o.idempotency_key=$3 FOR UPDATE OF o`,
+        `SELECT * FROM buildverse_procurement_dispatch_outbox
+          WHERE owner_id=$1 AND project_id=$2 AND idempotency_key=$3 FOR UPDATE`,
         [command.ownerId,command.projectId,command.idempotencyKey],
       );
       if (existing.rows[0]) {
         const previous = commandFrom(existing.rows[0]);
         if (previous.dispatchId !== command.dispatchId || previous.requestedBy !== command.requestedBy ||
             previous.requestedAt !== new Date(command.requestedAt).toISOString() ||
-            !sameJson(previous.route,command.route) || !sameJson(previous.rfqSnapshot,command.rfqSnapshot)) {
+            JSON.stringify(previous.route) !== JSON.stringify(command.route) ||
+            JSON.stringify(previous.rfqSnapshot) !== JSON.stringify(command.rfqSnapshot)) {
           throw new Error("Dispatch idempotency key was reused with a different payload");
         }
         await client.query("COMMIT");
@@ -102,11 +98,19 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
       }
       const route = await client.query<Row>(
         `SELECT id,supplier_id,channel,verified_at,valid_until,active FROM buildverse_supplier_delivery_routes
-          WHERE id=$1 AND supplier_id=$2 AND active=TRUE AND verified_at <= $3
-            AND (valid_until IS NULL OR valid_until > $3) FOR SHARE`,
-        [command.route.routeId,command.route.supplierId,command.requestedAt],
+          WHERE id=$1 AND supplier_id=$2 AND channel=$3 AND active=TRUE AND verified_at <= $4
+            AND (valid_until IS NULL OR valid_until > $4) FOR SHARE`,
+        [command.route.routeId,command.route.supplierId,command.route.channel,command.requestedAt],
       );
-      if (!route.rows[0] || routeFrom(route.rows[0]).channel !== command.route.channel) throw new Error("Verified supplier route is no longer active");
+      if (!route.rows[0]) throw new Error("Verified supplier route is no longer active");
+      const rfq = await client.query<Row>(
+        `SELECT request_json FROM buildverse_procurement_requests
+          WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND supplier_id=$4 FOR SHARE`,
+        [command.rfqSnapshot.id,command.ownerId,command.projectId,command.rfqSnapshot.supplierId],
+      );
+      if (!rfq.rows[0] || JSON.stringify(parseJson(rfq.rows[0].request_json)) !== JSON.stringify(command.rfqSnapshot)) {
+        throw new Error("RFQ snapshot does not match the persisted server-owned draft");
+      }
       await client.query(
         `INSERT INTO buildverse_procurement_dispatch_outbox
           (dispatch_id,idempotency_key,owner_id,project_id,rfq_id,requested_by,requested_at,supplier_id,
@@ -147,10 +151,9 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
          )
          UPDATE buildverse_procurement_dispatch_outbox o
             SET state='processing',attempt=o.attempt+1,lease_token=$2,lease_expires_at=$3,
-                provider_message_id=NULL,delivered_at=NULL,last_error_code=NULL,updated_at=$1
+                last_error_code=NULL,updated_at=$1
            FROM candidate c WHERE o.dispatch_id=c.dispatch_id
-         RETURNING o.*,(SELECT verified_at FROM buildverse_supplier_delivery_routes r WHERE r.id=o.route_id) AS route_verified_at,
-                   (SELECT valid_until FROM buildverse_supplier_delivery_routes r WHERE r.id=o.route_id) AS route_valid_until`,
+         RETURNING o.*`,
         [input.now,input.leaseToken,input.leaseExpiresAt],
       );
       await client.query("COMMIT");
@@ -168,8 +171,7 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
         `UPDATE buildverse_procurement_dispatch_outbox
             SET state='delivered',provider_message_id=$3,delivered_at=$4,lease_token=NULL,lease_expires_at=NULL,updated_at=$5
           WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing' AND channel=$6
-          RETURNING *, (SELECT verified_at FROM buildverse_supplier_delivery_routes r WHERE r.id=route_id) AS route_verified_at,
-                       (SELECT valid_until FROM buildverse_supplier_delivery_routes r WHERE r.id=route_id) AS route_valid_until`,
+          RETURNING *`,
         [input.dispatchId,input.leaseToken,input.receipt.providerMessageId,input.receipt.acceptedAt,input.processedAt,input.receipt.channel],
       );
       if(result.rowCount!==1||!result.rows[0])throw new Error("Dispatch lease was lost or provider receipt channel mismatched");
@@ -193,8 +195,7 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
             SET state=$3,available_at=CASE WHEN $3='retryable_failed' THEN $4 ELSE available_at END,
                 lease_token=NULL,lease_expires_at=NULL,last_error_code=$5,updated_at=$6
           WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing'
-          RETURNING *, (SELECT verified_at FROM buildverse_supplier_delivery_routes r WHERE r.id=route_id) AS route_verified_at,
-                       (SELECT valid_until FROM buildverse_supplier_delivery_routes r WHERE r.id=route_id) AS route_valid_until`,
+          RETURNING *`,
         [input.dispatchId,input.leaseToken,input.retryable?"retryable_failed":"permanent_failed",input.nextAttemptAt,input.errorCode,input.failedAt],
       );
       if(result.rowCount!==1||!result.rows[0])throw new Error("Dispatch lease was lost or job is no longer processing");
