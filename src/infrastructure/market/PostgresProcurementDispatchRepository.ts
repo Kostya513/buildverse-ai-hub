@@ -23,7 +23,7 @@ const requireText = (value: string, label: string): void => { if (!value.trim())
 const routeFrom = (row: Row): VerifiedSupplierDeliveryRoute => {
   const config = parseJson<Record<string, unknown>>(row.route_json);
   const providerConfigRef = config?.providerConfigRef;
-  if (typeof providerConfigRef !== "string" ||
+  if (!config || Array.isArray(config) || typeof providerConfigRef !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(providerConfigRef) ||
       Object.keys(config).some((key) => key !== "providerConfigRef")) {
     throw new Error("Supplier route must contain only a valid opaque provider configuration reference");
