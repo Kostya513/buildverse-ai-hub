@@ -780,10 +780,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
   it("persists an RFQ dispatch, replays its idempotency key and completes a leased delivery in PostgreSQL", async () => {
     const suffix = randomUUID();
     const ownerId = `dispatch-owner-${suffix}`;
+    const outsiderId = `dispatch-outsider-${suffix}`;
     const projectId = `dispatch-project-${suffix}`;
     const supplierId = `dispatch-supplier-${suffix}`;
     const routeId = `dispatch-route-${suffix}`;
     const rfqId = `dispatch-rfq-${suffix}`;
+    const retryRfqId = `dispatch-retry-rfq-${suffix}`;
+    const retryDispatchId = `dispatch-retry-job-${suffix}`;
     const dispatchId = `dispatch-job-${suffix}`;
     const now = new Date(Date.now() - 60_000).toISOString();
     const acceptedAt = new Date().toISOString();
@@ -795,8 +798,9 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       createdAt: now, createdBy: ownerId, sentAt: null, notes: "",
     };
     try {
-      await pool!.query("INSERT INTO buildverse_account_credentials (user_id,email_normalized,password_hash,status) VALUES ($1,$2,$3,'active')",
-        [ownerId, `${suffix}@buildverse.dispatch-integration`, "c".repeat(64)]);
+      await pool!.query("INSERT INTO buildverse_account_credentials (user_id,email_normalized,password_hash,status) VALUES ($1,$2,$3,'active'),($4,$5,$6,'active')",
+        [ownerId, `${suffix}@buildverse.dispatch-integration`, "c".repeat(64),
+         outsiderId, `${suffix}.outsider@buildverse.dispatch-integration`, "d".repeat(64)]);
       await new PostgresProjectRepository(pool!, () => projectId).create({
         ownerId, name: "Procurement dispatch integration", type: "private_house",
       });
@@ -821,6 +825,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await expect(repository.enqueue(command)).resolves.toMatchObject({ dispatchId, status: "queued" });
       await expect(repository.enqueue(command)).resolves.toMatchObject({ dispatchId, status: "queued" });
       await expect(repository.enqueue({ ...command, rfqSnapshot: { ...rfq, notes: "changed payload" } })).rejects.toThrow("reused with a different payload");
+      await expect(repository.enqueue({ ...command, requestedBy: outsiderId }))
+        .rejects.toThrow("Forbidden: active project editor membership required");
 
       const rollbackDispatchId = `dispatch-rollback-${suffix}`;
       const rollbackRfqId = `rfq-rollback-${suffix}`;
@@ -886,15 +892,56 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(audit.rows.map((row) => row.action)).toEqual([
         "procurement.rfq.dispatch_queued", "procurement.rfq.delivered",
       ]);
+
+      const retryRfq = { ...rfq, id: retryRfqId, createdBy: ownerId };
+      await pool!.query(`INSERT INTO buildverse_procurement_requests
+        (id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json)
+        VALUES ($1,$2,$3,$4,'draft',$5,$2,$6::jsonb)`,
+        [retryRfqId, ownerId, projectId, supplierId, now, JSON.stringify(retryRfq)]);
+      const retryCommand = { ...command, dispatchId: retryDispatchId,
+        idempotencyKey: `idem-retry-${suffix}`, rfqSnapshot: retryRfq };
+      await expect(repository.enqueue(retryCommand)).resolves.toMatchObject({
+        dispatchId: retryDispatchId, status: "queued",
+      });
+      const retryClaimAt = new Date(Date.parse(acceptedAt) + 2).toISOString();
+      const retryLeaseToken = `retry-lease-${suffix}`;
+      const retryClaim = await worker.claimDue({
+        now: retryClaimAt, leaseToken: retryLeaseToken,
+        leaseExpiresAt: new Date(Date.parse(retryClaimAt) + 60_000).toISOString(),
+      });
+      expect(retryClaim).toMatchObject({
+        dispatchId: retryDispatchId, state: "processing", attempt: 1,
+      });
+      const failedAt = new Date(Date.parse(retryClaimAt) + 1).toISOString();
+      const nextAttemptAt = new Date(Date.parse(failedAt) + 60_000).toISOString();
+      await expect(worker.markFailed({
+        dispatchId: retryDispatchId, leaseToken: retryLeaseToken,
+        errorCode: "supplier_gateway_temporarily_unavailable",
+        retryable: true, failedAt, nextAttemptAt,
+      })).resolves.toMatchObject({
+        state: "retryable_failed", availableAt: nextAttemptAt,
+        leaseToken: null, leaseExpiresAt: null,
+        lastErrorCode: "supplier_gateway_temporarily_unavailable",
+      });
+      const retryAudit = await pool!.query<{ action: string; details: Record<string, unknown> }>(
+        "SELECT action,details FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2",
+        [projectId, retryDispatchId]);
+      expect(retryAudit.rows).toHaveLength(2);
+      expect(retryAudit.rows.map((row) => row.action)).toEqual([
+        "procurement.rfq.dispatch_queued", "procurement.rfq.retry_scheduled",
+      ]);
+      expect(retryAudit.rows[1].details).toMatchObject({
+        errorCode: "supplier_gateway_temporarily_unavailable", nextAttemptAt,
+      });
     } finally {
       await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1", [projectId]);
-      await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id IN ($1,$2)", [dispatchId, `dispatch-rollback-${suffix}`]);
-      await pool!.query("DELETE FROM buildverse_procurement_requests WHERE id IN ($1,$2)", [rfqId, `rfq-rollback-${suffix}`]);
+      await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id = ANY($1::text[])", [[dispatchId, retryDispatchId, `dispatch-rollback-${suffix}`]]);
+      await pool!.query("DELETE FROM buildverse_procurement_requests WHERE id = ANY($1::text[])", [[rfqId, retryRfqId, `rfq-rollback-${suffix}`]]);
       await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE id=$1", [routeId]);
       await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1", [supplierId]);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1", [projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1", [projectId]);
-      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id=$1", [ownerId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])", [[ownerId, outsiderId]]);
     }
   });
 
