@@ -34,6 +34,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261220_011_market_supplier_offer_revocation.sql",
     "20261220_012_bim_market_decision_persistence.sql",
     "20261221_013_market_requirement_review.sql",
+    "20261222_014_procurement_dispatch_outbox.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -75,9 +76,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261220_011_market_supplier_offer_revocation",
       "20261220_012_bim_market_decision_persistence",
       "20261221_013_market_requirement_review",
+      "20261222_014_procurement_dispatch_outbox",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(13);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(14);
   });
 
   it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
