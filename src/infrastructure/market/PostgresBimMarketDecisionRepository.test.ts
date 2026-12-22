@@ -103,7 +103,7 @@ describe("PostgresProcurementRequestRepository",()=>{
     status:"draft" as const,createdAt:"2026-12-20T12:00:00.000Z",createdBy:"owner-1",
     sentAt:null,notes:null,lines:[{
       id:"line-1",requirementId:"requirement-1",elementGlobalId:"0A1_b2C3d4E5f6G7h8I9jK",
-      productId:"product-1",offerId:"offer-1",quantity:10,unit:"m2",unitPriceMinor:1250,
+      productId:"product-1",offerId:"offer-1",supplierId:"supplier-1",quantity:10,unit:"m2",unitPriceMinor:1250,
       currency:"EUR",taxRatePercent:19,taxIncluded:false,estimatedSubtotalMinor:12500,
     }],
   };
