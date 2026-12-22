@@ -4,11 +4,23 @@ import MarketplaceContent from "./MarketplaceContent";
 const mocks = vi.hoisted(() => ({
   searchProducts: vi.fn(), listOffers: vi.fn(), listSuppliers: vi.fn(),
   listRequirements: vi.fn(), reviewRequirement: vi.fn(),
+  listAssignments: vi.fn(), proposeAssignment: vi.fn(), reviewAssignment: vi.fn(),
+  listAuditEvents: vi.fn(), createRfqDraft: vi.fn(),
   user: { id: "user-1" }, activeProjectId: "project-1",
 }));
 vi.mock("@/hooks/useAuth", () => ({ getCurrentCsrfToken: () => "csrf-token", useAuth: () => ({ user: mocks.user }) }));
 vi.mock("@/store/useAppStore", () => ({ useAppStore: (selector: (state: { activeProject: { id: string | null } }) => unknown) =>
   selector({ activeProject: { id: mocks.activeProjectId } }) }));
+vi.mock("@/infrastructure/http/HttpBimMarketDecisionRepository", () => ({
+  HttpBimMarketDecisionRepository: class {
+    listAssignments = mocks.listAssignments;
+    proposeAssignment = mocks.proposeAssignment;
+    reviewAssignment = mocks.reviewAssignment;
+    listAuditEvents = mocks.listAuditEvents;
+    createRfqDraft = mocks.createRfqDraft;
+  },
+  BimMarketDecisionApiError: class extends Error { status = 409; },
+}));
 vi.mock("@/infrastructure/http/HttpConstructionMarketRepository", () => ({
   HttpConstructionMarketRepository: class {
     searchProducts = mocks.searchProducts;
@@ -20,7 +32,7 @@ vi.mock("@/infrastructure/http/HttpConstructionMarketRepository", () => ({
   MarketApiError: class extends Error { status = 401; },
 }));
 describe("MarketplaceContent", () => {
-  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
+  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
   it("loads project BIM requirements and allows an authorized user to approve a draft", async () => {
     const draft = { id: "r-1", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
       elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", productCategory: "concrete", specification: { strength: "C30" },
@@ -71,6 +83,73 @@ describe("MarketplaceContent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Предложения поставщиков" }));
     expect(await screen.findByText("Bau GmbH")).toBeInTheDocument();
     expect(mocks.listOffers).toHaveBeenCalledWith("p-1", "DE-HE");
+  });
+
+  it("proposes a compatible BIM product assignment through the authenticated decision API", async () => {
+    const requirement = { id: "r-3", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
+      elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", productCategory: "concrete",
+      specification: { strengthClass: "C30/37" }, quantity: 12, unit: "m3", requiredBy: null, status: "approved" };
+    const product = { id: "p-3", manufacturer: "Producer", name: "Concrete C30/37", category: "concrete",
+      technicalAttributes: { strengthClass: "C30/37" }, declaredUnit: "m3", certificates: [] };
+    const offer = { id: "o-3", supplierId: "s-3", productId: "p-3", sourceType: "supplier_feed",
+      sourceReference: "feed-3", observedAt: "2026-12-20T10:00:00.000Z", validUntil: "2027-01-01T00:00:00.000Z",
+      priceMinor: 12500, currency: "EUR", unit: "m3", taxRatePercent: 19, taxIncluded: true,
+      availability: "in_stock", leadTimeDays: 2, deliveryRegion: "DE-HE", verificationStatus: "transaction_verified" };
+    const supplier = { id: "s-3", legalName: "Bau GmbH", displayName: "Bau GmbH", countryCode: "DE", verificationStatus: "verified" };
+    const assignment = { id: "a-3", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
+      elementGlobalId: requirement.elementGlobalId, requirementId: "r-3", productId: "p-3", catalogueVersion: "v1",
+      specificationSnapshotId: "snap-1", marketOfferId: "o-3", supplierId: "s-3", offerObservedAt: offer.observedAt,
+      offerValidUntil: offer.validUntil, unitPriceMinor: 12500, currency: "EUR", taxRatePercent: 19, taxIncluded: true,
+      quantity: 12, unit: "m3", status: "proposed", proposedBy: "user-1", createdAt: "2026-12-21T10:00:00.000Z" };
+    mocks.listRequirements.mockResolvedValue([requirement]);
+    mocks.searchProducts.mockResolvedValue([product]);
+    mocks.listOffers.mockResolvedValue([offer]);
+    mocks.listSuppliers.mockResolvedValue([supplier]);
+    mocks.proposeAssignment.mockResolvedValue(assignment);
+    render(<MarketplaceContent />);
+    await screen.findByText("concrete");
+    fireEvent.change(screen.getByLabelText("Поиск товаров"), { target: { value: "concrete" } });
+    fireEvent.click(screen.getByRole("button", { name: "Найти товары" }));
+    await screen.findByText("Concrete C30/37");
+    fireEvent.change(screen.getByLabelText("Регион доставки для просмотра предложений"), { target: { value: "DE-HE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Предложения поставщиков" }));
+    await screen.findByText("Bau GmbH");
+    fireEvent.click(await screen.findByRole("button", { name: "Предложить назначение" }));
+    await waitFor(() => expect(mocks.proposeAssignment).toHaveBeenCalledWith({
+      projectId: "project-1", requirementId: "r-3", productId: "p-3", offerId: "o-3", region: "DE-HE", currency: "EUR",
+    }));
+  });
+  it("reviews an assignment, loads its audit and creates only an unsent RFQ draft", async () => {
+    const assignment = { id: "a-4", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
+      elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", requirementId: "r-4", productId: "p-4", catalogueVersion: "v1",
+      specificationSnapshotId: "snap-4", marketOfferId: "o-4", supplierId: "s-4",
+      offerObservedAt: "2026-12-20T10:00:00.000Z", offerValidUntil: "2027-01-01T00:00:00.000Z",
+      unitPriceMinor: 12000, currency: "EUR", taxRatePercent: 19, taxIncluded: true, quantity: 4, unit: "m3",
+      status: "proposed", proposedBy: "user-1", createdAt: "2026-12-20T10:00:00.000Z" };
+    const approved = { ...assignment, status: "approved", approvedBy: "user-1", approvedAt: "2026-12-21T10:00:00.000Z" };
+    mocks.listAssignments.mockResolvedValue([assignment]);
+    mocks.reviewAssignment.mockResolvedValue(approved);
+    mocks.listAuditEvents.mockResolvedValue([{ id: "audit-1", ownerId: "user-1", projectId: "project-1", assignmentId: "a-4",
+      actorId: "user-1", decision: "approved", reason: null, occurredAt: "2026-12-21T10:00:00.000Z",
+      previousStatus: "proposed", resultingStatus: "approved" }]);
+    mocks.createRfqDraft.mockResolvedValue({ id: "rfq-1", ownerId: "user-1", projectId: "project-1",
+      supplierId: "s-4", currency: "EUR", status: "draft", lines: [], createdAt: "2026-12-21T10:00:00.000Z",
+      createdBy: "user-1", sentAt: null, notes: "draft only" });
+    render(<MarketplaceContent />);
+    await screen.findByText("Товар p-4");
+    fireEvent.click(screen.getByRole("button", { name: "Утвердить назначение" }));
+    await waitFor(() => expect(mocks.reviewAssignment).toHaveBeenCalledWith({
+      projectId: "project-1", assignmentId: "a-4", decision: "approved", reason: undefined,
+    }));
+    fireEvent.click(await screen.findByRole("button", { name: "Показать аудит" }));
+    expect(await screen.findByText(/Аудит: approved/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Регион доставки для просмотра предложений"), { target: { value: "DE-HE" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Создать черновик RFQ" }));
+    await waitFor(() => expect(mocks.createRfqDraft).toHaveBeenCalledWith({
+      projectId: "project-1", assignmentIds: ["a-4"], region: "DE-HE", currency: "EUR",
+      notes: expect.stringContaining("Отправка не выполнялась"),
+    }));
+    expect(await screen.findByText(/Черновик RFQ rfq-1 создан/)).toBeInTheDocument();
   });
   it("shows a server error without replacing it with sample products", async () => {
     mocks.searchProducts.mockRejectedValue(new Error("network unavailable"));
