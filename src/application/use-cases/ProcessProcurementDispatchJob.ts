@@ -1,8 +1,22 @@
 import type {
   ProcurementDeliveryProvider,
+  ProcurementDeliveryResult,
   ProcurementDispatchJob,
   ProcurementDispatchWorkerRepository,
 } from "@/application/ports/ProcurementDispatchWorker";
+
+const isValidDeliveryResult = (value: unknown): value is ProcurementDeliveryResult => {
+  if (!value || typeof value !== "object") return false;
+  const result = value as Record<string, unknown>;
+  if (result.ok === false) {
+    return typeof result.retryable === "boolean" &&
+      typeof result.errorCode === "string" && result.errorCode.trim().length > 0;
+  }
+  if (result.ok !== true || !result.receipt || typeof result.receipt !== "object") return false;
+  const receipt = result.receipt as Record<string, unknown>;
+  return typeof receipt.providerMessageId === "string" &&
+    typeof receipt.acceptedAt === "string" && typeof receipt.channel === "string";
+};
 
 export interface ProcessProcurementDispatchJobInput {
   now: string;
@@ -111,6 +125,14 @@ export const processProcurementDispatchJob = async (
   const completedAtDate = currentTime();
   if (!Number.isFinite(completedAtDate.getTime())) throw new Error("Worker clock is invalid after provider delivery");
   const completedAt = completedAtDate.toISOString();
+
+  if (!isValidDeliveryResult(result)) {
+    return dependencies.jobs.markFailed({
+      dispatchId: job.dispatchId, leaseToken: input.leaseToken,
+      errorCode: "INVALID_PROVIDER_RESPONSE", retryable: false,
+      failedAt: completedAt, nextAttemptAt: null,
+    });
+  }
 
   if (result.ok) {
     if (!result.receipt.providerMessageId.trim() ||
