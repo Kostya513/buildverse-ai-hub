@@ -134,7 +134,7 @@ export const processProcurementDispatchJob = async (
     });
   }
 
-  if (result.ok) {
+  if (result.ok === true) {
     if (!result.receipt.providerMessageId.trim() ||
         !Number.isFinite(Date.parse(result.receipt.acceptedAt)) ||
         result.receipt.channel !== job.route.channel ||
@@ -151,14 +151,15 @@ export const processProcurementDispatchJob = async (
     });
   }
 
-  const nextAttemptAt = result.retryable ? input.nextRetryAt(job.attempt, completedAt) : null;
-  if (result.retryable && (!nextAttemptAt || !Number.isFinite(Date.parse(nextAttemptAt)) ||
+  const failureResult = result as Extract<ProcurementDeliveryResult, { ok: false }>;
+  const nextAttemptAt = failureResult.retryable ? input.nextRetryAt(job.attempt, completedAt) : null;
+  if (failureResult.retryable && (!nextAttemptAt || !Number.isFinite(Date.parse(nextAttemptAt)) ||
       Date.parse(nextAttemptAt) <= Date.parse(completedAt))) {
     throw new Error("Retryable delivery failure requires a future retry timestamp");
   }
   return dependencies.jobs.markFailed({
     dispatchId: job.dispatchId, leaseToken: input.leaseToken,
-    errorCode: result.errorCode, retryable: result.retryable,
+    errorCode: failureResult.errorCode, retryable: failureResult.retryable,
     failedAt: completedAt, nextAttemptAt,
   });
 };
