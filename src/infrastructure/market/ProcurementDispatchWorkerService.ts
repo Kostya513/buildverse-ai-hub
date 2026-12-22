@@ -42,6 +42,18 @@ export const startProcurementDispatchWorker = (
     throw new Error("Dispatch worker maximum retry delay must be at least one second");
   }
 
+  const supportedChannels = new Set(["supplier_portal", "email_gateway", "edi"]);
+  const configuredChannels = new Set<string>();
+  for (const provider of options.providers) {
+    if (!provider || !supportedChannels.has(provider.channel) || typeof provider.deliver !== "function") {
+      throw new Error("Dispatch worker provider registry contains an invalid provider");
+    }
+    if (configuredChannels.has(provider.channel)) {
+      throw new Error("Dispatch worker provider registry contains a duplicate channel");
+    }
+    configuredChannels.add(provider.channel);
+  }
+
   let stopped = false;
   let wake: (() => void) | undefined;
   const wait = (): Promise<void> => new Promise((resolve) => {
@@ -58,7 +70,6 @@ export const startProcurementDispatchWorker = (
     // Queue claims are channel-agnostic. Require full channel coverage so a
     // partial provider registry cannot claim and permanently fail other work.
     const requiredChannels = ["supplier_portal", "email_gateway", "edi"] as const;
-    const configuredChannels = new Set(options.providers.map((provider) => provider.channel));
     if (requiredChannels.some((channel) => !configuredChannels.has(channel))) return;
     while (!stopped) {
       try {
@@ -68,13 +79,15 @@ export const startProcurementDispatchWorker = (
           now: timestamp.toISOString(),
           leaseToken: createLeaseToken(),
           leaseDurationMs,
-          nextRetryAt: (attempt, failedAt) => {
-            return nextRetryAt(attempt, failedAt);
-          },
+          nextRetryAt: (attempt, failedAt) => nextRetryAt(attempt, failedAt),
         }, { jobs: options.jobs, providers: options.providers });
         if (result) continue;
       } catch (error) {
-        options.onError?.(error);
+        try {
+          options.onError?.(error);
+        } catch {
+          // A telemetry callback must never terminate the durable queue worker.
+        }
       }
       if (!stopped) await wait();
     }
