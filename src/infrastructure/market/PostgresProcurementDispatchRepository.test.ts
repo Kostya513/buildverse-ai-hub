@@ -3,7 +3,7 @@ import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimR
 import { PostgresProcurementDispatchRepository, PostgresProcurementDispatchWorkerRepository, PostgresSupplierDeliveryRouteRepository } from "./PostgresProcurementDispatchRepository";
 import type { ProcurementDispatchCommand } from "@/application/ports/ProcurementDispatchRepository";
 
-const route={supplierId:"supplier-1",routeId:"route-1",channel:"supplier_portal" as const,verifiedAt:"2026-12-22T06:00:00.000Z",validUntil:"2027-01-22T06:00:00.000Z",active:true};
+const route={supplierId:"supplier-1",routeId:"route-1",channel:"supplier_portal" as const,verifiedAt:"2026-12-22T06:00:00.000Z",validUntil:"2027-01-22T06:00:00.000Z",active:true,providerConfigRef:"supplier-portal:route-1"};
 const rfq={id:"rfq-1",ownerId:"owner-1",projectId:"project-1",supplierId:"supplier-1",currency:"EUR",status:"draft" as const,lines:[{requirementId:"req-1",elementGlobalId:"0abcdefghijklmnopqrstu",productId:"product-1",offerId:"offer-1",quantity:2,unit:"piece",unitPriceMinor:1000,currency:"EUR",supplierId:"supplier-1"}],createdAt:"2026-12-22T06:05:00.000Z",createdBy:"editor-1",sentAt:null,notes:""};
 const command:ProcurementDispatchCommand={idempotencyKey:"idem-1",dispatchId:"dispatch-1",ownerId:"owner-1",projectId:"project-1",requestedBy:"editor-1",requestedAt:"2026-12-22T06:10:00.000Z",route,rfqSnapshot:rfq};
 const makePool=(query: (sql:string,values?:readonly unknown[])=>Promise<{rows:unknown[];rowCount:number|null}>)=>{
@@ -13,7 +13,7 @@ const makePool=(query: (sql:string,values?:readonly unknown[])=>Promise<{rows:un
 
 describe("PostgreSQL procurement dispatch repositories",()=>{
  it("returns only a currently verified active supplier route",async()=>{
-  const query=vi.fn(async(_sql:string,_values?:readonly unknown[])=>({rows:[{id:"route-1",supplier_id:"supplier-1",channel:"supplier_portal",verified_at:route.verifiedAt,valid_until:route.validUntil,active:true}],rowCount:1}));
+  const query=vi.fn(async(_sql:string,_values?:readonly unknown[])=>({rows:[{id:"route-1",supplier_id:"supplier-1",channel:"supplier_portal",verified_at:route.verifiedAt,valid_until:route.validUntil,active:true,route_json:{providerConfigRef:route.providerConfigRef}}],rowCount:1}));
   const {pool}=makePool(query);
   const repository=new PostgresSupplierDeliveryRouteRepository(pool,()=>new Date("2026-12-22T06:30:00.000Z"));
   await expect(repository.getVerifiedActiveRoute("supplier-1")).resolves.toEqual(route);
@@ -26,7 +26,7 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
    calls.push(sql);
    if(sql.includes("FROM buildverse_project_memberships m"))return {rows:[{role:"editor"}],rowCount:1};
    if(sql.includes("SELECT * FROM buildverse_procurement_dispatch_outbox"))return {rows:[],rowCount:0};
-   if(sql.includes("SELECT id,supplier_id,channel,verified_at,valid_until,active FROM buildverse_supplier_delivery_routes"))return {rows:[{id:"route-1",supplier_id:"supplier-1",channel:"supplier_portal",verified_at:route.verifiedAt,valid_until:route.validUntil,active:true}],rowCount:1};
+   if(sql.includes("SELECT id,supplier_id,channel,verified_at,valid_until,active FROM buildverse_supplier_delivery_routes"))return {rows:[{id:"route-1",supplier_id:"supplier-1",channel:"supplier_portal",verified_at:route.verifiedAt,valid_until:route.validUntil,active:true,route_json:{providerConfigRef:route.providerConfigRef}}],rowCount:1};
    if(sql.includes("SELECT request_json FROM buildverse_procurement_requests"))return {rows:[{request_json:rfq}],rowCount:1};
    return {rows:[],rowCount:1};
   });

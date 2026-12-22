@@ -43,6 +43,7 @@ export interface ProcurementDeliveryProvider {
     dispatchId: string;
     idempotencyKey: string;
     routeId: string;
+    providerConfigRef: string;
     supplierId: string;
     rfqSnapshot: ProcurementDispatchCommand["rfqSnapshot"];
   }): Promise<ProcurementDeliveryResult>;

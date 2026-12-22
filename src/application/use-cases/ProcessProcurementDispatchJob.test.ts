@@ -9,7 +9,8 @@ const job: ProcurementDispatchJob = {
   idempotencyKey: "rfq:1:dispatch:v1", dispatchId: "dispatch-1", ownerId: "owner-1",
   projectId: "project-1", requestedBy: "buyer-1", requestedAt: "2026-12-19T10:00:00.000Z",
   route: { supplierId: "supplier-1", routeId: "route-1", channel: "supplier_portal",
-    verifiedAt: "2026-12-18T10:00:00.000Z", validUntil: null, active: true },
+    verifiedAt: "2026-12-18T10:00:00.000Z", validUntil: null, active: true,
+    providerConfigRef: "supplier-portal:route-1" },
   rfqSnapshot: {
     id: "rfq-1", ownerId: "owner-1", projectId: "project-1", supplierId: "supplier-1",
     currency: "EUR", status: "draft", createdAt: "2026-12-19T09:00:00.000Z",
@@ -51,6 +52,7 @@ describe("processProcurementDispatchJob", () => {
   it("delivers with stable idempotency and records the provider receipt", async () => {
     const { calls, repository, providers } = setup(async (request) => {
       expect(request.idempotencyKey).toBe(job.idempotencyKey);
+      expect(request.providerConfigRef).toBe(job.route.providerConfigRef);
       expect(request.rfqSnapshot).toEqual(job.rfqSnapshot);
       return { ok: true, receipt: {
         providerMessageId: "provider-msg-9", acceptedAt: "2026-12-19T10:00:02.000Z",

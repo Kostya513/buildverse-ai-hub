@@ -58,6 +58,7 @@ export const processProcurementDispatchJob = async (
       dispatchId: job.dispatchId,
       idempotencyKey: job.idempotencyKey,
       routeId: job.route.routeId,
+      providerConfigRef: job.route.providerConfigRef,
       supplierId: job.rfqSnapshot.supplierId,
       rfqSnapshot: job.rfqSnapshot,
     });

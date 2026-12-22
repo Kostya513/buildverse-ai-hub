@@ -20,11 +20,21 @@ const canonicalJson = (value: unknown): string => {
 const iso = (value: unknown): string => value instanceof Date ? value.toISOString() : new Date(String(value)).toISOString();
 const nullableIso = (value: unknown): string | null => value == null ? null : iso(value);
 const requireText = (value: string, label: string): void => { if (!value.trim()) throw new Error(label + " is required"); };
-const routeFrom = (row: Row): VerifiedSupplierDeliveryRoute => ({
-  supplierId: String(row.supplier_id), routeId: String(row.id),
-  channel: row.channel as VerifiedSupplierDeliveryRoute["channel"],
-  verifiedAt: iso(row.verified_at), validUntil: nullableIso(row.valid_until), active: Boolean(row.active),
-});
+const routeFrom = (row: Row): VerifiedSupplierDeliveryRoute => {
+  const config = parseJson<Record<string, unknown>>(row.route_json);
+  const providerConfigRef = config?.providerConfigRef;
+  if (typeof providerConfigRef !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(providerConfigRef) ||
+      Object.keys(config).some((key) => key !== "providerConfigRef")) {
+    throw new Error("Supplier route must contain only a valid opaque provider configuration reference");
+  }
+  return {
+    supplierId: String(row.supplier_id), routeId: String(row.id),
+    channel: row.channel as VerifiedSupplierDeliveryRoute["channel"],
+    verifiedAt: iso(row.verified_at), validUntil: nullableIso(row.valid_until),
+    active: Boolean(row.active), providerConfigRef,
+  };
+};
 const commandFrom = (row: Row): ProcurementDispatchCommand => ({
   idempotencyKey: String(row.idempotency_key), dispatchId: String(row.dispatch_id),
   ownerId: String(row.owner_id), projectId: String(row.project_id),
@@ -63,7 +73,7 @@ export class PostgresSupplierDeliveryRouteRepository implements SupplierDelivery
     const client = await this.pool.connect();
     try {
       const result = await client.query<Row>(
-        `SELECT id,supplier_id,channel,verified_at,valid_until,active
+        `SELECT id,supplier_id,channel,verified_at,valid_until,active,route_json
            FROM buildverse_supplier_delivery_routes
           WHERE supplier_id=$1 AND active=TRUE AND verified_at <= $2
             AND (valid_until IS NULL OR valid_until > $2)
@@ -116,7 +126,7 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
         return { ...previous, status: "queued" };
       }
       const route = await client.query<Row>(
-        `SELECT id,supplier_id,channel,verified_at,valid_until,active FROM buildverse_supplier_delivery_routes
+        `SELECT id,supplier_id,channel,verified_at,valid_until,active,route_json FROM buildverse_supplier_delivery_routes
           WHERE id=$1 AND supplier_id=$2 AND channel=$3 AND active=TRUE AND verified_at <= $4
             AND (valid_until IS NULL OR valid_until > $4) FOR SHARE`,
         [command.route.routeId,command.route.supplierId,command.route.channel,command.requestedAt],

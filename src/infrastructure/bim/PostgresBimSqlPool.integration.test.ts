@@ -810,7 +810,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         (id,supplier_id,channel,verified_at,valid_until,active,route_json)
         VALUES ($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb)`,
         [routeId, supplierId, now, new Date(Date.now() + 86_400_000).toISOString(),
-          JSON.stringify({ portalAccount: "integration-only", endpointKey: "route-reference" })]);
+          JSON.stringify({ providerConfigRef: `integration-only:${suffix}` })]);
       await pool!.query(`INSERT INTO buildverse_procurement_requests
         (id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json)
         VALUES ($1,$2,$3,$4,'draft',$5,$2,$6::jsonb)`,
