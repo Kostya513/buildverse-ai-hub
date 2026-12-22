@@ -85,10 +85,12 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
     try {
       await client.query("BEGIN");
       const membership = await client.query<{role:string}>(
-        `SELECT role FROM buildverse_project_memberships WHERE project_id=$1 AND user_id=$2
-          AND model_id IS NULL AND revoked_at IS NULL AND role IN ('owner','admin','editor')
-          ORDER BY CASE role WHEN 'owner' THEN 3 WHEN 'admin' THEN 2 ELSE 1 END DESC LIMIT 1 FOR UPDATE`,
-        [command.projectId, command.requestedBy],
+        `SELECT m.role FROM buildverse_project_memberships m
+          JOIN buildverse_projects p ON p.id=m.project_id AND p.owner_id=$3
+          WHERE m.project_id=$1 AND m.user_id=$2
+            AND m.model_id IS NULL AND m.revoked_at IS NULL AND m.role IN ('owner','admin','editor')
+          ORDER BY CASE m.role WHEN 'owner' THEN 3 WHEN 'admin' THEN 2 ELSE 1 END DESC LIMIT 1 FOR UPDATE OF m`,
+        [command.projectId, command.requestedBy, command.ownerId],
       );
       if (!membership.rows[0]) throw new Error("Forbidden: active project editor membership required");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[`${command.ownerId}:${command.projectId}:dispatch:${command.idempotencyKey}`]);
