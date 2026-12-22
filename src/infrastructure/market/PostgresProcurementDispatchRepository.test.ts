@@ -56,6 +56,16 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
   expect(query.mock.calls[1][0]).toContain("FOR UPDATE SKIP LOCKED");
  });
 
+ it("marks a claimed job inactive when its verified supplier route has expired or been revoked",async()=>{
+  const row={dispatch_id:command.dispatchId,idempotency_key:command.idempotencyKey,owner_id:command.ownerId,project_id:command.projectId,requested_by:command.requestedBy,requested_at:command.requestedAt,route_snapshot:JSON.stringify(route),rfq_snapshot:JSON.stringify(rfq),state:"processing",attempt:1,available_at:command.requestedAt,lease_token:"lease-1",lease_expires_at:"2026-12-22T06:20:00.000Z",provider_message_id:null,delivered_at:null,last_error_code:null,route_current:false};
+  const query=vi.fn(async(sql:string)=>sql.includes("WITH candidate")?{rows:[row],rowCount:1}:{rows:[],rowCount:1});
+  const {pool}=makePool(query);
+  const repository=new PostgresProcurementDispatchWorkerRepository(pool);
+  const job=await repository.claimDue({now:"2026-12-22T06:30:00.000Z",leaseToken:"lease-1",leaseExpiresAt:"2026-12-22T06:40:00.000Z"});
+  expect(job?.route.active).toBe(false);
+  expect(query.mock.calls[1][0]).toContain("buildverse_supplier_delivery_routes");
+ });
+
  it("commits delivery receipt and audit only for the current lease",async()=>{
   const row={dispatch_id:command.dispatchId,idempotency_key:command.idempotencyKey,owner_id:command.ownerId,project_id:command.projectId,requested_by:command.requestedBy,requested_at:command.requestedAt,route_snapshot:JSON.stringify(route),rfq_snapshot:JSON.stringify(rfq),state:"delivered",attempt:1,available_at:command.requestedAt,lease_token:null,lease_expires_at:null,provider_message_id:"provider-42",delivered_at:"2026-12-22T06:11:00.000Z",last_error_code:null};
   const query=vi.fn(async(sql:string,_values:readonly unknown[] = [])=>sql.includes("UPDATE buildverse_procurement_dispatch_outbox")?{rows:[row],rowCount:1}:{rows:[],rowCount:1});

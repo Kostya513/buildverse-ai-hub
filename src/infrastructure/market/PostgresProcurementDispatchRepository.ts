@@ -32,15 +32,19 @@ const commandFrom = (row: Row): ProcurementDispatchCommand => ({
   route: parseJson<VerifiedSupplierDeliveryRoute>(row.route_snapshot),
   rfqSnapshot: parseJson(row.rfq_snapshot),
 });
-const jobFrom = (row: Row): ProcurementDispatchJob => ({
-  ...commandFrom(row), state: row.state as ProcurementDispatchJob["state"],
+const jobFrom = (row: Row): ProcurementDispatchJob => {
+  const command = commandFrom(row);
+  return {
+  ...command, route: { ...command.route, active: command.route.active && row.route_current !== false },
+  state: row.state as ProcurementDispatchJob["state"],
   attempt: Number(row.attempt), availableAt: iso(row.available_at),
   leaseToken: row.lease_token == null ? null : String(row.lease_token),
   leaseExpiresAt: nullableIso(row.lease_expires_at),
   providerMessageId: row.provider_message_id == null ? null : String(row.provider_message_id),
   deliveredAt: nullableIso(row.delivered_at),
   lastErrorCode: row.last_error_code == null ? null : String(row.last_error_code),
-});
+  };
+};
 const audit = async (client: BimSqlClient, actor: string, project: string, action: string, id: string, details: unknown) => {
   await client.query(
     `INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details)
@@ -162,17 +166,24 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
       await client.query("BEGIN");
       const result=await client.query<Row>(
         `WITH candidate AS (
-           SELECT dispatch_id FROM buildverse_procurement_dispatch_outbox
-            WHERE (state IN ('queued','retryable_failed') AND available_at <= $1)
-               OR (state='processing' AND lease_expires_at <= $1)
-            ORDER BY available_at,created_at,dispatch_id
-            FOR UPDATE SKIP LOCKED LIMIT 1
+           SELECT o.dispatch_id,
+                  EXISTS (
+                    SELECT 1 FROM buildverse_supplier_delivery_routes r
+                     WHERE r.id=o.route_id AND r.supplier_id=o.supplier_id AND r.channel=o.channel
+                       AND r.active=TRUE AND r.verified_at <= $1
+                       AND (r.valid_until IS NULL OR r.valid_until > $1)
+                  ) AS route_current
+             FROM buildverse_procurement_dispatch_outbox o
+            WHERE (o.state IN ('queued','retryable_failed') AND o.available_at <= $1)
+               OR (o.state='processing' AND o.lease_expires_at <= $1)
+            ORDER BY o.available_at,o.created_at,o.dispatch_id
+            FOR UPDATE OF o SKIP LOCKED LIMIT 1
          )
          UPDATE buildverse_procurement_dispatch_outbox o
             SET state='processing',attempt=o.attempt+1,lease_token=$2,lease_expires_at=$3,
                 last_error_code=NULL,updated_at=$1
            FROM candidate c WHERE o.dispatch_id=c.dispatch_id
-         RETURNING o.*`,
+         RETURNING o.*,c.route_current`,
         [input.now,input.leaseToken,input.leaseExpiresAt],
       );
       await client.query("COMMIT");
