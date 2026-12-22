@@ -108,6 +108,9 @@ export const processProcurementDispatchJob = async (
   // transport must honor AbortSignal where possible and the stable idempotency
   // key remains mandatory for crash/retry safety.
   if (leaseLost) return null;
+  const completedAtDate = currentTime();
+  if (!Number.isFinite(completedAtDate.getTime())) throw new Error("Worker clock is invalid after provider delivery");
+  const completedAt = completedAtDate.toISOString();
 
   if (result.ok) {
     if (!result.receipt.providerMessageId.trim() ||
@@ -122,18 +125,18 @@ export const processProcurementDispatchJob = async (
     }
     return dependencies.jobs.markDelivered({
       dispatchId: job.dispatchId, leaseToken: input.leaseToken,
-      receipt: result.receipt, processedAt: input.now,
+      receipt: result.receipt, processedAt: completedAt,
     });
   }
 
-  const nextAttemptAt = result.retryable ? input.nextRetryAt(job.attempt, input.now) : null;
+  const nextAttemptAt = result.retryable ? input.nextRetryAt(job.attempt, completedAt) : null;
   if (result.retryable && (!nextAttemptAt || !Number.isFinite(Date.parse(nextAttemptAt)) ||
-      Date.parse(nextAttemptAt) <= Date.parse(input.now))) {
+      Date.parse(nextAttemptAt) <= Date.parse(completedAt))) {
     throw new Error("Retryable delivery failure requires a future retry timestamp");
   }
   return dependencies.jobs.markFailed({
     dispatchId: job.dispatchId, leaseToken: input.leaseToken,
     errorCode: result.errorCode, retryable: result.retryable,
-    failedAt: input.now, nextAttemptAt,
+    failedAt: completedAt, nextAttemptAt,
   });
 };
