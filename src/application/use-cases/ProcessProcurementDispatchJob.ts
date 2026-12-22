@@ -47,6 +47,11 @@ export const processProcurementDispatchJob = async (
     throw new Error("Worker lease duration must be a positive safe integer");
   }
   if (!input.leaseToken.trim()) throw new Error("Worker lease token is required");
+  const renewalIntervalMs = input.leaseRenewalIntervalMs ?? Math.max(1_000, Math.floor(input.leaseDurationMs / 3));
+  if (!Number.isSafeInteger(renewalIntervalMs) || renewalIntervalMs < 100 ||
+      renewalIntervalMs >= input.leaseDurationMs) {
+    throw new Error("Lease renewal interval must be a positive value shorter than the lease");
+  }
   const leaseExpiresAt = new Date(Date.parse(input.now) + input.leaseDurationMs).toISOString();
   const job = await dependencies.jobs.claimDue({
     now: input.now, leaseToken: input.leaseToken, leaseExpiresAt,
@@ -70,11 +75,6 @@ export const processProcurementDispatchJob = async (
   }
 
   const currentTime = input.currentTime ?? (() => new Date());
-  const renewalIntervalMs = input.leaseRenewalIntervalMs ?? Math.max(1_000, Math.floor(input.leaseDurationMs / 3));
-  if (!Number.isSafeInteger(renewalIntervalMs) || renewalIntervalMs < 100 ||
-      renewalIntervalMs >= input.leaseDurationMs) {
-    throw new Error("Lease renewal interval must be a positive value shorter than the lease");
-  }
   const controller = new AbortController();
   let leaseLost = false;
   let renewalInFlight: Promise<void> | null = null;

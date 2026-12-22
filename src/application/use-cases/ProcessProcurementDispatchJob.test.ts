@@ -55,6 +55,17 @@ const setup = (delivery: ProcurementDeliveryProvider["deliver"]) => {
 };
 
 describe("processProcurementDispatchJob", () => {
+  it("validates the lease renewal interval before claiming a job", async () => {
+    const { calls, repository, providers } = setup(async () => ({
+      ok: false, retryable: true, errorCode: "UNEXPECTED",
+    }));
+    await expect(processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      leaseRenewalIntervalMs: 30000, nextRetryAt: () => null,
+    }, { jobs: repository, providers })).rejects.toThrow("shorter than the lease");
+    expect(calls).toEqual([]);
+  });
+
   it("delivers with stable idempotency and records the provider receipt", async () => {
     const { calls, repository, providers } = setup(async (request) => {
       expect(request.idempotencyKey).toBe(job.idempotencyKey);
