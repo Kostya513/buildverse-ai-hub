@@ -62,6 +62,9 @@ export class PostgresProcurementRequestRepository implements ProcurementRequestR
  constructor(private readonly pool:BimSqlPool){}
  async createDraft(r:ProcurementRequest):Promise<ProcurementRequest>{
   if(r.status!=="draft"||r.sentAt!==null||!r.lines.length)throw new Error("Only non-empty unsent RFQ drafts can be persisted");scope(r.ownerId,r.projectId);
+  if(r.lines.some((line)=>line.supplierId!==r.supplierId))throw new Error("Every RFQ line must belong to the request supplier");
+  if(r.lines.some((line)=>line.currency!==r.currency))throw new Error("Every RFQ line must use the request currency");
+  if(r.lines.some((line)=>!Number.isFinite(line.quantity)||line.quantity<=0||!Number.isSafeInteger(line.unitPriceMinor)||line.unitPriceMinor<0))throw new Error("RFQ line quantity and unit price must be valid");
   const c=await this.pool.connect();try{await c.query("BEGIN");await assertEditor(c,r.createdBy,r.projectId);
    const saved=await c.query<Row>(`INSERT INTO buildverse_procurement_requests(id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json) VALUES($1,$2,$3,$4,'draft',$5,$6,$7::jsonb) RETURNING request_json`,[r.id,r.ownerId,r.projectId,r.supplierId,r.createdAt,r.createdBy,JSON.stringify(r)]);
    await c.query(`INSERT INTO buildverse_market_audit_events(actor_user_id,project_id,action,resource_type,resource_id,details) VALUES($1,$2,'market.rfq.draft_created','procurement_request',$3,$4::jsonb)`,[r.createdBy,r.projectId,r.id,JSON.stringify({supplierId:r.supplierId,lineCount:r.lines.length})]);

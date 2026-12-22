@@ -131,6 +131,15 @@ describe("PostgresProcurementRequestRepository",()=>{
     expect(query.mock.calls.some(([sql])=>String(sql)==="COMMIT")).toBe(false);
   });
 
+  it("rejects RFQ lines assigned to a different supplier or currency before opening a transaction",async()=>{
+    const query=vi.fn(async()=>({rows:[],rowCount:0}));
+    const {pool}=makePool(query);
+    const repository=new PostgresProcurementRequestRepository(pool);
+    await expect(repository.createDraft({...draft,lines:[{...draft.lines[0],supplierId:"supplier-2"}]})).rejects.toThrow("Every RFQ line must belong to the request supplier");
+    await expect(repository.createDraft({...draft,lines:[{...draft.lines[0],currency:"USD"}]})).rejects.toThrow("Every RFQ line must use the request currency");
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+
   it("refuses an empty or already-sent RFQ draft",async()=>{
     const {pool}=makePool(async()=>({rows:[],rowCount:0}));
     const repository=new PostgresProcurementRequestRepository(pool);
