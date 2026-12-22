@@ -30,6 +30,17 @@ export interface RunningBuildverseProductionDispatchWorker {
 export const startBuildverseProductionDispatchWorker = (
   options: StartBuildverseProductionDispatchWorkerOptions,
 ): RunningBuildverseProductionDispatchWorker => {
+  const requiredChannels = new Set(["supplier_portal", "email_gateway", "edi"]);
+  for (const provider of options.providers) {
+    if (!provider || !requiredChannels.has(provider.channel) || typeof provider.deliver !== "function") {
+      throw new Error("Production dispatch worker requires valid trusted adapters for every delivery channel");
+    }
+    requiredChannels.delete(provider.channel);
+  }
+  if (requiredChannels.size > 0) {
+    throw new Error("Production dispatch worker cannot start until every delivery channel has a trusted adapter");
+  }
+
   const worker = startProcurementDispatchWorker({
     jobs: new PostgresProcurementDispatchWorkerRepository(options.pool),
     providers: options.providers,
