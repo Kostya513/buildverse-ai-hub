@@ -800,8 +800,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await new PostgresProjectRepository(pool!, () => projectId).create({
         ownerId, name: "Procurement dispatch integration", type: "private_house",
       });
-      await pool!.query("INSERT INTO buildverse_market_suppliers (id,legal_name,display_name,country_code,verification_status) VALUES ($1,$2,$3,'DE','verified')",
-        [supplierId, `Dispatch Supplier ${suffix}`, "Dispatch Supplier"]);
+      await pool!.query("INSERT INTO buildverse_market_suppliers (id,legal_name,display_name,country_code,verification_status,verification_evidence_reference,verified_at) VALUES ($1,$2,$3,'DE','verified',$4,$5)",
+        [supplierId, `Dispatch Supplier ${suffix}`, "Dispatch Supplier", `integration-evidence:${suffix}`, now]);
       await pool!.query(`INSERT INTO buildverse_supplier_delivery_routes
         (id,supplier_id,channel,verified_at,valid_until,active,route_json)
         VALUES ($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb)`,
