@@ -19,7 +19,7 @@ describe("startBuildverseProductionDispatchWorker", () => {
   it("composes the PostgreSQL worker and closes the database after stopping the worker", async () => {
     const databasePool = pool();
     const closeDatabase = vi.fn(async () => undefined);
-    const worker = startBuildverseProductionDispatchWorker({
+    const worker = await startBuildverseProductionDispatchWorker({
       pool: databasePool,
       providers: [provider("supplier_portal"), provider("email_gateway"), provider("edi")],
       closeDatabase,
@@ -36,7 +36,7 @@ describe("startBuildverseProductionDispatchWorker", () => {
   it("does not close the database before worker shutdown has completed", async () => {
     const closeDatabase = vi.fn(async () => undefined);
     const databasePool = pool();
-    const worker = startBuildverseProductionDispatchWorker({
+    const worker = await startBuildverseProductionDispatchWorker({
       pool: databasePool,
       providers: [provider("supplier_portal"), provider("email_gateway"), provider("edi")],
       closeDatabase,

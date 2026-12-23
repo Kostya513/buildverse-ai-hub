@@ -57,10 +57,11 @@ export const startBuildverseProductionDispatchWorker = async (
     try {
       await options.closeDatabase();
     } catch (databaseCloseError) {
-      throw new AggregateError(
-        [startupError, databaseCloseError],
+      const combinedError = new Error(
         "BUILDVERSE dispatch worker startup and database cleanup both failed",
       );
+      Object.assign(combinedError, { errors: [startupError, databaseCloseError] });
+      throw combinedError;
     }
     throw startupError;
   }
@@ -80,7 +81,7 @@ export const startBuildverseProductionDispatchWorker = async (
         } catch (databaseError) {
           if (workerError) {
             const shutdownError = new Error("BUILDVERSE dispatch worker and database shutdown both failed");
-            Object.assign(shutdownError, { causes: [workerError, databaseError] });
+            Object.assign(shutdownError, { errors: [workerError, databaseError] });
             throw shutdownError;
           }
           throw databaseError;
