@@ -46,22 +46,50 @@ describe("startBuildverseProductionDispatchWorker", () => {
     expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects startup when the provider registry is incomplete", () => {
-    expect(() => startBuildverseProductionDispatchWorker({
+  it("closes the owned database when the provider registry is incomplete", async () => {
+    const closeDatabase = vi.fn(async () => undefined);
+    await expect(startBuildverseProductionDispatchWorker({
       pool: pool(),
       providers: [provider("edi")],
-      closeDatabase: async () => undefined,
-    })).toThrow("every delivery channel");
+      closeDatabase,
+    })).rejects.toThrow("every delivery channel");
+    expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects duplicate channel adapters", () => {
-    expect(() => startBuildverseProductionDispatchWorker({
+  it("closes the owned database when worker configuration is invalid", async () => {
+    const closeDatabase = vi.fn(async () => undefined);
+    await expect(startBuildverseProductionDispatchWorker({
+      pool: pool(),
+      providers: [provider("supplier_portal"), provider("email_gateway"), provider("edi")],
+      closeDatabase,
+      leaseDurationMs: 1,
+    })).rejects.toThrow("at least five seconds");
+    expect(closeDatabase).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves startup and cleanup failures", async () => {
+    const closeDatabase = vi.fn(async () => { throw new Error("database close failed"); });
+    await expect(startBuildverseProductionDispatchWorker({
+      pool: pool(),
+      providers: [provider("edi")],
+      closeDatabase,
+    })).rejects.toMatchObject({
+      message: "BUILDVERSE dispatch worker startup and database cleanup both failed",
+      errors: [expect.objectContaining({ message: "every delivery channel" }), expect.objectContaining({ message: "database close failed" })],
+    });
+    expect(closeDatabase).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects duplicate channel adapters and closes the database", async () => {
+    const closeDatabase = vi.fn(async () => undefined);
+    await expect(startBuildverseProductionDispatchWorker({
       pool: pool(),
       providers: [
         provider("supplier_portal"), provider("supplier_portal"),
         provider("email_gateway"), provider("edi"),
       ],
-      closeDatabase: async () => undefined,
-    })).toThrow("valid trusted adapters");
+      closeDatabase,
+    })).rejects.toThrow("valid trusted adapters");
+    expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
 });

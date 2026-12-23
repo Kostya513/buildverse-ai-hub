@@ -27,30 +27,43 @@ export interface RunningBuildverseProductionDispatchWorker {
  * Provider adapters and their secret manager are injected by deployment code;
  * no placeholder transport or implicit external delivery is enabled here.
  */
-export const startBuildverseProductionDispatchWorker = (
+export const startBuildverseProductionDispatchWorker = async (
   options: StartBuildverseProductionDispatchWorkerOptions,
-): RunningBuildverseProductionDispatchWorker => {
-  const requiredChannels = new Set(["supplier_portal", "email_gateway", "edi"]);
-  for (const provider of options.providers) {
-    if (!provider || !requiredChannels.has(provider.channel) || typeof provider.deliver !== "function") {
-      throw new Error("Production dispatch worker requires valid trusted adapters for every delivery channel");
+): Promise<RunningBuildverseProductionDispatchWorker> => {
+  let worker: ReturnType<typeof startProcurementDispatchWorker>;
+  try {
+    const requiredChannels = new Set(["supplier_portal", "email_gateway", "edi"]);
+    for (const provider of options.providers) {
+      if (!provider || !requiredChannels.has(provider.channel) || typeof provider.deliver !== "function") {
+        throw new Error("Production dispatch worker requires valid trusted adapters for every delivery channel");
+      }
+      requiredChannels.delete(provider.channel);
     }
-    requiredChannels.delete(provider.channel);
-  }
-  if (requiredChannels.size > 0) {
-    throw new Error("Production dispatch worker cannot start until every delivery channel has a trusted adapter");
-  }
+    if (requiredChannels.size > 0) {
+      throw new Error("Production dispatch worker cannot start until every delivery channel has a trusted adapter");
+    }
 
-  const worker = startProcurementDispatchWorker({
-    jobs: new PostgresProcurementDispatchWorkerRepository(options.pool),
-    providers: options.providers,
-    now: options.now,
-    createLeaseToken: options.createLeaseToken,
-    leaseDurationMs: options.leaseDurationMs,
-    pollIntervalMs: options.pollIntervalMs,
-    maxRetryDelayMs: options.maxRetryDelayMs,
-    onError: options.onError,
-  });
+    worker = startProcurementDispatchWorker({
+      jobs: new PostgresProcurementDispatchWorkerRepository(options.pool),
+      providers: options.providers,
+      now: options.now,
+      createLeaseToken: options.createLeaseToken,
+      leaseDurationMs: options.leaseDurationMs,
+      pollIntervalMs: options.pollIntervalMs,
+      maxRetryDelayMs: options.maxRetryDelayMs,
+      onError: options.onError,
+    });
+  } catch (startupError) {
+    try {
+      await options.closeDatabase();
+    } catch (databaseCloseError) {
+      throw new AggregateError(
+        [startupError, databaseCloseError],
+        "BUILDVERSE dispatch worker startup and database cleanup both failed",
+      );
+    }
+    throw startupError;
+  }
 
   let closing: Promise<void> | undefined;
   return {
