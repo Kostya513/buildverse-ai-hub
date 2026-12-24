@@ -101,4 +101,27 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
   await expect(repository.markFailed({dispatchId:"dispatch-1",leaseToken:"stale-lease",errorCode:"TEMPORARY",retryable:true,failedAt:"2026-12-22T06:10:00.000Z",nextAttemptAt:"2026-12-22T06:15:00.000Z"})).rejects.toThrow("lease was lost");
   await expect(repository.markFailed({dispatchId:"dispatch-1",leaseToken:"lease-1",errorCode:"TEMPORARY",retryable:true,failedAt:"2026-12-22T06:10:00.000Z",nextAttemptAt:"2026-12-22T06:10:00.000Z"})).rejects.toThrow("future attempt");
  });
+ it("quarantines ambiguous delivery outcomes and audits the state transition transactionally",async()=>{
+  const row={dispatch_id:command.dispatchId,idempotency_key:command.idempotencyKey,owner_id:command.ownerId,project_id:command.projectId,requested_by:command.requestedBy,requested_at:command.requestedAt,route_snapshot:JSON.stringify(route),rfq_snapshot:JSON.stringify(rfq),state:"delivery_unknown",attempt:1,available_at:command.requestedAt,lease_token:null,lease_expires_at:null,provider_message_id:null,delivered_at:null,last_error_code:"DELIVERY_ABORTED"};
+  const query=vi.fn(async(sql:string,_values?:readonly unknown[])=>sql.includes("UPDATE buildverse_procurement_dispatch_outbox")?{rows:[row],rowCount:1}:{rows:[],rowCount:1});
+  const {pool,client}=makePool(query);
+  const repository=new PostgresProcurementDispatchWorkerRepository(pool);
+  await expect(repository.markDeliveryUnknown({dispatchId:"dispatch-1",leaseToken:"lease-1",errorCode:"DELIVERY_ABORTED",failedAt:"2026-12-22T06:11:00.000Z"}))
+   .resolves.toMatchObject({state:"delivery_unknown",leaseToken:null,lastErrorCode:"DELIVERY_ABORTED"});
+  expect(query.mock.calls[0][0]).toBe("BEGIN");
+  expect(query.mock.calls[1][0]).toContain("state='delivery_unknown'");
+  expect(query.mock.calls[1][0]).toContain("lease_expires_at > $4");
+  expect(query.mock.calls.some(([,values])=>values?.includes("procurement.rfq.delivery_unknown"))).toBe(true);
+  expect(query.mock.calls.at(-1)?.[0]).toBe("COMMIT");
+  expect(client.release).toHaveBeenCalledOnce();
+ });
+
+ it("rejects quarantining an ambiguous outcome after the worker lease is lost",async()=>{
+  const query=vi.fn(async(sql:string)=>sql.includes("UPDATE buildverse_procurement_dispatch_outbox")?{rows:[],rowCount:0}:{rows:[],rowCount:1});
+  const {pool}=makePool(query);
+  const repository=new PostgresProcurementDispatchWorkerRepository(pool);
+  await expect(repository.markDeliveryUnknown({dispatchId:"dispatch-1",leaseToken:"stale-lease",errorCode:"DELIVERY_ABORTED",failedAt:"2026-12-22T06:11:00.000Z"}))
+   .rejects.toThrow("lease was lost");
+ });
+
 });

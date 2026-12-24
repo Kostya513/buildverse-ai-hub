@@ -179,8 +179,8 @@ describe("processProcurementDispatchJob", () => {
       currentTime: () => new Date("2026-12-19T10:00:02.000Z"),
       nextRetryAt: () => "2026-12-19T10:01:00.000Z",
     }, { jobs: repository, providers });
-    expect(result?.state).toBe("retryable_failed");
-    expect(calls).toEqual(["claim", "retryable_failed"]);
+    expect(result?.state).toBe("delivery_unknown");
+    expect(calls).toEqual(["claim", "delivery_unknown"]);
   });
 
   it("does not retry permanent provider failures", async () => {
