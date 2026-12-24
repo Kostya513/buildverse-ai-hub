@@ -54,7 +54,9 @@ describe("ResolvedProcurementDeliveryProvider", () => {
     const send = vi.fn(() => new Promise<never>(() => undefined));
     const provider = new ResolvedProcurementDeliveryProvider("edi", { resolve }, { send });
     const delivery = provider.deliver({ ...deliveryInput, signal: controller.signal });
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal }));
+    await vi.waitFor(() => {
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal }));
+    });
     controller.abort();
     await expect(delivery).resolves.toEqual({
       ok: false, retryable: true, errorCode: "DELIVERY_ABORTED",
