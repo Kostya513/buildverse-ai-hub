@@ -164,7 +164,7 @@ export class PostgresProcurementDispatchRepository implements ProcurementDispatc
   }
 }
 
-/** Lease/CAS worker persistence. Provider delivery remains at-least-once across remote/database crashes. */
+/** Lease/CAS worker persistence. Expired in-flight deliveries are quarantined, never blindly reclaimed. */
 export class PostgresProcurementDispatchWorkerRepository implements ProcurementDispatchWorkerRepository {
   constructor(private readonly pool: BimSqlPool) {}
   async claimDue(input:{now:string;leaseToken:string;leaseExpiresAt:string}):Promise<ProcurementDispatchJob|null> {
@@ -174,6 +174,21 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
     const client=await this.pool.connect();
     try {
       await client.query("BEGIN");
+      // An expired processing lease may mean the remote supplier accepted the
+      // RFQ before the worker crashed. Never reclaim it for another send.
+      const expired=await client.query<Row>(
+        `UPDATE buildverse_procurement_dispatch_outbox
+            SET state='delivery_unknown',lease_token=NULL,lease_expires_at=NULL,
+                last_error_code='WORKER_LEASE_EXPIRED',updated_at=$1
+          WHERE state='processing' AND lease_expires_at <= $1
+          RETURNING *`,
+        [input.now],
+      );
+      for (const row of expired.rows) {
+        const job=jobFrom(row);
+        await audit(client,job.requestedBy,job.projectId,"procurement.rfq.delivery_unknown",job.dispatchId,
+          {errorCode:"WORKER_LEASE_EXPIRED",attempt:job.attempt,automaticRetryBlocked:true,reason:"worker_lease_expired"});
+      }
       const result=await client.query<Row>(
         `WITH candidate AS (
            SELECT o.dispatch_id,
@@ -184,8 +199,7 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
                        AND (r.valid_until IS NULL OR r.valid_until > $1)
                   ) AS route_current
              FROM buildverse_procurement_dispatch_outbox o
-            WHERE (o.state IN ('queued','retryable_failed') AND o.available_at <= $1)
-               OR (o.state='processing' AND o.lease_expires_at <= $1)
+            WHERE o.state IN ('queued','retryable_failed') AND o.available_at <= $1
             ORDER BY o.available_at,o.created_at,o.dispatch_id
             FOR UPDATE OF o SKIP LOCKED LIMIT 1
          )

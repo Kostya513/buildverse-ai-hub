@@ -59,11 +59,31 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
  it("claims a due job with a lease and skips locked work",async()=>{
   const row={dispatch_id:command.dispatchId,idempotency_key:command.idempotencyKey,owner_id:command.ownerId,project_id:command.projectId,requested_by:command.requestedBy,requested_at:command.requestedAt,route_snapshot:JSON.stringify(route),rfq_snapshot:JSON.stringify(rfq),state:"processing",attempt:1,available_at:command.requestedAt,lease_token:"lease-1",lease_expires_at:"2026-12-22T06:20:00.000Z",provider_message_id:null,delivered_at:null,last_error_code:null};
   const query=vi.fn(async(sql:string)=>sql.includes("WITH candidate")?{rows:[row],rowCount:1}:{rows:[],rowCount:1});
-  const {pool}=makePool(query);
+  const {pool,client}=makePool(query);
   const repository=new PostgresProcurementDispatchWorkerRepository(pool);
   const job=await repository.claimDue({now:"2026-12-22T06:10:00.000Z",leaseToken:"lease-1",leaseExpiresAt:"2026-12-22T06:20:00.000Z"});
   expect(job).toMatchObject({dispatchId:"dispatch-1",state:"processing",attempt:1,leaseToken:"lease-1",route,rfqSnapshot:rfq});
-  expect(query.mock.calls[1][0]).toContain("FOR UPDATE OF o SKIP LOCKED");
+  expect(query.mock.calls.some(([sql])=>sql.includes("FOR UPDATE OF o SKIP LOCKED"))).toBe(true);
+  expect(query.mock.calls[0][0]).toBe("BEGIN");
+  expect(query.mock.calls.at(-1)?.[0]).toBe("COMMIT");
+  expect(client.release).toHaveBeenCalledOnce();
+ });
+
+ it("quarantines expired in-flight leases instead of reclaiming and resending the RFQ",async()=>{
+  const expiredRow={dispatch_id:command.dispatchId,idempotency_key:command.idempotencyKey,owner_id:command.ownerId,project_id:command.projectId,requested_by:command.requestedBy,requested_at:command.requestedAt,route_snapshot:JSON.stringify(route),rfq_snapshot:JSON.stringify(rfq),state:"delivery_unknown",attempt:1,available_at:command.requestedAt,lease_token:null,lease_expires_at:null,provider_message_id:null,delivered_at:null,last_error_code:"WORKER_LEASE_EXPIRED"};
+  const query=vi.fn(async(sql:string,_values?:readonly unknown[])=>{
+   if(sql.includes("UPDATE buildverse_procurement_dispatch_outbox") && sql.includes("WORKER_LEASE_EXPIRED"))return {rows:[expiredRow],rowCount:1};
+   return {rows:[],rowCount:0};
+  });
+  const {pool,client}=makePool(query);
+  const repository=new PostgresProcurementDispatchWorkerRepository(pool);
+  await expect(repository.claimDue({now:"2026-12-22T06:30:00.000Z",leaseToken:"lease-2",leaseExpiresAt:"2026-12-22T06:40:00.000Z"})).resolves.toBeNull();
+  expect(query.mock.calls.some(([,values])=>values?.includes("procurement.rfq.delivery_unknown"))).toBe(true);
+  const claimSql=query.mock.calls.find(([sql])=>sql.includes("WITH candidate"))?.[0] ?? "";
+  expect(claimSql).toContain("o.state IN ('queued','retryable_failed')");
+  expect(claimSql).not.toContain("o.state='processing'");
+  expect(query.mock.calls.at(-1)?.[0]).toBe("COMMIT");
+  expect(client.release).toHaveBeenCalledOnce();
  });
 
  it("marks a claimed job inactive when its verified supplier route has expired or been revoked",async()=>{
