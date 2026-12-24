@@ -51,7 +51,13 @@ export const startBuildverseProductionDispatchWorker = async (
       leaseDurationMs: options.leaseDurationMs,
       pollIntervalMs: options.pollIntervalMs,
       maxRetryDelayMs: options.maxRetryDelayMs,
-      onError: options.onError,
+      // Never log provider error messages: adapters may include remote payloads
+      // or secret-bearing diagnostics. Operators still get a safe failure signal.
+      onError: options.onError ?? ((error: unknown) => {
+        console.error("BUILDVERSE procurement dispatch worker iteration failed", {
+          errorType: error instanceof Error ? error.name : "UnknownError",
+        });
+      }),
     });
   } catch (startupError) {
     try {

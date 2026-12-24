@@ -33,6 +33,31 @@ describe("startBuildverseProductionDispatchWorker", () => {
     expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
 
+
+  it("logs worker iteration failures without exposing provider or database error messages", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failingPool: BimSqlPool = {
+      connect: vi.fn(async () => ({
+        query: vi.fn(async () => { throw new Error("secret-bearing database diagnostic"); }),
+        release: vi.fn(),
+      })),
+    };
+    const worker = await startBuildverseProductionDispatchWorker({
+      pool: failingPool,
+      providers: [provider("supplier_portal"), provider("email_gateway"), provider("edi")],
+      closeDatabase: vi.fn(async () => undefined),
+      pollIntervalMs: 100,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await worker.close();
+    expect(errorSpy).toHaveBeenCalledWith(
+      "BUILDVERSE procurement dispatch worker iteration failed",
+      { errorType: "Error" },
+    );
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("secret-bearing");
+    errorSpy.mockRestore();
+  });
+
   it("does not close the database before worker shutdown has completed", async () => {
     const closeDatabase = vi.fn(async () => undefined);
     const databasePool = pool();
