@@ -8,6 +8,7 @@ const jobs = (): ProcurementDispatchWorkerRepository => ({
   renewLease: vi.fn(async () => true),
   markDelivered: vi.fn(async () => { throw new Error("unexpected delivery"); }),
   markFailed: vi.fn(async () => { throw new Error("unexpected failure"); }),
+  markDeliveryUnknown: vi.fn(async () => { throw new Error("unexpected unknown delivery"); }),
 });
 
 const provider = (channel: ProcurementDeliveryProvider["channel"]): ProcurementDeliveryProvider => ({
@@ -53,9 +54,8 @@ describe("startProcurementDispatchWorker", () => {
       providerMessageId: null, deliveredAt: null, lastErrorCode: null,
     } satisfies ProcurementDispatchJob;
     repository.claimDue = vi.fn(async () => dispatchJob);
-    repository.markFailed = vi.fn(async (input) => ({
-      ...dispatchJob, state: input.retryable ? "retryable_failed" as const : "permanent_failed" as const,
-      lastErrorCode: input.errorCode,
+    repository.markDeliveryUnknown = vi.fn(async (input) => ({
+      ...dispatchJob, state: "delivery_unknown" as const, lastErrorCode: input.errorCode,
     }));
     let providerStarted = false;
     const slowProvider: ProcurementDeliveryProvider = {
@@ -73,8 +73,8 @@ describe("startProcurementDispatchWorker", () => {
     });
     await vi.waitFor(() => expect(providerStarted).toBe(true));
     await expect(worker.close()).resolves.toBeUndefined();
-    expect(repository.markFailed).toHaveBeenCalledWith(expect.objectContaining({
-      errorCode: "DELIVERY_ABORTED", retryable: true,
+    expect(repository.markDeliveryUnknown).toHaveBeenCalledWith(expect.objectContaining({
+      errorCode: "DELIVERY_ABORTED",
     }));
   });
 

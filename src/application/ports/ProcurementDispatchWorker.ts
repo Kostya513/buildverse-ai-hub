@@ -1,6 +1,6 @@
 import type { ProcurementDispatchCommand, ProcurementDispatchChannel } from "./ProcurementDispatchRepository";
 
-export type ProcurementDispatchState = "queued" | "processing" | "delivered" | "retryable_failed" | "permanent_failed";
+export type ProcurementDispatchState = "queued" | "processing" | "delivered" | "retryable_failed" | "permanent_failed" | "delivery_unknown";
 
 export interface ProcurementDispatchJob extends ProcurementDispatchCommand {
   state: ProcurementDispatchState;
@@ -28,6 +28,8 @@ export interface ProcurementDispatchWorkerRepository {
   claimDue(input: { now: string; leaseToken: string; leaseExpiresAt: string }): Promise<ProcurementDispatchJob | null>;
   /** Extends a live lease only while this worker still owns the unexpired processing job. */
   renewLease(input: { dispatchId: string; leaseToken: string; now: string; leaseExpiresAt: string }): Promise<boolean>;
+  /** Records an ambiguous remote outcome and removes it from automatic send retries. */
+  markDeliveryUnknown(input: { dispatchId: string; leaseToken: string; errorCode: string; failedAt: string }): Promise<ProcurementDispatchJob>;
   /** Compare-and-set by dispatch ID + lease token; append immutable delivery audit. */
   markDelivered(input: {
     dispatchId: string; leaseToken: string; receipt: ProcurementDeliveryReceipt; processedAt: string;

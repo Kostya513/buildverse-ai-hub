@@ -240,6 +240,28 @@ export class PostgresProcurementDispatchWorkerRepository implements ProcurementD
     } catch(error) { try{await client.query("ROLLBACK");}catch{/* preserve */} throw error; }
     finally { client.release(); }
   }
+  async markDeliveryUnknown(input:{dispatchId:string;leaseToken:string;errorCode:string;failedAt:string}):Promise<ProcurementDispatchJob> {
+    requireText(input.dispatchId,"Dispatch id");requireText(input.leaseToken,"Lease token");requireText(input.errorCode,"Error code");
+    if(!Number.isFinite(Date.parse(input.failedAt)))throw new Error("Unknown delivery timestamp must be valid");
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result=await client.query<Row>(
+        `UPDATE buildverse_procurement_dispatch_outbox
+            SET state='delivery_unknown',lease_token=NULL,lease_expires_at=NULL,last_error_code=$3,updated_at=$4
+          WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing' AND lease_expires_at > $4
+          RETURNING *`,
+        [input.dispatchId,input.leaseToken,input.errorCode,input.failedAt],
+      );
+      if(result.rowCount!==1||!result.rows[0])throw new Error("Dispatch lease was lost or job is no longer processing");
+      const job=jobFrom(result.rows[0]);
+      await audit(client,job.requestedBy,job.projectId,"procurement.rfq.delivery_unknown",job.dispatchId,
+        {errorCode:input.errorCode,attempt:job.attempt,automaticRetryBlocked:true});
+      await client.query("COMMIT");
+      return job;
+    } catch(error) { try{await client.query("ROLLBACK");}catch{/* preserve */} throw error; }
+    finally { client.release(); }
+  }
   async markFailed(input:{dispatchId:string;leaseToken:string;errorCode:string;retryable:boolean;failedAt:string;nextAttemptAt:string|null}):Promise<ProcurementDispatchJob> {
     requireText(input.dispatchId,"Dispatch id");requireText(input.leaseToken,"Lease token");requireText(input.errorCode,"Error code");
     const failed=Date.parse(input.failedAt), next=input.nextAttemptAt===null?NaN:Date.parse(input.nextAttemptAt);

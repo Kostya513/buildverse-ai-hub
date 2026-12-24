@@ -41,6 +41,11 @@ const setup = (delivery: ProcurementDeliveryProvider["deliver"]) => {
       return { ...job, state: "delivered", providerMessageId: input.receipt.providerMessageId,
         deliveredAt: input.processedAt, leaseToken: null, leaseExpiresAt: null };
     },
+    async markDeliveryUnknown(input) {
+      calls.push("delivery_unknown");
+      failureTimes.push(input.failedAt);
+      return { ...job, state: "delivery_unknown", lastErrorCode: input.errorCode, leaseToken: null, leaseExpiresAt: null };
+    },
     async markFailed(input) {
       calls.push(input.retryable ? "retryable_failed" : "permanent_failed");
       failureTimes.push(input.failedAt);
@@ -99,7 +104,7 @@ describe("processProcurementDispatchJob", () => {
       await new Promise((resolve) => setTimeout(resolve, 140));
       return { ok: false, retryable: true, errorCode: "SLOW_PROVIDER" };
     } }] });
-    expect(result?.state).toBe("retryable_failed");
+    expect(result?.state).toBe("delivery_unknown");
     expect(calls).toContain("renew");
   });
 
@@ -142,8 +147,8 @@ describe("processProcurementDispatchJob", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     shutdown.abort();
     const result = await processing;
-    expect(result?.state).toBe("retryable_failed");
-    expect(calls).toEqual(["claim", "retryable_failed"]);
+    expect(result?.state).toBe("delivery_unknown");
+    expect(calls).toEqual(["claim", "delivery_unknown"]);
   });
 
   it("does not call a provider when the queued route does not match the RFQ supplier", async () => {
@@ -165,7 +170,7 @@ describe("processProcurementDispatchJob", () => {
     expect(calls).toEqual(["claim", "permanent_failed"]);
   });
 
-  it("schedules retryable provider failures", async () => {
+  it("quarantines ambiguous retryable provider failures instead of blindly resending", async () => {
     const { calls, repository, providers } = setup(async () => ({
       ok: false, retryable: true, errorCode: "RATE_LIMITED",
     }));

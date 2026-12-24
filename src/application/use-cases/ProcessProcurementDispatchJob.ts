@@ -175,14 +175,18 @@ export const processProcurementDispatchJob = async (
   }
 
   const failureResult = result as Extract<ProcurementDeliveryResult, { ok: false }>;
-  const nextAttemptAt = failureResult.retryable ? input.nextRetryAt(job.attempt, completedAt) : null;
-  if (failureResult.retryable && (!nextAttemptAt || !Number.isFinite(Date.parse(nextAttemptAt)) ||
-      Date.parse(nextAttemptAt) <= Date.parse(completedAt))) {
-    throw new Error("Retryable delivery failure requires a future retry timestamp");
+  // A retryable transport failure does not prove that the supplier did not
+  // accept the RFQ. Keep it out of the send queue until provider reconciliation
+  // can establish whether a resend is safe.
+  if (failureResult.retryable) {
+    return dependencies.jobs.markDeliveryUnknown({
+      dispatchId: job.dispatchId, leaseToken: input.leaseToken,
+      errorCode: failureResult.errorCode, failedAt: completedAt,
+    });
   }
   return dependencies.jobs.markFailed({
     dispatchId: job.dispatchId, leaseToken: input.leaseToken,
-    errorCode: failureResult.errorCode, retryable: failureResult.retryable,
-    failedAt: completedAt, nextAttemptAt,
+    errorCode: failureResult.errorCode, retryable: false,
+    failedAt: completedAt, nextAttemptAt: null,
   });
 };
