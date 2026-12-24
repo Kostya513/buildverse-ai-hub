@@ -240,13 +240,15 @@ describe("processProcurementDispatchJob", () => {
     expect(failureTimes).toEqual(["2026-12-19T10:00:04.000Z"]);
   });
 
-  it("requires a future retry schedule", async () => {
-    const { repository, providers } = setup(async () => ({
+  it("does not calculate an automatic retry time for an ambiguous transport timeout", async () => {
+    const { calls, repository, providers } = setup(async () => ({
       ok: false, retryable: true, errorCode: "TIMEOUT",
     }));
-    await expect(processProcurementDispatchJob({
+    const result = await processProcurementDispatchJob({
       now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
-      nextRetryAt: () => "2026-12-19T10:00:00.000Z",
-    }, { jobs: repository, providers })).rejects.toThrow("future retry timestamp");
+      nextRetryAt: () => { throw new Error("ambiguous delivery must not be retried automatically"); },
+    }, { jobs: repository, providers });
+    expect(result?.state).toBe("delivery_unknown");
+    expect(calls).toEqual(["claim", "delivery_unknown"]);
   });
 });
