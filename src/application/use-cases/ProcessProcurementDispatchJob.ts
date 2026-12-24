@@ -160,7 +160,8 @@ export const processProcurementDispatchJob = async (
     if (!result.receipt.providerMessageId.trim() ||
         !Number.isFinite(Date.parse(result.receipt.acceptedAt)) ||
         result.receipt.channel !== job.route.channel ||
-        Date.parse(result.receipt.acceptedAt) < Date.parse(input.now)) {
+        Date.parse(result.receipt.acceptedAt) < Date.parse(input.now) ||
+        Date.parse(result.receipt.acceptedAt) > completedAtDate.getTime()) {
       return dependencies.jobs.markFailed({
         dispatchId: job.dispatchId, leaseToken: input.leaseToken,
         errorCode: "INVALID_PROVIDER_RECEIPT", retryable: false,

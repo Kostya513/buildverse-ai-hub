@@ -204,6 +204,23 @@ describe("processProcurementDispatchJob", () => {
     expect(failureTimes).toEqual(["2026-12-19T10:00:03.000Z"]);
   });
 
+
+  it("rejects a provider receipt timestamp later than local delivery completion", async () => {
+    const { calls, failureTimes, repository, providers } = setup(async () => ({
+      ok: true, receipt: { providerMessageId: "future-receipt",
+        acceptedAt: "2026-12-19T10:00:05.000Z", channel: "supplier_portal" },
+    }));
+    const result = await processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      currentTime: () => new Date("2026-12-19T10:00:03.000Z"),
+      nextRetryAt: () => "2026-12-19T10:01:00.000Z",
+    }, { jobs: repository, providers });
+    expect(result?.state).toBe("permanent_failed");
+    expect(result?.lastErrorCode).toBe("INVALID_PROVIDER_RECEIPT");
+    expect(calls).toEqual(["claim", "permanent_failed"]);
+    expect(failureTimes).toEqual(["2026-12-19T10:00:03.000Z"]);
+  });
+
   it("fails closed when a provider returns a malformed runtime response", async () => {
     const { calls, failureTimes, repository, providers } = setup(async () =>
       null as unknown as Awaited<ReturnType<ProcurementDeliveryProvider["deliver"]>>);
