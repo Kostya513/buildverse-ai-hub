@@ -88,7 +88,10 @@ export class ResolvedProcurementDeliveryProvider implements ProcurementDeliveryP
       supplierId: input.supplierId,
       signal: input.signal,
     }), input.signal);
-    if (credentialResult.aborted || input.signal?.aborted) {
+    if (credentialResult.aborted) {
+      return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
+    }
+    if (input.signal?.aborted) {
       return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
     }
     const resolved = credentialResult.value;
@@ -106,7 +109,10 @@ export class ResolvedProcurementDeliveryProvider implements ProcurementDeliveryP
       credentials: resolved,
       signal: input.signal,
     }), input.signal);
-    if (transportResult.aborted || input.signal?.aborted) {
+    if (transportResult.aborted) {
+      return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
+    }
+    if (input.signal?.aborted) {
       return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
     }
     return transportResult.value;
