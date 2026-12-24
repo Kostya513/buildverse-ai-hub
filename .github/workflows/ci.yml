@@ -63,3 +63,6 @@ jobs:
 
       - name: Production server build
         run: npm run build:server
+
+      - name: Production dispatch worker build
+        run: npm run build:worker
