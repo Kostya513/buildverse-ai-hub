@@ -128,6 +128,24 @@ describe("processProcurementDispatchJob", () => {
     expect(calls).not.toContain("delivered");
   });
 
+
+  it("cancels a non-cooperative provider on worker shutdown and records a retry", async () => {
+    const { calls, repository } = setup(async () =>
+      new Promise(() => undefined));
+    const shutdown = new AbortController();
+    const processing = processProcurementDispatchJob({
+      now: "2026-12-19T10:00:01.000Z", leaseToken: "lease-1", leaseDurationMs: 30000,
+      currentTime: () => new Date("2026-12-19T10:00:02.000Z"),
+      nextRetryAt: () => "2026-12-19T10:00:07.000Z",
+      signal: shutdown.signal,
+    }, { jobs: repository, providers });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    shutdown.abort();
+    const result = await processing;
+    expect(result?.state).toBe("retryable_failed");
+    expect(calls).toEqual(["claim", "retryable_failed"]);
+  });
+
   it("does not call a provider when the queued route does not match the RFQ supplier", async () => {
     const { calls, repository, providers } = setup(async () => {
       throw new Error("Provider must not be called");

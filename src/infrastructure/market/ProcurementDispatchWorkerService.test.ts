@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { startProcurementDispatchWorker } from "./ProcurementDispatchWorkerService";
-import type { ProcurementDeliveryProvider, ProcurementDispatchWorkerRepository } from "@/application/ports/ProcurementDispatchWorker";
+import type { ProcurementDeliveryProvider, ProcurementDispatchJob, ProcurementDispatchWorkerRepository } from "@/application/ports/ProcurementDispatchWorker";
 
 const jobs = (): ProcurementDispatchWorkerRepository => ({
   claimDue: vi.fn(async () => null),
@@ -34,6 +34,47 @@ describe("startProcurementDispatchWorker", () => {
     await worker.close();
     expect(repository.claimDue).toHaveBeenCalledWith(expect.objectContaining({
       leaseToken: "lease-test",
+    }));
+  });
+
+  it("aborts an in-flight provider operation and finishes shutdown", async () => {
+    const repository = jobs();
+    const dispatchJob = {
+      idempotencyKey: "key", dispatchId: "dispatch", ownerId: "owner", projectId: "project",
+      requestedBy: "buyer", requestedAt: "2026-12-19T10:00:00.000Z",
+      route: { supplierId: "supplier", routeId: "route", channel: "supplier_portal" as const,
+        verifiedAt: "2026-12-18T10:00:00.000Z", validUntil: null, active: true,
+        providerConfigRef: "provider-config" },
+      rfqSnapshot: { id: "rfq", ownerId: "owner", projectId: "project", supplierId: "supplier",
+        currency: "EUR", status: "draft" as const, createdAt: "2026-12-19T09:00:00.000Z",
+        createdBy: "buyer", sentAt: null, notes: "", lines: [] },
+      state: "processing" as const, attempt: 1, availableAt: "2026-12-19T10:00:00.000Z",
+      leaseToken: "worker-lease", leaseExpiresAt: "2026-12-19T10:01:00.000Z",
+      providerMessageId: null, deliveredAt: null, lastErrorCode: null,
+    } satisfies ProcurementDispatchJob;
+    repository.claimDue = vi.fn(async () => dispatchJob);
+    repository.markFailed = vi.fn(async (input) => ({
+      ...dispatchJob, state: input.retryable ? "retryable_failed" as const : "permanent_failed" as const,
+      lastErrorCode: input.errorCode,
+    }));
+    let providerStarted = false;
+    const slowProvider: ProcurementDeliveryProvider = {
+      channel: "supplier_portal",
+      async deliver() {
+        providerStarted = true;
+        return new Promise(() => undefined);
+      },
+    };
+    const worker = startProcurementDispatchWorker({
+      jobs: repository,
+      providers: [slowProvider, provider("email_gateway"), provider("edi")],
+      pollIntervalMs: 100,
+      createLeaseToken: () => "worker-lease",
+    });
+    await vi.waitFor(() => expect(providerStarted).toBe(true));
+    await expect(worker.close()).resolves.toBeUndefined();
+    expect(repository.markFailed).toHaveBeenCalledWith(expect.objectContaining({
+      errorCode: "DELIVERY_ABORTED", retryable: true,
     }));
   });
 

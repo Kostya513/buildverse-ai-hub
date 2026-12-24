@@ -26,6 +26,8 @@ export interface ProcessProcurementDispatchJobInput {
   /** Defaults to one third of the lease duration. */
   leaseRenewalIntervalMs?: number;
   currentTime?: () => Date;
+  /** Aborts an in-flight provider operation during graceful worker shutdown. */
+  signal?: AbortSignal;
 }
 
 export interface ProcessProcurementDispatchJobDependencies {
@@ -76,6 +78,9 @@ export const processProcurementDispatchJob = async (
 
   const currentTime = input.currentTime ?? (() => new Date());
   const controller = new AbortController();
+  const abortFromParent = (): void => controller.abort();
+  if (input.signal?.aborted) controller.abort();
+  else input.signal?.addEventListener("abort", abortFromParent, { once: true });
   let leaseLost = false;
   let renewalInFlight: Promise<void> | null = null;
   const renew = async (): Promise<void> => {
@@ -100,22 +105,39 @@ export const processProcurementDispatchJob = async (
     }
   }, renewalIntervalMs);
 
-  let result;
+  let result: unknown;
   try {
-    result = await provider.deliver({
-      dispatchId: job.dispatchId,
-      idempotencyKey: job.idempotencyKey,
-      routeId: job.route.routeId,
-      providerConfigRef: job.route.providerConfigRef,
-      supplierId: job.rfqSnapshot.supplierId,
-      rfqSnapshot: job.rfqSnapshot,
-      signal: controller.signal,
-    });
+    if (controller.signal.aborted) {
+      result = { ok: false as const, retryable: true, errorCode: "DELIVERY_ABORTED" };
+    } else {
+      const delivery = provider.deliver({
+        dispatchId: job.dispatchId,
+        idempotencyKey: job.idempotencyKey,
+        routeId: job.route.routeId,
+        providerConfigRef: job.route.providerConfigRef,
+        supplierId: job.rfqSnapshot.supplierId,
+        rfqSnapshot: job.rfqSnapshot,
+        signal: controller.signal,
+      });
+      let abortListener: (() => void) | undefined;
+      const aborted = new Promise<ProcurementDeliveryResult>((resolve) => {
+        abortListener = () => resolve({
+          ok: false, retryable: true, errorCode: "DELIVERY_ABORTED",
+        });
+        controller.signal.addEventListener("abort", abortListener, { once: true });
+      });
+      try {
+        result = await Promise.race([delivery, aborted]);
+      } finally {
+        if (abortListener) controller.signal.removeEventListener("abort", abortListener);
+      }
+    }
   } catch {
     if (leaseLost) return null;
     result = { ok: false as const, retryable: true, errorCode: "PROVIDER_TRANSPORT_ERROR" };
   } finally {
     clearInterval(heartbeat);
+    input.signal?.removeEventListener("abort", abortFromParent);
     if (renewalInFlight) await renewalInFlight;
   }
   // Never write a result after a failed/expired lease renewal. The remote

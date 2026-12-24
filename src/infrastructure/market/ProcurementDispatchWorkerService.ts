@@ -55,6 +55,7 @@ export const startProcurementDispatchWorker = (
   }
 
   let stopped = false;
+  const shutdownController = new AbortController();
   let wake: (() => void) | undefined;
   const wait = (): Promise<void> => new Promise((resolve) => {
     const timer = setTimeout(() => { wake = undefined; resolve(); }, pollIntervalMs);
@@ -80,6 +81,7 @@ export const startProcurementDispatchWorker = (
           leaseToken: createLeaseToken(),
           leaseDurationMs,
           nextRetryAt: (attempt, failedAt) => nextRetryAt(attempt, failedAt),
+          signal: shutdownController.signal,
         }, { jobs: options.jobs, providers: options.providers });
         if (result) continue;
       } catch (error) {
@@ -96,6 +98,7 @@ export const startProcurementDispatchWorker = (
   return {
     async close() {
       stopped = true;
+      shutdownController.abort();
       wake?.();
       await loop;
     },
