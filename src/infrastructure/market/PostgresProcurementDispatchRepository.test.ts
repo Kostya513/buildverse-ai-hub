@@ -93,7 +93,9 @@ describe("PostgreSQL procurement dispatch repositories",()=>{
   const repository=new PostgresProcurementDispatchWorkerRepository(pool);
   const job=await repository.claimDue({now:"2026-12-22T06:30:00.000Z",leaseToken:"lease-1",leaseExpiresAt:"2026-12-22T06:40:00.000Z"});
   expect(job?.route.active).toBe(false);
-  expect(query.mock.calls[1][0]).toContain("buildverse_supplier_delivery_routes");
+  const claimSql=query.mock.calls.find(([sql])=>sql.includes("WITH candidate"))?.[0] ?? "";
+  expect(claimSql).toContain("buildverse_supplier_delivery_routes");
+  expect(claimSql).toContain("route_current");
  });
 
  it("renews only the current unexpired processing lease using compare-and-set",async()=>{

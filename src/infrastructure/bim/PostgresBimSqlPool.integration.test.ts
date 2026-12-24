@@ -82,7 +82,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261225_016_procurement_dispatch_delivery_unknown",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(14);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(15);
   });
 
   it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
