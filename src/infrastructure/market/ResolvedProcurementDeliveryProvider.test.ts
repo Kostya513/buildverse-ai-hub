@@ -26,12 +26,43 @@ describe("ResolvedProcurementDeliveryProvider", () => {
     await expect(provider.deliver(deliveryInput)).resolves.toMatchObject({ ok: true });
     expect(resolve).toHaveBeenCalledWith({
       providerConfigRef: "supplier-1.edi.config", routeId: "route-1",
-      channel: "edi", supplierId: "supplier-1",
+      channel: "edi", supplierId: "supplier-1", signal: undefined,
     });
     expect(send).toHaveBeenCalledWith(expect.objectContaining({
       dispatchId: "dispatch-1", idempotencyKey: "rfq-1-send-1", routeId: "route-1",
       credentials: { apiToken: "secret-token" },
     }));
+  });
+
+  it("forwards cancellation to credential resolution and never sends after lease abort", async () => {
+    const controller = new AbortController();
+    let releaseCredentials!: (value: Readonly<Record<string, string>>) => void;
+    const resolve = vi.fn(() => new Promise<Readonly<Record<string, string>>>((resolvePromise) => {
+      releaseCredentials = resolvePromise;
+    }));
+    const send = vi.fn();
+    const provider = new ResolvedProcurementDeliveryProvider("edi", { resolve }, { send } as never);
+    const delivery = provider.deliver({ ...deliveryInput, signal: controller.signal });
+    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal }));
+    controller.abort();
+    releaseCredentials({ apiToken: "secret-token" });
+    await expect(delivery).resolves.toEqual({
+      ok: false, retryable: true, errorCode: "DELIVERY_ABORTED",
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not resolve credentials when already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const resolve = vi.fn(async () => ({ apiToken: "secret-token" }));
+    const send = vi.fn();
+    const provider = new ResolvedProcurementDeliveryProvider("edi", { resolve }, { send } as never);
+    await expect(provider.deliver({ ...deliveryInput, signal: controller.signal })).resolves.toEqual({
+      ok: false, retryable: true, errorCode: "DELIVERY_ABORTED",
+    });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("fails closed when the secret or route reference is malformed", async () => {

@@ -14,6 +14,8 @@ export interface ProcurementProviderCredentialResolver {
     routeId: string;
     channel: ProcurementDispatchChannel;
     supplierId: string;
+    /** Resolver implementations should cancel remote secret lookups when aborted. */
+    signal?: AbortSignal;
   }): Promise<Readonly<Record<string, string>> | null>;
 }
 
@@ -46,17 +48,23 @@ export class ResolvedProcurementDeliveryProvider implements ProcurementDeliveryP
         !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(input.routeId)) {
       return { ok: false, retryable: false, errorCode: "INVALID_PROVIDER_CONFIG_REFERENCE" };
     }
+    if (input.signal?.aborted) {
+      return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
+    }
     const resolved = await this.credentials.resolve({
       providerConfigRef: input.providerConfigRef,
       routeId: input.routeId,
       channel: this.channel,
       supplierId: input.supplierId,
+      signal: input.signal,
     });
+    if (input.signal?.aborted) {
+      return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
+    }
     if (!resolved || Object.keys(resolved).length === 0 ||
         Object.entries(resolved).some(([key, value]) => !key.trim() || typeof value !== "string" || !value.trim())) {
       return { ok: false, retryable: false, errorCode: "PROVIDER_CREDENTIALS_UNAVAILABLE" };
     }
-    if (input.signal?.aborted) return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
     return this.transport.send({
       dispatchId: input.dispatchId,
       idempotencyKey: input.idempotencyKey,
