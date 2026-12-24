@@ -36,6 +36,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261220_012_bim_market_decision_persistence.sql",
     "20261221_013_market_requirement_review.sql",
     "20261222_014_procurement_dispatch_outbox.sql",
+    "20261225_016_procurement_dispatch_delivery_unknown.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -78,6 +79,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261220_012_bim_market_decision_persistence",
       "20261221_013_market_requirement_review",
       "20261222_014_procurement_dispatch_outbox",
+      "20261225_016_procurement_dispatch_delivery_unknown",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
     await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(14);
@@ -884,21 +886,21 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         receipt: { providerMessageId: `stale-provider-message-${suffix}`, acceptedAt, channel: "supplier_portal" },
         processedAt: expiredAt })).rejects.toThrow("lease was lost");
       const replacementLease = `replacement-lease-${suffix}`;
-      const reclaimed = await worker.claimDue({ now: expiredAt, leaseToken: replacementLease,
-        leaseExpiresAt: new Date(Date.parse(expiredAt) + 60_000).toISOString() });
-      expect(reclaimed).toMatchObject({ dispatchId, state: "processing", leaseToken: replacementLease, attempt: 2 });
+      await expect(worker.claimDue({ now: expiredAt, leaseToken: replacementLease,
+        leaseExpiresAt: new Date(Date.parse(expiredAt) + 60_000).toISOString() })).resolves.toBeNull();
       await expect(worker.renewLease({ dispatchId, leaseToken, now: expiredAt,
         leaseExpiresAt: new Date(Date.parse(expiredAt) + 120_000).toISOString() })).resolves.toBe(false);
-      await expect(worker.markDelivered({ dispatchId, leaseToken: replacementLease,
-        receipt: { providerMessageId: `provider-message-${suffix}`, acceptedAt: expiredAt, channel: "supplier_portal" },
-        processedAt: new Date(Date.parse(expiredAt) + 1).toISOString() })).resolves.toMatchObject({
-          state: "delivered", providerMessageId: `provider-message-${suffix}`,
-        });
+      const quarantined = await pool!.query<{ state: string; lease_token: string | null; last_error_code: string }>(
+        "SELECT state,lease_token,last_error_code FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1",
+        [dispatchId]);
+      expect(quarantined.rows[0]).toEqual({
+        state: "delivery_unknown", lease_token: null, last_error_code: "WORKER_LEASE_EXPIRED",
+      });
       const audit = await pool!.query<{ action: string }>(
         "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2 ORDER BY occurred_at",
         [projectId, dispatchId]);
       expect(audit.rows.map((row) => row.action)).toEqual([
-        "procurement.rfq.dispatch_queued", "procurement.rfq.delivered",
+        "procurement.rfq.dispatch_queued", "procurement.rfq.delivery_unknown",
       ]);
 
       const retryRfq = { ...rfq, id: retryRfqId, createdBy: ownerId };
@@ -931,12 +933,23 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         leaseToken: null, leaseExpiresAt: null,
         lastErrorCode: "supplier_gateway_temporarily_unavailable",
       });
+      const retryDeliveryLease = `retry-delivery-lease-${suffix}`;
+      const retryDeliveryClaim = await worker.claimDue({
+        now: nextAttemptAt, leaseToken: retryDeliveryLease,
+        leaseExpiresAt: new Date(Date.parse(nextAttemptAt) + 60_000).toISOString(),
+      });
+      expect(retryDeliveryClaim).toMatchObject({ dispatchId: retryDispatchId, state: "processing", attempt: 2 });
+      await expect(worker.markDelivered({
+        dispatchId: retryDispatchId, leaseToken: retryDeliveryLease,
+        receipt: { providerMessageId: `retry-provider-message-${suffix}`, acceptedAt: nextAttemptAt, channel: "supplier_portal" },
+        processedAt: new Date(Date.parse(nextAttemptAt) + 1).toISOString(),
+      })).resolves.toMatchObject({ state: "delivered", providerMessageId: `retry-provider-message-${suffix}` });
       const retryAudit = await pool!.query<{ action: string; details: Record<string, unknown> }>(
-        "SELECT action,details FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2",
+        "SELECT action,details FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2 ORDER BY occurred_at",
         [projectId, retryDispatchId]);
-      expect(retryAudit.rows).toHaveLength(2);
+      expect(retryAudit.rows).toHaveLength(3);
       expect(retryAudit.rows.map((row) => row.action)).toEqual([
-        "procurement.rfq.dispatch_queued", "procurement.rfq.retry_scheduled",
+        "procurement.rfq.dispatch_queued", "procurement.rfq.retry_scheduled", "procurement.rfq.delivered",
       ]);
       expect(typeof retryAudit.rows[1].details === "string" ? JSON.parse(retryAudit.rows[1].details) : retryAudit.rows[1].details).toMatchObject({
         errorCode: "supplier_gateway_temporarily_unavailable", nextAttemptAt,
