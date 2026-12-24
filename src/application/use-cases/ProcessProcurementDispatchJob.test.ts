@@ -130,7 +130,7 @@ describe("processProcurementDispatchJob", () => {
 
 
   it("cancels a non-cooperative provider on worker shutdown and records a retry", async () => {
-    const { calls, repository } = setup(async () =>
+    const { calls, repository, providers } = setup(async () =>
       new Promise(() => undefined));
     const shutdown = new AbortController();
     const processing = processProcurementDispatchJob({
