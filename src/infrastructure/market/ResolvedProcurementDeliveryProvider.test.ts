@@ -34,22 +34,31 @@ describe("ResolvedProcurementDeliveryProvider", () => {
     }));
   });
 
-  it("forwards cancellation to credential resolution and never sends after lease abort", async () => {
+  it("forwards cancellation and never sends after lease abort during credential resolution", async () => {
     const controller = new AbortController();
-    let releaseCredentials!: (value: Readonly<Record<string, string>>) => void;
-    const resolve = vi.fn(() => new Promise<Readonly<Record<string, string>>>((resolvePromise) => {
-      releaseCredentials = resolvePromise;
-    }));
+    const resolve = vi.fn(() => new Promise<Readonly<Record<string, string>>>(() => undefined));
     const send = vi.fn();
     const provider = new ResolvedProcurementDeliveryProvider("edi", { resolve }, { send } as never);
     const delivery = provider.deliver({ ...deliveryInput, signal: controller.signal });
     expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal }));
     controller.abort();
-    releaseCredentials({ apiToken: "secret-token" });
     await expect(delivery).resolves.toEqual({
       ok: false, retryable: true, errorCode: "DELIVERY_ABORTED",
     });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting when a transport ignores lease abort", async () => {
+    const controller = new AbortController();
+    const resolve = vi.fn(async () => ({ apiToken: "secret-token" }));
+    const send = vi.fn(() => new Promise<never>(() => undefined));
+    const provider = new ResolvedProcurementDeliveryProvider("edi", { resolve }, { send });
+    const delivery = provider.deliver({ ...deliveryInput, signal: controller.signal });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal }));
+    controller.abort();
+    await expect(delivery).resolves.toEqual({
+      ok: false, retryable: true, errorCode: "DELIVERY_ABORTED",
+    });
   });
 
   it("does not resolve credentials when already aborted", async () => {

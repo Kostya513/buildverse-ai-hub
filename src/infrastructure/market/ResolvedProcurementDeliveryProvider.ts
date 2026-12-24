@@ -3,6 +3,31 @@ import type {
 } from "@/application/ports/ProcurementDispatchWorker";
 import type { ProcurementDispatchChannel } from "@/application/ports/ProcurementDispatchRepository";
 
+type AbortableResult<T> = { aborted: true } | { aborted: false; value: T };
+
+/** Stops waiting promptly even when an injected adapter ignores AbortSignal. */
+const awaitWithAbort = async <T>(
+  operation: Promise<T>,
+  signal?: AbortSignal,
+): Promise<AbortableResult<T>> => {
+  if (!signal) return { aborted: false, value: await operation };
+  if (signal.aborted) return { aborted: true };
+
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<AbortableResult<T>>((resolve) => {
+    onAbort = () => resolve({ aborted: true });
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([
+      operation.then((value): AbortableResult<T> => ({ aborted: false, value })),
+      aborted,
+    ]);
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
+};
+
 /**
  * Resolves opaque route references through a trusted secret/configuration
  * backend. Implementations must enforce tenant/supplier scope and must never
@@ -35,6 +60,10 @@ export interface ProcurementProviderTransport {
  * Infrastructure boundary shared by protocol-specific supplier adapters.
  * It resolves credentials at delivery time and passes them only to the
  * configured route transport; concrete portal/email/EDI protocols remain separate.
+ *
+ * Abort stops local waiting even if an adapter is not cooperative. It cannot
+ * prove that a remote side effect did not happen; transports must honor the
+ * signal where possible and deduplicate retries with the stable idempotency key.
  */
 export class ResolvedProcurementDeliveryProvider implements ProcurementDeliveryProvider {
   constructor(
@@ -51,21 +80,24 @@ export class ResolvedProcurementDeliveryProvider implements ProcurementDeliveryP
     if (input.signal?.aborted) {
       return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
     }
-    const resolved = await this.credentials.resolve({
+
+    const credentialResult = await awaitWithAbort(this.credentials.resolve({
       providerConfigRef: input.providerConfigRef,
       routeId: input.routeId,
       channel: this.channel,
       supplierId: input.supplierId,
       signal: input.signal,
-    });
-    if (input.signal?.aborted) {
+    }), input.signal);
+    if (credentialResult.aborted || input.signal?.aborted) {
       return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
     }
+    const resolved = credentialResult.value;
     if (!resolved || Object.keys(resolved).length === 0 ||
         Object.entries(resolved).some(([key, value]) => !key.trim() || typeof value !== "string" || !value.trim())) {
       return { ok: false, retryable: false, errorCode: "PROVIDER_CREDENTIALS_UNAVAILABLE" };
     }
-    return this.transport.send({
+
+    const transportResult = await awaitWithAbort(this.transport.send({
       dispatchId: input.dispatchId,
       idempotencyKey: input.idempotencyKey,
       routeId: input.routeId,
@@ -73,6 +105,10 @@ export class ResolvedProcurementDeliveryProvider implements ProcurementDeliveryP
       rfqSnapshot: input.rfqSnapshot,
       credentials: resolved,
       signal: input.signal,
-    });
+    }), input.signal);
+    if (transportResult.aborted || input.signal?.aborted) {
+      return { ok: false, retryable: true, errorCode: "DELIVERY_ABORTED" };
+    }
+    return transportResult.value;
   }
 }
