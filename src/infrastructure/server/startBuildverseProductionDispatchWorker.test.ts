@@ -69,14 +69,24 @@ describe("startBuildverseProductionDispatchWorker", () => {
 
   it("preserves startup and cleanup failures", async () => {
     const closeDatabase = vi.fn(async () => { throw new Error("database close failed"); });
-    await expect(startBuildverseProductionDispatchWorker({
-      pool: pool(),
-      providers: [provider("edi")],
-      closeDatabase,
-    })).rejects.toMatchObject({
+    let thrown: unknown;
+    try {
+      await startBuildverseProductionDispatchWorker({
+        pool: pool(),
+        providers: [provider("edi")],
+        closeDatabase,
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).toMatchObject({
       message: "BUILDVERSE dispatch worker startup and database cleanup both failed",
-      errors: [expect.objectContaining({ message: "every delivery channel" }), expect.objectContaining({ message: "database close failed" })],
     });
+    const combined = thrown as Error & { errors?: unknown[] };
+    expect(combined.errors).toHaveLength(2);
+    expect(combined.errors?.[0]).toMatchObject({ message: "Production dispatch worker cannot start until every delivery channel has a trusted adapter" });
+    expect(combined.errors?.[1]).toMatchObject({ message: "database close failed" });
     expect(closeDatabase).toHaveBeenCalledTimes(1);
   });
 
