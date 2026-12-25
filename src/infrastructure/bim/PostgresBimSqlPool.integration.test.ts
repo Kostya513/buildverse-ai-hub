@@ -1230,6 +1230,14 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       expect(storedOrder.rows[0]?.status).toBe("approved_pending_dispatch");
       expect(storedOrder.rows[0]?.quote_snapshot_json).toBeTruthy();
+      const listedOrders = await orders.listForProject({ ownerId, projectId, actorId: ownerId });
+      expect(listedOrders).toMatchObject([{
+        id: order.id, rfqId, quoteId: quote.id, supplierId,
+        status: "approved_pending_dispatch", approvedBy: ownerId,
+      }]);
+      await expect(orders.listForProject({
+        ownerId, projectId, actorId: `unauthorized-${suffix}`,
+      })).rejects.toThrow("Forbidden: active project membership required");
       await expect(orders.approveFromQuote({
         id: `duplicate-order-${suffix}`, ownerId, projectId, quoteId: quote.id, rfqId,
         actorId: ownerId, approvedAt: new Date(base + 3000).toISOString(), idempotencyKey: "order-idem-" + suffix,
