@@ -50,6 +50,7 @@ export class PostgresProcurementDispatchResolutionRepository implements Procurem
       const membership = await client.query<{ role: string }>(
         `SELECT m.role FROM buildverse_project_memberships m
           JOIN buildverse_projects p ON p.id=m.project_id AND p.owner_id=$3
+          JOIN buildverse_account_credentials a ON a.user_id=m.user_id AND a.status='active'
          WHERE m.project_id=$1 AND m.user_id=$2 AND m.model_id IS NULL
            AND m.revoked_at IS NULL AND m.role IN ('owner','admin')
          LIMIT 1 FOR UPDATE OF m`,

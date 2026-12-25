@@ -175,8 +175,14 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
               receipt: { providerMessageId: parsed.data.providerMessageId, acceptedAt: parsed.data.acceptedAt,
                 channel: parsed.data.channel } }
           : { decision: "confirm_not_delivered" as const, evidenceReference: parsed.data.evidenceReference };
+        const projectScope = await options.pool.query<{ owner_id: string }>(
+          "SELECT owner_id FROM buildverse_projects WHERE id = $1 LIMIT 1",
+          [projectId],
+        );
+        const projectOwnerId = projectScope.rows[0]?.owner_id;
+        if (!projectOwnerId) return json({ code: "MARKET_PROJECT_NOT_FOUND" }, 404);
         const result = await options.dispatchResolution.submitApproval({
-          dispatchId: decodeURIComponent(resolutionMatch[1]), ownerId: session.ownerId, projectId,
+          dispatchId: decodeURIComponent(resolutionMatch[1]), ownerId: projectOwnerId, projectId,
           actorId: session.ownerId, resolution, occurredAt: new Date().toISOString(),
         });
         return json({ resolution: result }, result.status === "resolved" ? 200 : 202);
