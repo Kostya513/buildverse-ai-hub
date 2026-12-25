@@ -99,7 +99,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         const product = await options.market.getProduct(productId);
         if (!product) return json({ code: "MARKET_PRODUCT_NOT_FOUND" }, 404);
         const offer = (await options.market.listOffers(productId, region)).find((item) => item.id === offerId);
-        if (!offer) return json({ code: "MARKET_OFFER_NOT_AVAILABLE" }, 409);
+        if (!offer) return json({ code: "MARKET_OFFER_NOT_AVAILABLE" }, 404);
         const suppliers = await options.market.listSuppliers(region);
         const supplier = suppliers.find((item) => item.id === offer.supplierId) ?? null;
         const match = matchMarketOffer(requirement, product, offer, supplier, {
@@ -191,7 +191,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
           dispatchId: decodeURIComponent(resolutionMatch[1]), ownerId: projectOwnerId, projectId,
           actorId: session.ownerId, resolution, occurredAt: new Date().toISOString(),
         });
-        return json({ resolution: result }, result.status === "resolved" ? 200 : 202);
+        return json({ resolution: result }, 202);
       }
       const dispatchMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)\/dispatch$/);
       if (request.method === "POST" && dispatchMatch) {

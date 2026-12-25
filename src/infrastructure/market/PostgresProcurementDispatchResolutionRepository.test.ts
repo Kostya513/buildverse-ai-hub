@@ -9,7 +9,8 @@ const input = {
 const clientHarness = (responses: Array<{rows?: Record<string,unknown>[];rowCount?:number}> = []) => {
   const query = vi.fn(async (sql?: string) => {
     if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return {rows:[],rowCount:1};
-    return responses.shift() ?? {rows:[],rowCount:1};
+    const response = responses.shift() ?? {rows:[],rowCount:1};
+    return { ...response, rowCount: response.rowCount ?? 1 };
   });
   const client = {query,release:vi.fn()};
   const pool = {connect:vi.fn(async () => client)};
@@ -51,6 +52,32 @@ describe("PostgresProcurementDispatchResolutionRepository", () => {
     expect(result).toMatchObject({status:"awaiting_provider_verification",resultingState:"delivery_unknown",requestedBy:"admin-1",confirmedBy:"admin-2"});
     expect(h.query.mock.calls.some(([sql]) => typeof sql === "string" && /UPDATE buildverse_procurement_dispatch_outbox/i.test(sql))).toBe(false);
     expect(h.query).toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("rolls back when the second-approval compare-and-set updates no row", async () => {
+    const h=clientHarness([
+      {rows:[{role:"admin"}]},
+      {rows:[{dispatch_id:"dispatch-1",state:"delivery_unknown",channel:"edi"}]},
+      {rows:[{requested_by:"admin-1",confirmed_by:null,decision:"confirm_not_delivered",evidence_reference:"case:SUP-441",provider_message_id:null,provider_accepted_at:null}]},
+      {rows:[],rowCount:0},
+    ]);
+    await expect(new PostgresProcurementDispatchResolutionRepository(h.pool as never).submitApproval({
+      ...input,actorId:"admin-2",
+    })).rejects.toThrow("confirmation changed concurrently");
+    expect(h.query).toHaveBeenCalledWith("ROLLBACK");
+    expect(h.query).not.toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("rejects replay after the second administrator has already confirmed", async () => {
+    const h=clientHarness([
+      {rows:[{role:"admin"}]},
+      {rows:[{dispatch_id:"dispatch-1",state:"delivery_unknown",channel:"edi"}]},
+      {rows:[{requested_by:"admin-1",confirmed_by:"admin-2",decision:"confirm_not_delivered",evidence_reference:"case:SUP-441",provider_message_id:null,provider_accepted_at:null}]},
+    ]);
+    await expect(new PostgresProcurementDispatchResolutionRepository(h.pool as never).submitApproval({
+      ...input,actorId:"admin-3",
+    })).rejects.toThrow("already been completed");
+    expect(h.query).toHaveBeenCalledWith("ROLLBACK");
   });
 
   it("does not allow editors to resolve uncertain supplier delivery", async () => {

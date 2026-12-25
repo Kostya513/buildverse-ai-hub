@@ -106,12 +106,15 @@ export class PostgresProcurementDispatchResolutionRepository implements Procurem
               (receipt ? new Date(receipt.acceptedAt).toISOString() : null)) {
           throw new Error("Second approval must match the first decision and evidence exactly");
         }
-        await client.query(
+        const confirmation = await client.query(
           `UPDATE buildverse_procurement_dispatch_resolution_reviews
               SET confirmed_by=$2,confirmed_at=$3
             WHERE dispatch_id=$1 AND confirmed_by IS NULL`,
           [input.dispatchId,input.actorId,input.occurredAt],
         );
+        if (confirmation.rowCount !== 1) {
+          throw new Error("Procurement dispatch resolution confirmation changed concurrently");
+        }
         await audit(client,input.actorId,input.projectId,"procurement.rfq.resolution_second_approval",input.dispatchId,
           {decision:input.resolution.decision,evidenceReference:input.resolution.evidenceReference,
             requestedBy:String(review.requested_by),confirmedBy:input.actorId});
