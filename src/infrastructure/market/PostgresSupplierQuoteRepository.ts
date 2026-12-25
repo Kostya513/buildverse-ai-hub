@@ -143,14 +143,11 @@ export class PostgresSupplierQuoteRepository implements SupplierQuoteRepository,
         `INSERT INTO buildverse_supplier_quote_assessments
           (quote_id,owner_id,project_id,rfq_id,supplier_id,provider_message_id,idempotency_key,payload_sha256,
            quote_json,sent_rfq_snapshot_json,assessment_json,recorded_at,recorded_by)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,
-           CASE WHEN jsonb_typeof($10::jsonb)='string'
-             THEN ($10::jsonb #>> '{}')::jsonb ELSE $10::jsonb END,
-           $11::jsonb,$12,$13)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11::jsonb,$12,$13)
          RETURNING *`,
         [record.quote.id, record.ownerId, record.projectId, record.rfq.id, record.quote.supplierId,
-          String(delivered.provider_message_id), record.idempotencyKey, payloadHash, JSON.stringify(record.quote),
-          snapshotJson, JSON.stringify(record.assessment), record.recordedAt, record.recordedBy],
+          String(delivered.provider_message_id), record.idempotencyKey, payloadHash, record.quote,
+          record.rfq, record.assessment, record.recordedAt, record.recordedBy],
       );
       await client.query(
         `INSERT INTO buildverse_market_audit_events
