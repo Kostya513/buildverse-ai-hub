@@ -13,6 +13,7 @@ import { PostgresProjectMembershipService } from "@/infrastructure/server/bim/Po
 import { PostgresBimSessionService } from "@/infrastructure/server/bim/PostgresBimSessionService";
 import { runPostgresMigrations, type PostgresMigration } from "@/infrastructure/server/PostgresMigrationRunner";
 import { PostgresProcurementDispatchRepository, PostgresProcurementDispatchWorkerRepository, PostgresSupplierDeliveryRouteRepository } from "@/infrastructure/market/PostgresProcurementDispatchRepository";
+import { PostgresProcurementDispatchResolutionRepository } from "@/infrastructure/market/PostgresProcurementDispatchResolutionRepository";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
 const enabled = Boolean(connectionString);
@@ -965,6 +966,152 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1", [projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1", [projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])", [[ownerId, outsiderId]]);
+    }
+  });
+
+
+  it("keeps two-person RFQ attestations quarantined in live PostgreSQL and rolls back failed confirmation audits", async () => {
+    const suffix = randomUUID();
+    const ownerId = `resolution-owner-${suffix}`;
+    const adminId = `resolution-admin-${suffix}`;
+    const projectId = `resolution-project-${suffix}`;
+    const supplierId = `resolution-supplier-${suffix}`;
+    const rfqId = `resolution-rfq-${suffix}`;
+    const dispatchId = `resolution-dispatch-${suffix}`;
+    const rollbackRfqId = `resolution-rollback-rfq-${suffix}`;
+    const rollbackDispatchId = `resolution-rollback-dispatch-${suffix}`;
+    const now = new Date().toISOString();
+    const evidenceReference = `supplier-case:${suffix}`;
+    const repository = new PostgresProcurementDispatchResolutionRepository(pool!);
+    const memberships = new PostgresProjectMembershipService(pool!);
+    const insertDispatch = async (id: string, requestId: string) => {
+      const rfq = { id: requestId, ownerId, projectId, supplierId, status: "draft", createdAt: now, createdBy: ownerId, sentAt: null, lines: [] };
+      await pool!.query(
+        `INSERT INTO buildverse_procurement_requests
+          (id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json)
+         VALUES ($1,$2,$3,$4,'draft',$5,$2,$6::jsonb)`,
+        [requestId, ownerId, projectId, supplierId, now, JSON.stringify(rfq)],
+      );
+      await pool!.query(
+        `INSERT INTO buildverse_procurement_dispatch_outbox
+          (dispatch_id,idempotency_key,owner_id,project_id,rfq_id,requested_by,requested_at,supplier_id,
+           route_id,channel,route_snapshot,rfq_snapshot,state,available_at,last_error_code,updated_at)
+         VALUES ($1,$2,$3,$4,$5,$3,$6,$7,$8,'edi','{}'::jsonb,$9::jsonb,
+           'delivery_unknown',$6,'DELIVERY_OUTCOME_UNKNOWN',$6)`,
+        [id,`idem-${id}`,ownerId,projectId,requestId,supplierId,`route-${suffix}`,JSON.stringify(rfq),now],
+      );
+    };
+    try {
+      await pool!.query(
+        `INSERT INTO buildverse_account_credentials (user_id,email_normalized,password_hash,status)
+         VALUES ($1,$2,$3,'active'),($4,$5,$6,'active')`,
+        [ownerId,`${suffix}.owner@buildverse.resolution`,"a".repeat(64),
+         adminId,`${suffix}.admin@buildverse.resolution`,"b".repeat(64)],
+      );
+      await new PostgresProjectRepository(pool!, () => projectId).create({
+        ownerId, name: "Two-person RFQ resolution integration", type: "private_house",
+      });
+      await memberships.grant({ actorUserId: ownerId, targetUserId: adminId, projectId, role: "admin" });
+      await pool!.query(
+        `INSERT INTO buildverse_market_suppliers
+          (id,legal_name,display_name,country_code,verification_status,verification_evidence_reference,verified_at)
+         VALUES ($1,$2,$3,'DE','verified',$4,$5)`,
+        [supplierId,`Resolution Supplier ${suffix}`,"Resolution Supplier",`integration-evidence:${suffix}`,now],
+      );
+      await insertDispatch(dispatchId,rfqId);
+      await insertDispatch(rollbackDispatchId,rollbackRfqId);
+
+      const first = await repository.submitApproval({
+        dispatchId,ownerId,projectId,actorId:ownerId,
+        resolution:{decision:"confirm_not_delivered",evidenceReference},occurredAt:now,
+      });
+      expect(first).toMatchObject({status:"pending_second_approval",resultingState:"delivery_unknown",requestedBy:ownerId,confirmedBy:null});
+      await expect(repository.submitApproval({
+        dispatchId,ownerId,projectId,actorId:ownerId,
+        resolution:{decision:"confirm_not_delivered",evidenceReference},occurredAt:now,
+      })).rejects.toThrow("different project administrator");
+      await expect(repository.submitApproval({
+        dispatchId,ownerId,projectId,actorId:adminId,
+        resolution:{decision:"confirm_not_delivered",evidenceReference:"different-evidence"},occurredAt:now,
+      })).rejects.toThrow("match the first decision and evidence");
+
+      const second = await repository.submitApproval({
+        dispatchId,ownerId,projectId,actorId:adminId,
+        resolution:{decision:"confirm_not_delivered",evidenceReference},occurredAt:now,
+      });
+      expect(second).toMatchObject({
+        status:"awaiting_provider_verification",resultingState:"delivery_unknown",
+        requestedBy:ownerId,confirmedBy:adminId,
+      });
+      await expect(repository.submitApproval({
+        dispatchId,ownerId,projectId,actorId:adminId,
+        resolution:{decision:"confirm_not_delivered",evidenceReference},occurredAt:now,
+      })).rejects.toThrow("already been completed");
+      const persisted = await pool!.query<{state:string;confirmed_by:string|null;decision:string; evidence_reference:string}>(
+        `SELECT o.state,r.confirmed_by,r.decision,r.evidence_reference
+           FROM buildverse_procurement_dispatch_outbox o
+           JOIN buildverse_procurement_dispatch_resolution_reviews r USING(dispatch_id)
+          WHERE o.dispatch_id=$1`,[dispatchId],
+      );
+      expect(persisted.rows[0]).toEqual({
+        state:"delivery_unknown",confirmed_by:adminId,
+        decision:"confirm_not_delivered",evidence_reference:evidenceReference,
+      });
+      const audit = await pool!.query<{action:string}>(
+        "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2 ORDER BY event_id",
+        [projectId,dispatchId],
+      );
+      expect(audit.rows.map(row=>row.action)).toEqual([
+        "procurement.rfq.resolution_first_approval",
+        "procurement.rfq.resolution_second_approval",
+        "procurement.rfq.operator_attestation_completed",
+      ]);
+
+      const triggerSuffix = suffix.replace(/-/g,"_");
+      const functionName = `reject_resolution_audit_${triggerSuffix}`;
+      const triggerName = `reject_resolution_audit_trigger_${triggerSuffix}`;
+      await pool!.query(`CREATE FUNCTION ${functionName}() RETURNS trigger LANGUAGE plpgsql AS $resolution_audit$
+        BEGIN
+          IF NEW.resource_id = '${rollbackDispatchId}' AND NEW.action = 'procurement.rfq.resolution_second_approval' THEN
+            RAISE EXCEPTION 'forced resolution audit failure';
+          END IF;
+          RETURN NEW;
+        END $resolution_audit$`);
+      await pool!.query(`CREATE TRIGGER ${triggerName} BEFORE INSERT ON buildverse_market_audit_events
+        FOR EACH ROW EXECUTE FUNCTION ${functionName}()`);
+      await repository.submitApproval({
+        dispatchId:rollbackDispatchId,ownerId,projectId,actorId:ownerId,
+        resolution:{decision:"confirm_not_delivered",evidenceReference},occurredAt:now,
+      });
+      await expect(repository.submitApproval({
+        dispatchId:rollbackDispatchId,ownerId,projectId,actorId:adminId,
+        resolution:{decision:"confirm_not_delivered",evidenceReference},occurredAt:now,
+      })).rejects.toThrow("forced resolution audit failure");
+      await pool!.query(`DROP TRIGGER ${triggerName} ON buildverse_market_audit_events`);
+      await pool!.query(`DROP FUNCTION ${functionName}()`);
+      const rolledBack = await pool!.query<{confirmed_by:string|null;actions:string[]}>(
+        `SELECT r.confirmed_by,
+          ARRAY(SELECT a.action FROM buildverse_market_audit_events a
+                 WHERE a.project_id=r.project_id AND a.resource_id=r.dispatch_id ORDER BY a.event_id) AS actions
+           FROM buildverse_procurement_dispatch_resolution_reviews r WHERE r.dispatch_id=$1`,
+        [rollbackDispatchId],
+      );
+      expect(rolledBack.rows[0]).toEqual({
+        confirmed_by:null,actions:["procurement.rfq.resolution_first_approval"],
+      });
+      const rollbackOutbox = await pool!.query<{state:string}>(
+        "SELECT state FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1",[rollbackDispatchId],
+      );
+      expect(rollbackOutbox.rows[0]?.state).toBe("delivery_unknown");
+    } finally {
+      await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_procurement_dispatch_resolution_reviews WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_procurement_requests WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])",[[ownerId,adminId]]);
     }
   });
 

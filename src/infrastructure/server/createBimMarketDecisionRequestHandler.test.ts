@@ -202,6 +202,28 @@ describe("RFQ delivery uncertainty resolution API", () => {
     }));
   });
 
+
+  it("returns 202 while a second administrator attestation still awaits provider verification", async () => {
+    const h = harness();
+    h.dispatchResolution.submitApproval.mockResolvedValue({
+      status:"awaiting_provider_verification",
+      dispatchId:"d1",
+      decision:"confirm_not_delivered",
+      requestedBy:"admin-1",
+      confirmedBy:"session-owner",
+      resultingState:"delivery_unknown",
+    });
+    const response = await h.handler(new Request(
+      "https://buildverse.test/api/v1/market/procurement-requests/d1/delivery-resolution?projectId=p1",
+      { method:"POST", headers:{"content-type":"application/json"},
+        body:JSON.stringify({decision:"confirm_not_delivered",evidenceReference:"case:SUP-1"}) },
+    ));
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({
+      resolution:{status:"awaiting_provider_verification",resultingState:"delivery_unknown"},
+    });
+  });
+
   it("requires a channel and valid receipt fields for a delivered attestation", async () => {
     const h=harness();
     const response=await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/d1/delivery-resolution?projectId=p1",{
