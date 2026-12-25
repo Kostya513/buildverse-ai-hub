@@ -1246,10 +1246,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await expect(pool!.query(
         `INSERT INTO buildverse_purchase_order_dispatch_outbox
           (dispatch_id,owner_id,project_id,purchase_order_id,supplier_id,route_id,channel,
-           idempotency_key,requested_by,requested_at,route_snapshot_json,order_snapshot_json)
-         VALUES($1,$2,$3,$4,$5,$6,'edi',$7,$8,$9,$10::jsonb,$11::jsonb)`,
+           idempotency_key,payload_sha256,requested_by,requested_at,route_snapshot_json,order_snapshot_json)
+         VALUES($1,$2,$3,$4,$5,$6,'edi',$7,$8,$9,$10,$11::jsonb,$12::jsonb)`,
         [`mismatched-route-${suffix}`,ownerId,projectId,order.id,supplierId,orderRouteId,
-          `mismatch-idem-${suffix}`,ownerId,approvedAt,{channel:"edi"},
+          `mismatch-idem-${suffix}`,"a".repeat(64),ownerId,approvedAt,{channel:"edi"},
           {purchaseOrderId:order.id}],
       )).rejects.toMatchObject({code:"23503"});
       const orderDispatches = new PostgresPurchaseOrderDispatchRepository(pool!);

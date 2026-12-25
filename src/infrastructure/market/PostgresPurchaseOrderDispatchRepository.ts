@@ -117,7 +117,7 @@ export class PostgresPurchaseOrderDispatchRepository implements PurchaseOrderDis
         if (String(previous.purchase_order_id) !== command.purchaseOrderId ||
             String(previous.route_id) !== command.routeId ||
             String(previous.requested_by) !== command.requestedBy ||
-            String(previous.payload_sha256 ?? payloadHash).trim() !== payloadHash) {
+            String(previous.payload_sha256).trim() !== payloadHash) {
           throw new Error("Purchase order dispatch idempotency key was reused with a different payload");
         }
         await client.query("COMMIT");
@@ -154,12 +154,12 @@ export class PostgresPurchaseOrderDispatchRepository implements PurchaseOrderDis
       const inserted = await client.query<Row>(
         `INSERT INTO buildverse_purchase_order_dispatch_outbox
           (dispatch_id,owner_id,project_id,purchase_order_id,supplier_id,route_id,channel,
-           idempotency_key,requested_by,requested_at,route_snapshot_json,order_snapshot_json,
+           idempotency_key,payload_sha256,requested_by,requested_at,route_snapshot_json,order_snapshot_json,
            state,available_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'queued',$10)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'queued',$11)
          RETURNING *`,
         [command.dispatchId,command.ownerId,command.projectId,order.id,order.supplierId,
-          route.routeId,route.channel,command.idempotencyKey,command.requestedBy,command.requestedAt,
+          route.routeId,route.channel,command.idempotencyKey,payloadHash,command.requestedBy,command.requestedAt,
           route,order],
       );
       await writeAudit(client,command,order.supplierId);
