@@ -41,15 +41,16 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
     recordAssessment: vi.fn(async (value: unknown) => value),
     getById: vi.fn(async () => null),
   };
+  const purchaseOrders = { approveFromQuote: vi.fn(async (value: unknown) => ({ id: "po-1", ...(value as object), status: "approved_pending_dispatch" })) };
   const dispatchResolution = { submitApproval: vi.fn(async (value: unknown) => ({ status: "pending_second_approval", ...(value as object), resultingState: "delivery_unknown" })) };
   const handler = createBimMarketDecisionRequestHandler({
     authenticator, pool: pool as never, market: market as never,
     assignments: assignments as never, reviews: reviews as never,
     catalogue: catalogue as never, procurementRequests: procurementRequests as never,
     deliveryRoutes: deliveryRoutes as never, dispatches: dispatches as never,
-    dispatchResolution: dispatchResolution as never, supplierQuotes: supplierQuotes as never,
+    dispatchResolution: dispatchResolution as never, supplierQuotes: supplierQuotes as never, purchaseOrders: purchaseOrders as never,
   });
-  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches, dispatchResolution, supplierQuotes };
+  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches, dispatchResolution, supplierQuotes, purchaseOrders };
 };
 
 describe("BIM market decision API", () => {
@@ -300,5 +301,40 @@ describe("Supplier quote intake API", () => {
     }));
     expect(response.status).toBe(404);
     expect(h.supplierQuotes.recordAssessment).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("Purchase order approval API", () => {
+  it("requires authentication, an idempotency key and a human rationale", async () => {
+    const anonymous = harness(false);
+    const denied = await anonymous.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/quotes/quote-1/award?projectId=p1", {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "order-key" },
+      body: JSON.stringify({ rationale: "Проверены условия закупки и коммерческие риски." }),
+    }));
+    expect(denied.status).toBe(401);
+    const missing = harness();
+    const response = await missing.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/quotes/quote-1/award?projectId=p1", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ rationale: "Проверены условия закупки и коммерческие риски." }),
+    }));
+    expect(response.status).toBe(400);
+    expect(missing.purchaseOrders.approveFromQuote).not.toHaveBeenCalled();
+  });
+
+  it("creates an internal order approval from the quote and RFQ in the route", async () => {
+    const h = harness();
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/quotes/quote-1/award?projectId=p1&ownerId=attacker", {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "order-key-1" },
+      body: JSON.stringify({ rationale: "Проверены налоговые условия, срок поставки и коммерческие риски." }),
+    }));
+    expect(response.status).toBe(201);
+    expect(h.purchaseOrders.approveFromQuote).toHaveBeenCalledWith(expect.objectContaining({
+      ownerId: "project-owner", projectId: "p1", rfqId: "rfq-1", quoteId: "quote-1",
+      actorId: "session-owner", idempotencyKey: "order-key-1",
+    }));
+    await expect(response.json()).resolves.toMatchObject({
+      dispatched: false, order: { status: "approved_pending_dispatch" },
+    });
   });
 });

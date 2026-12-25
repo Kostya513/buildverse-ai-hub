@@ -28,6 +28,7 @@ export const createPurchaseOrderApproval = (input: {
   approvedBy: string;
   approvedAt: string;
   rationale: string;
+  expectedRfqId: string;
 }): PurchaseOrder => {
   for (const [value, label] of [
     [input.id, "Purchase order id"],
@@ -40,6 +41,9 @@ export const createPurchaseOrderApproval = (input: {
     throw new Error("Purchase order approval timestamp must be valid");
   }
   const { record } = input;
+  if (record.rfq.id !== input.expectedRfqId) {
+    throw new Error("Supplier quote does not belong to the RFQ in the approval route");
+  }
   if (record.assessment.status === "rejected" || record.assessment.blockers.length > 0) {
     throw new Error("A rejected supplier quote cannot be approved for purchase");
   }

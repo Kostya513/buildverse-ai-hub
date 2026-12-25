@@ -240,7 +240,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         if (!idempotencyKey || idempotencyKey.length > 128) return json({ code: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
         const order = await options.purchaseOrders.approveFromQuote({
           id: crypto.randomUUID(), ownerId: projectOwnerId, projectId,
-          quoteId: decodeURIComponent(awardMatch[2]), actorId: session.ownerId,
+          rfqId: decodeURIComponent(awardMatch[1]), quoteId: decodeURIComponent(awardMatch[2]), actorId: session.ownerId,
           approvedAt: new Date().toISOString(), rationale: parsed.data.rationale, idempotencyKey,
         });
         return json({ order, dispatched: false }, 201);

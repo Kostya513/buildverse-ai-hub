@@ -12,7 +12,7 @@ export class PostgresPurchaseOrderRepository implements PurchaseOrderRepository 
   constructor(private readonly pool: BimSqlPool) {}
 
   async approveFromQuote(input: {
-    id: string; ownerId: string; projectId: string; quoteId: string;
+    id: string; ownerId: string; projectId: string; quoteId: string; rfqId: string;
     actorId: string; approvedAt: string; rationale: string; idempotencyKey: string;
   }): Promise<PurchaseOrder> {
     for (const [value, label] of [
@@ -68,7 +68,7 @@ export class PostgresPurchaseOrderRepository implements PurchaseOrderRepository 
       };
       const order = createPurchaseOrderApproval({
         id: input.id, record, approvedBy: input.actorId,
-        approvedAt: input.approvedAt, rationale: input.rationale,
+        approvedAt: input.approvedAt, rationale: input.rationale, expectedRfqId: input.rfqId,
       });
 
       const inserted = await client.query<Row>(

@@ -6,6 +6,7 @@ export interface PurchaseOrderRepository {
     ownerId: string;
     projectId: string;
     quoteId: string;
+    rfqId: string;
     actorId: string;
     approvedAt: string;
     rationale: string;
