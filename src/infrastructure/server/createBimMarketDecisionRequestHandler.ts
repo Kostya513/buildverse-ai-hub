@@ -11,6 +11,7 @@ import { createRfqDraftFromApprovedAssignments } from "@/application/use-cases/C
 import { matchMarketOffer } from "@/domain/market/MarketMatching";
 import { queueProcurementDispatch } from "@/application/use-cases/QueueProcurementDispatch";
 import type { ProcurementDispatchRepository } from "@/application/ports/ProcurementDispatchRepository";
+import type { ProcurementDispatchResolutionRepository } from "@/application/ports/ProcurementDispatchResolutionRepository";
 import type { SupplierDeliveryRouteRepository } from "@/application/use-cases/QueueProcurementDispatch";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 
@@ -24,6 +25,7 @@ export interface BimMarketDecisionRequestHandlerOptions {
   procurementRequests: ProcurementRequestRepository;
   deliveryRoutes?: SupplierDeliveryRouteRepository;
   dispatches?: ProcurementDispatchRepository;
+  dispatchResolution?: ProcurementDispatchResolutionRepository;
 }
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {
@@ -41,6 +43,12 @@ const reviewSchema = z.object({
   decision: z.enum(["approved", "rejected"]),
   reason: z.string().trim().max(1000).optional(),
 });
+const dispatchResolutionSchema = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("confirm_not_delivered"), evidenceReference: z.string().trim().min(1).max(256) }),
+  z.object({ decision: z.literal("confirm_delivered"), evidenceReference: z.string().trim().min(1).max(256),
+    providerMessageId: z.string().trim().min(1).max(256), acceptedAt: z.string().datetime(),
+    channel: z.enum(["supplier_portal", "email_gateway", "edi"]) }),
+]);
 const rfqSchema = z.object({
   assignmentIds: z.array(z.string().trim().min(1).max(128)).min(1).max(100),
   region: z.string().trim().min(1).max(64),
@@ -156,6 +164,23 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         });
         return json({ request: draft, sent: false }, 201);
       }
+      const resolutionMatch = path.match(/^\\/api\\/v1\\/market\\/procurement-requests\\/([^/]+)\\/delivery-resolution$/);
+      if (request.method === "POST" && resolutionMatch) {
+        if (!options.dispatchResolution) return json({ code: "PROCUREMENT_RESOLUTION_NOT_CONFIGURED" }, 503);
+        const payload = await readJson(request);
+        const parsed = dispatchResolutionSchema.safeParse(payload);
+        if (!parsed.success) return json({ code: "PROCUREMENT_RESOLUTION_INVALID" }, 400);
+        const resolution = parsed.data.decision === "confirm_delivered"
+          ? { decision: "confirm_delivered" as const, evidenceReference: parsed.data.evidenceReference,
+              receipt: { providerMessageId: parsed.data.providerMessageId, acceptedAt: parsed.data.acceptedAt,
+                channel: parsed.data.channel } }
+          : { decision: "confirm_not_delivered" as const, evidenceReference: parsed.data.evidenceReference };
+        const result = await options.dispatchResolution.submitApproval({
+          dispatchId: decodeURIComponent(resolutionMatch[1]), ownerId: session.ownerId, projectId,
+          actorId: session.ownerId, resolution, occurredAt: new Date().toISOString(),
+        });
+        return json({ resolution: result }, result.status === "resolved" ? 200 : 202);
+      }
       const dispatchMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)\/dispatch$/);
       if (request.method === "POST" && dispatchMatch) {
         if (!options.deliveryRoutes || !options.dispatches) {
@@ -212,12 +237,12 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
       if (/Forbidden|not authorized|permission denied/i.test(message)) {
         return json({ code: "FORBIDDEN", message: "Project access denied." }, 403);
       }
-      if (/idempotency key|concurrent review|changed|conflict|already exists/i.test(message)) {
+      if (/idempotency key|concurrent review|changed|conflict|already exists|different project administrator|already been completed|must match the first/i.test(message)) {
         return json({ code: "BIM_MARKET_DECISION_CONFLICT", message: "The market decision changed; reload and review the current state." }, 409);
       }
       if (/not found/i.test(message)) return json({ code: "BIM_MARKET_RESOURCE_NOT_FOUND" }, 404);
       if (/verified, active supplier delivery route|Only an unsent RFQ draft/i.test(message)) return json({ code: "PROCUREMENT_DISPATCH_NOT_ALLOWED", message: "The RFQ is not eligible for dispatch." }, 409);
-      if (/required|invalid|only approved|compatible|verified|snapshot|offer|supplier|currency|revision/i.test(message)) {
+      if (/required|invalid|only approved|compatible|verified|snapshot|offer|supplier|currency|revision|delivery_unknown|provider receipt|channel does not match/i.test(message)) {
         return json({ code: "BIM_MARKET_DECISION_INVALID", message: "The BIM market decision failed domain validation." }, 400);
       }
       return json({ code: "BIM_MARKET_DECISION_OPERATION_FAILED" }, 500);

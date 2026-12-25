@@ -23,13 +23,15 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
   };
   const deliveryRoutes = { getVerifiedActiveRoute: vi.fn(async () => ({ supplierId: "supplier-1", routeId: "route-1", channel: "supplier_portal" as const, verifiedAt: "2026-12-20T00:00:00.000Z", validUntil: null, active: true })) };
   const dispatches = { enqueue: vi.fn(async (value: unknown) => ({ ...value as object, status: "queued" })) };
+  const dispatchResolution = { submitApproval: vi.fn(async (value: unknown) => ({ status: "pending_second_approval", ...(value as object), resultingState: "delivery_unknown" })) };
   const handler = createBimMarketDecisionRequestHandler({
     authenticator, pool: pool as never, market: market as never,
     assignments: assignments as never, reviews: reviews as never,
     catalogue: catalogue as never, procurementRequests: procurementRequests as never,
     deliveryRoutes: deliveryRoutes as never, dispatches: dispatches as never,
+    dispatchResolution: dispatchResolution as never,
   });
-  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches };
+  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches, dispatchResolution };
 };
 
 describe("BIM market decision API", () => {
@@ -170,5 +172,36 @@ describe("RFQ dispatch API", () => {
     expect(h.dispatches.enqueue).toHaveBeenCalledWith(expect.objectContaining({
       idempotencyKey: "dispatch-key-1", ownerId: "session-owner", projectId: "p1", requestedBy: "session-owner",
     }));
+  });
+});
+
+describe("RFQ delivery uncertainty resolution API", () => {
+  it("requires authentication and submits a server-scoped resolution request", async () => {
+    const anonymous = harness(false);
+    const denied = await anonymous.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/d1/delivery-resolution?projectId=p1", {
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({decision:"confirm_not_delivered",evidenceReference:"case:SUP-1"}),
+    }));
+    expect(denied.status).toBe(401);
+    const h=harness();
+    const response=await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/d1/delivery-resolution?projectId=p1&ownerId=attacker",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({decision:"confirm_not_delivered",evidenceReference:"case:SUP-1"}),
+    }));
+    expect(response.status).toBe(202);
+    expect(h.dispatchResolution.submitApproval).toHaveBeenCalledWith(expect.objectContaining({
+      dispatchId:"d1",ownerId:"session-owner",projectId:"p1",actorId:"session-owner",
+      resolution:{decision:"confirm_not_delivered",evidenceReference:"case:SUP-1"},
+    }));
+  });
+
+  it("requires a channel and valid receipt fields for a delivered attestation", async () => {
+    const h=harness();
+    const response=await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/d1/delivery-resolution?projectId=p1",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({decision:"confirm_delivered",evidenceReference:"case:SUP-1",providerMessageId:"message-1",acceptedAt:"2026-12-25T09:59:00.000Z"}),
+    }));
+    expect(response.status).toBe(400);
+    expect(h.dispatchResolution.submitApproval).not.toHaveBeenCalled();
   });
 });
