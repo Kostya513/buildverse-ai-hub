@@ -1,4 +1,6 @@
 -- A purchase order has a distinct supplier-dispatch lifecycle from an RFQ.
+CREATE UNIQUE INDEX IF NOT EXISTS buildverse_purchase_orders_scope_id_idx
+  ON buildverse_purchase_orders(owner_id, project_id, id);
 -- This outbox stores the immutable approved order snapshot; it does not send anything.
 CREATE TABLE IF NOT EXISTS buildverse_purchase_order_dispatch_outbox (
   dispatch_id TEXT PRIMARY KEY CHECK (length(trim(dispatch_id)) BETWEEN 1 AND 128),
