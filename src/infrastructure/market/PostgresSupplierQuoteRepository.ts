@@ -132,15 +132,25 @@ export class PostgresSupplierQuoteRepository implements SupplierQuoteRepository,
           iso(delivered.delivered_at) !== record.rfq.sentAt) {
         throw new Error("Supplier quote does not match the immutable delivered RFQ snapshot");
       }
+      const snapshotJson = JSON.stringify(record.rfq);
+      const snapshotCheck = await client.query<{ snapshot_type: string }>(
+        "SELECT jsonb_typeof($1::jsonb) AS snapshot_type", [snapshotJson],
+      );
+      if (snapshotCheck.rows[0]?.snapshot_type !== "object") {
+        throw new Error("Supplier quote sent RFQ snapshot must serialize as a JSON object");
+      }
       const inserted = await client.query<Row>(
         `INSERT INTO buildverse_supplier_quote_assessments
           (quote_id,owner_id,project_id,rfq_id,supplier_id,provider_message_id,idempotency_key,payload_sha256,
            quote_json,sent_rfq_snapshot_json,assessment_json,recorded_at,recorded_by)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11::jsonb,$12,$13)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,
+           CASE WHEN jsonb_typeof($10::jsonb)='string'
+             THEN ($10::jsonb #>> '{}')::jsonb ELSE $10::jsonb END,
+           $11::jsonb,$12,$13)
          RETURNING *`,
         [record.quote.id, record.ownerId, record.projectId, record.rfq.id, record.quote.supplierId,
           String(delivered.provider_message_id), record.idempotencyKey, payloadHash, JSON.stringify(record.quote),
-          JSON.stringify(record.rfq), JSON.stringify(record.assessment), record.recordedAt, record.recordedBy],
+          snapshotJson, JSON.stringify(record.assessment), record.recordedAt, record.recordedBy],
       );
       await client.query(
         `INSERT INTO buildverse_market_audit_events

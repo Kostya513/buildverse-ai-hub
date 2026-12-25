@@ -1196,7 +1196,9 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       },dependencies)).rejects.toThrow("idempotency key was reused with a different payload");
 
       const persisted=await repository.getById(ownerId,projectId,quote.id);
-      expect(persisted).toMatchObject({quote:{id:quote.id},assessment:{status:"compatible"}});
+      expect(persisted).toMatchObject({
+        quote:{id:quote.id}, rfq:{id:rfqId,status:"sent",sentAt}, assessment:{status:"compatible"},
+      });
       const audit=await pool!.query<{action:string}>(
         "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2",
         [projectId,quote.id],
