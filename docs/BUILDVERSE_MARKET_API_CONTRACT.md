@@ -48,6 +48,12 @@ A product identity is not a supplier offer. Every offer must retain supplier/pro
 
 This read/catalogue contract does not create orders, accept supplier quotes, charge payments or confirm fulfilment. Those actions require separate authenticated, audited and idempotent endpoints and explicit user approval. Do not infer a purchase from a cart, BIM match or AI recommendation.
 
+## Human-approved purchase-order snapshot
+
+`POST /api/v1/market/procurement-requests/{rfqId}/quotes/{quoteId}/award?projectId={projectId}` creates an immutable internal purchase-order approval snapshot. The endpoint requires an authenticated write session, CSRF protection, an Idempotency-Key header (1–128 characters) and a non-empty human rationale. Identical retries replay the original order; reusing the key with a changed payload is rejected. The persistence boundary independently requires an active project owner/admin account, locks the quote record, rejects expired or rejected assessments, and transactionally stores the order and audit event. A unique project/RFQ constraint prevents a second award for the same RFQ.
+
+The initial order state is `approved_pending_dispatch`. It is not a supplier-confirmed purchase order: this operation does not send an order to a supplier, reserve stock, create an invoice, charge a payment method, or confirm delivery. Quotes marked `review_required` remain eligible only after an explicit human rationale; tax and lead-time terms are included in the immutable quote snapshot and must be considered by the approver. Supplier quote intake is currently buyer-authenticated record entry, not proof of supplier identity or a live supplier portal integration.
+
 ## Integration status
 
 The shared market handler is mounted in the central API composition and uses the same PostgreSQL pool and authenticated session service as the BIM API. The browser HTTP adapter is implemented. Existing marketplace UI integration and end-to-end browser acceptance are the next stage; external supplier onboarding, live provider connections, payments, shipping and commercial operations are not yet claimed as complete.

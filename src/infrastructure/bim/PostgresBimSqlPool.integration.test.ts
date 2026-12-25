@@ -15,6 +15,7 @@ import { runPostgresMigrations, type PostgresMigration } from "@/infrastructure/
 import { PostgresProcurementDispatchRepository, PostgresProcurementDispatchWorkerRepository, PostgresSupplierDeliveryRouteRepository } from "@/infrastructure/market/PostgresProcurementDispatchRepository";
 import { PostgresProcurementDispatchResolutionRepository } from "@/infrastructure/market/PostgresProcurementDispatchResolutionRepository";
 import { PostgresSupplierQuoteRepository } from "@/infrastructure/market/PostgresSupplierQuoteRepository";
+import { PostgresPurchaseOrderRepository } from "@/infrastructure/market/PostgresPurchaseOrderRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -42,6 +43,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261225_016_procurement_dispatch_delivery_unknown.sql",
     "20261225_017_procurement_dispatch_two_person_resolution.sql",
     "20261225_018_supplier_quote_intake.sql",
+    "20261226_019_purchase_order_approval.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -87,9 +89,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261225_016_procurement_dispatch_delivery_unknown",
       "20261225_017_procurement_dispatch_two_person_resolution",
       "20261225_018_supplier_quote_intake",
+      "20261226_019_purchase_order_approval",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(17);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(18);
   });
 
   it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
@@ -779,6 +782,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(raceAudit.rows[0]?.count).toBe("1");
     } finally {
       await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_purchase_orders WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_market_requirements WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
@@ -1209,6 +1213,39 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         [ownerId,projectId],
       );
       expect(count.rows[0]?.count).toBe("1");
+      const orders = new PostgresPurchaseOrderRepository(pool!);
+      const approvedAt = new Date(base + 2000).toISOString();
+      const order = await orders.approveFromQuote({
+        id: `purchase-order-${suffix}`, ownerId, projectId, quoteId: quote.id,
+        actorId: ownerId, approvedAt, idempotencyKey: "order-idem-" + suffix,
+        rationale: "Проверены налоговые условия, срок поставки и коммерческие риски предложения.",
+      });
+      expect(order).toMatchObject({
+        rfqId, quoteId: quote.id, supplierId, status: "approved_pending_dispatch",
+        approvedBy: ownerId, approvedAt,
+      });
+      const storedOrder = await pool!.query<{ status: string; quote_snapshot_json: unknown }>(
+        "SELECT status,quote_snapshot_json FROM buildverse_purchase_orders WHERE id=$1",
+        [order.id],
+      );
+      expect(storedOrder.rows[0]?.status).toBe("approved_pending_dispatch");
+      expect(storedOrder.rows[0]?.quote_snapshot_json).toBeTruthy();
+      await expect(orders.approveFromQuote({
+        id: `duplicate-order-${suffix}`, ownerId, projectId, quoteId: quote.id,
+        actorId: ownerId, approvedAt: new Date(base + 3000).toISOString(), idempotencyKey: "order-idem-" + suffix,
+        rationale: "Проверены налоговые условия, срок поставки и коммерческие риски предложения.",
+      })).resolves.toMatchObject({ id: order.id, status: "approved_pending_dispatch" });
+      await expect(orders.approveFromQuote({
+        id: "changed-order-" + suffix, ownerId, projectId, quoteId: quote.id,
+        actorId: ownerId, approvedAt, idempotencyKey: "order-idem-" + suffix,
+        rationale: "Другая причина повторного утверждения закупки.",
+      })).rejects.toThrow("idempotency key was reused with a different payload");
+      const orderAudit = await pool!.query<{ action: string }>(
+        "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_type='purchase_order'",
+        [projectId],
+      );
+      expect(orderAudit.rows.map(row => row.action)).toEqual(["market.purchase_order.approved"]);
+
     } finally {
       await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_supplier_quote_assessments WHERE project_id=$1",[projectId]);

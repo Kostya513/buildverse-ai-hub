@@ -14,6 +14,7 @@ import type { ProcurementDispatchRepository } from "@/application/ports/Procurem
 import type { ProcurementDispatchManualResolution, ProcurementDispatchResolutionRepository } from "@/application/ports/ProcurementDispatchResolutionRepository";
 import type { SupplierDeliveryRouteRepository } from "@/application/use-cases/QueueProcurementDispatch";
 import type { SupplierQuoteRepository } from "@/application/ports/SupplierQuoteRepository";
+import type { PurchaseOrderRepository } from "@/application/ports/PurchaseOrderRepository";
 import type { SupplierQuote } from "@/domain/market/SupplierQuote";
 import { recordSupplierQuote, type SentRfqSnapshotRepository } from "@/application/use-cases/RecordSupplierQuote";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
@@ -30,6 +31,7 @@ export interface BimMarketDecisionRequestHandlerOptions {
   dispatches?: ProcurementDispatchRepository;
   dispatchResolution?: ProcurementDispatchResolutionRepository;
   supplierQuotes?: SupplierQuoteRepository & SentRfqSnapshotRepository;
+  purchaseOrders?: PurchaseOrderRepository;
 }
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {
@@ -219,6 +221,30 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         });
         return json({ resolution: result }, 202);
       }
+      const awardMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)\/quotes\/([^/]+)\/award$/);
+      if (request.method === "POST" && awardMatch) {
+        if (!options.purchaseOrders) return json({ code: "PURCHASE_ORDER_APPROVAL_NOT_CONFIGURED" }, 503);
+        const payload = await readJson(request);
+        const parsed = z.object({ rationale: z.string().trim().min(1).max(4000) }).safeParse(payload);
+        if (!parsed.success) return json({ code: "PURCHASE_ORDER_APPROVAL_INVALID" }, 400);
+        const projectClient = await options.pool.connect();
+        let projectOwnerId: string | null = null;
+        try {
+          const project = await projectClient.query<{ owner_id: string }>(
+            "SELECT owner_id FROM buildverse_projects WHERE id=$1 LIMIT 1", [projectId],
+          );
+          projectOwnerId = project.rows[0]?.owner_id ?? null;
+        } finally { projectClient.release(); }
+        if (!projectOwnerId) return json({ code: "MARKET_PROJECT_NOT_FOUND" }, 404);
+        const idempotencyKey = request.headers.get("idempotency-key")?.trim() ?? "";
+        if (!idempotencyKey || idempotencyKey.length > 128) return json({ code: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+        const order = await options.purchaseOrders.approveFromQuote({
+          id: crypto.randomUUID(), ownerId: projectOwnerId, projectId,
+          quoteId: decodeURIComponent(awardMatch[2]), actorId: session.ownerId,
+          approvedAt: new Date().toISOString(), rationale: parsed.data.rationale, idempotencyKey,
+        });
+        return json({ order, dispatched: false }, 201);
+      }
       const quoteMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)\/quotes$/);
       if (request.method === "GET" && quoteMatch) {
         if (!options.supplierQuotes) return json({ code: "SUPPLIER_QUOTE_INTAKE_NOT_CONFIGURED" }, 503);
@@ -333,7 +359,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
       if (/Forbidden|not authorized|permission denied/i.test(message)) {
         return json({ code: "FORBIDDEN", message: "Project access denied." }, 403);
       }
-      if (/idempotency key|concurrent review|changed|conflict|already exists|duplicate key|unique constraint|different project administrator|already been completed|must match the first|does not match the immutable delivered RFQ|requires a provider-confirmed delivered RFQ/i.test(message)) {
+      if (/idempotency key|concurrent review|changed|conflict|already exists|duplicate key|unique constraint|different project administrator|already been completed|already been approved for this RFQ|must match the first|does not match the immutable delivered RFQ|requires a provider-confirmed delivered RFQ/i.test(message)) {
         return json({ code: "BIM_MARKET_DECISION_CONFLICT", message: "The market decision changed; reload and review the current state." }, 409);
       }
       if (/not found/i.test(message)) return json({ code: "BIM_MARKET_RESOURCE_NOT_FOUND" }, 404);
