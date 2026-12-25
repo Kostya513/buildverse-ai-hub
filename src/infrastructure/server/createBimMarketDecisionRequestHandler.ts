@@ -11,7 +11,7 @@ import { createRfqDraftFromApprovedAssignments } from "@/application/use-cases/C
 import { matchMarketOffer } from "@/domain/market/MarketMatching";
 import { queueProcurementDispatch } from "@/application/use-cases/QueueProcurementDispatch";
 import type { ProcurementDispatchRepository } from "@/application/ports/ProcurementDispatchRepository";
-import type { ProcurementDispatchResolutionRepository } from "@/application/ports/ProcurementDispatchResolutionRepository";
+import type { ProcurementDispatchManualResolution, ProcurementDispatchResolutionRepository } from "@/application/ports/ProcurementDispatchResolutionRepository";
 import type { SupplierDeliveryRouteRepository } from "@/application/use-cases/QueueProcurementDispatch";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 
@@ -170,7 +170,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         const payload = await readJson(request);
         const parsed = dispatchResolutionSchema.safeParse(payload);
         if (!parsed.success) return json({ code: "PROCUREMENT_RESOLUTION_INVALID" }, 400);
-        const resolution = parsed.data.decision === "confirm_delivered"
+        const resolution: ProcurementDispatchManualResolution = parsed.data.decision === "confirm_delivered"
           ? { decision: "confirm_delivered" as const, evidenceReference: parsed.data.evidenceReference,
               receipt: { providerMessageId: parsed.data.providerMessageId, acceptedAt: parsed.data.acceptedAt,
                 channel: parsed.data.channel } }
