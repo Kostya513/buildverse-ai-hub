@@ -132,12 +132,12 @@ export class PostgresSupplierQuoteRepository implements SupplierQuoteRepository,
           iso(delivered.delivered_at) !== record.rfq.sentAt) {
         throw new Error("Supplier quote does not match the immutable delivered RFQ snapshot");
       }
+      if (!record.rfq || typeof record.rfq !== "object" || Array.isArray(record.rfq)) {
+        throw new Error("Supplier quote sent RFQ snapshot must be a JSON object");
+      }
       const snapshotJson = JSON.stringify(record.rfq);
-      const snapshotCheck = await client.query<{ snapshot_type: string }>(
-        "SELECT jsonb_typeof($1::jsonb) AS snapshot_type", [snapshotJson],
-      );
-      if (snapshotCheck.rows[0]?.snapshot_type !== "object") {
-        throw new Error("Supplier quote sent RFQ snapshot must serialize as a JSON object");
+      if (!snapshotJson || snapshotJson === "null") {
+        throw new Error("Supplier quote sent RFQ snapshot cannot be empty");
       }
       const inserted = await client.query<Row>(
         `INSERT INTO buildverse_supplier_quote_assessments
