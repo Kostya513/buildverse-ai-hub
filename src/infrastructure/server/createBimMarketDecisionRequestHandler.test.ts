@@ -207,10 +207,6 @@ describe("RFQ delivery uncertainty resolution API", () => {
     const h = harness();
     h.dispatchResolution.submitApproval.mockResolvedValue({
       status:"awaiting_provider_verification",
-      dispatchId:"d1",
-      decision:"confirm_not_delivered",
-      requestedBy:"admin-1",
-      confirmedBy:"session-owner",
       resultingState:"delivery_unknown",
     });
     const response = await h.handler(new Request(
