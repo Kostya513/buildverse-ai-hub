@@ -13,6 +13,8 @@ import { queueProcurementDispatch } from "@/application/use-cases/QueueProcureme
 import type { ProcurementDispatchRepository } from "@/application/ports/ProcurementDispatchRepository";
 import type { ProcurementDispatchManualResolution, ProcurementDispatchResolutionRepository } from "@/application/ports/ProcurementDispatchResolutionRepository";
 import type { SupplierDeliveryRouteRepository } from "@/application/use-cases/QueueProcurementDispatch";
+import type { SupplierQuoteRepository } from "@/application/ports/SupplierQuoteRepository";
+import { recordSupplierQuote, type SentRfqSnapshotRepository } from "@/application/use-cases/RecordSupplierQuote";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 
 export interface BimMarketDecisionRequestHandlerOptions {
@@ -26,6 +28,7 @@ export interface BimMarketDecisionRequestHandlerOptions {
   deliveryRoutes?: SupplierDeliveryRouteRepository;
   dispatches?: ProcurementDispatchRepository;
   dispatchResolution?: ProcurementDispatchResolutionRepository;
+  supplierQuotes?: SupplierQuoteRepository & SentRfqSnapshotRepository;
 }
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {
@@ -49,6 +52,28 @@ const dispatchResolutionSchema = z.discriminatedUnion("decision", [
     providerMessageId: z.string().trim().min(1).max(256), acceptedAt: z.string().datetime(),
     channel: z.enum(["supplier_portal", "email_gateway", "edi"]) }),
 ]);
+const supplierQuoteSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  rfqId: z.string().trim().min(1).max(128),
+  supplierId: z.string().trim().min(1).max(128),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  sourceReference: z.string().trim().min(1).max(1000),
+  issuedAt: z.string().datetime(),
+  receivedAt: z.string().datetime(),
+  validUntil: z.string().datetime(),
+  notes: z.string().max(4000),
+  lines: z.array(z.object({
+    id: z.string().trim().min(1).max(128),
+    rfqLineId: z.string().trim().min(1).max(128),
+    productId: z.string().trim().min(1).max(128),
+    quantity: z.number().positive().finite(),
+    unit: z.string().trim().min(1).max(40),
+    unitPriceMinor: z.number().int().nonnegative().safe(),
+    taxRatePercent: z.number().min(0).max(100).finite(),
+    taxIncluded: z.boolean(),
+    leadTimeDays: z.number().int().nonnegative(),
+  })).min(1).max(500),
+});
 const rfqSchema = z.object({
   assignmentIds: z.array(z.string().trim().min(1).max(128)).min(1).max(100),
   region: z.string().trim().min(1).max(64),
@@ -193,6 +218,40 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         });
         return json({ resolution: result }, 202);
       }
+      const quoteMatch = path.match(/^\\/api\\/v1\\/market\\/procurement-requests\\/([^/]+)\\/quotes$/);
+      if (request.method === "POST" && quoteMatch) {
+        if (!options.supplierQuotes) return json({ code: "SUPPLIER_QUOTE_INTAKE_NOT_CONFIGURED" }, 503);
+        const idempotencyKey = request.headers.get("idempotency-key")?.trim() ?? "";
+        if (!idempotencyKey || idempotencyKey.length > 128) return json({ code: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+        const payload = await readJson(request);
+        if (!payload || typeof payload !== "object" || !("quote" in payload)) {
+          return json({ code: "SUPPLIER_QUOTE_INVALID" }, 400);
+        }
+        const parsed = supplierQuoteSchema.safeParse((payload as { quote: unknown }).quote);
+        const rfqId = decodeURIComponent(quoteMatch[1]);
+        if (!parsed.success || parsed.data.rfqId !== rfqId) return json({ code: "SUPPLIER_QUOTE_INVALID" }, 400);
+        const result = await recordSupplierQuote({
+          idempotencyKey, ownerId: session.ownerId, projectId, recordedBy: session.ownerId,
+          recordedAt: new Date().toISOString(), quote: parsed.data,
+        }, {
+          rfqs: options.supplierQuotes, quotes: options.supplierQuotes,
+          authorize: async ({ actorId, ownerId, projectId: scopeProject }) => {
+            if (actorId !== ownerId) return false;
+            const client = await options.pool.connect();
+            try {
+              const access = await client.query<{ role: string }>(
+                `SELECT role FROM buildverse_project_memberships
+                  WHERE project_id=$1 AND user_id=$2 AND model_id IS NULL AND revoked_at IS NULL
+                    AND role IN ('owner','admin','editor')
+                  LIMIT 1`,
+                [scopeProject, actorId],
+              );
+              return access.rows.length > 0;
+            } finally { client.release(); }
+          },
+        });
+        return json({ quote: result }, 201);
+      }
       const dispatchMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)\/dispatch$/);
       if (request.method === "POST" && dispatchMatch) {
         if (!options.deliveryRoutes || !options.dispatches) {
@@ -249,7 +308,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
       if (/Forbidden|not authorized|permission denied/i.test(message)) {
         return json({ code: "FORBIDDEN", message: "Project access denied." }, 403);
       }
-      if (/idempotency key|concurrent review|changed|conflict|already exists|different project administrator|already been completed|must match the first/i.test(message)) {
+      if (/idempotency key|concurrent review|changed|conflict|already exists|duplicate key|unique constraint|different project administrator|already been completed|must match the first|does not match the immutable delivered RFQ|requires a provider-confirmed delivered RFQ/i.test(message)) {
         return json({ code: "BIM_MARKET_DECISION_CONFLICT", message: "The market decision changed; reload and review the current state." }, 409);
       }
       if (/not found/i.test(message)) return json({ code: "BIM_MARKET_RESOURCE_NOT_FOUND" }, 404);

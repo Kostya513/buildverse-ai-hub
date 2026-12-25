@@ -5,6 +5,7 @@ import { PostgresConstructionMarketRepository } from "../market/PostgresConstruc
 import { PostgresBimProductAssignmentRepository, PostgresProductCatalogueSnapshotRepository, PostgresProcurementRequestRepository } from "../market/PostgresBimMarketDecisionRepository";
 import { PostgresProcurementDispatchRepository, PostgresProcurementDispatchWorkerRepository, PostgresSupplierDeliveryRouteRepository } from "../market/PostgresProcurementDispatchRepository";
 import { PostgresProcurementDispatchResolutionRepository } from "../market/PostgresProcurementDispatchResolutionRepository";
+import { PostgresSupplierQuoteRepository } from "../market/PostgresSupplierQuoteRepository";
 import { createProjectRequestHandler } from "./createProjectRequestHandler";
 import { createMarketRequestHandler } from "./createMarketRequestHandler";
 import { createBimMarketDecisionRequestHandler } from "./createBimMarketDecisionRequestHandler";
@@ -53,6 +54,7 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const procurementDispatches = new PostgresProcurementDispatchRepository(options.pool);
   const procurementDispatchWorker = new PostgresProcurementDispatchWorkerRepository(options.pool);
   const procurementDispatchResolution = new PostgresProcurementDispatchResolutionRepository(options.pool);
+  const supplierQuotes = new PostgresSupplierQuoteRepository(options.pool);
   const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
   const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market });
@@ -61,11 +63,11 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
     authenticator: bimAuthenticator, pool: options.pool, market,
     assignments: bimProductAssignments, reviews: bimProductAssignments,
     catalogue: productCatalogueSnapshots, procurementRequests,
-    deliveryRoutes, dispatches: procurementDispatches, dispatchResolution: procurementDispatchResolution,
+    deliveryRoutes, dispatches: procurementDispatches, dispatchResolution: procurementDispatchResolution, supplierQuotes,
   });
   return {
     handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, stroymax: stroymaxHandler }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
-    bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution,
+    bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes,
   };
 };

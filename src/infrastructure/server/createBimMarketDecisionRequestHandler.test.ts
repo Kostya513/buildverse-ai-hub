@@ -28,15 +28,28 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
   };
   const deliveryRoutes = { getVerifiedActiveRoute: vi.fn(async () => ({ supplierId: "supplier-1", routeId: "route-1", channel: "supplier_portal" as const, verifiedAt: "2026-12-20T00:00:00.000Z", validUntil: null, active: true })) };
   const dispatches = { enqueue: vi.fn(async (value: unknown) => ({ ...value as object, status: "queued" })) };
+  const sentRfq = {
+    id:"rfq-1",ownerId:"session-owner",projectId:"p1",supplierId:"supplier-1",currency:"EUR",
+    status:"sent" as const,createdAt:"2026-12-20T09:00:00.000Z",createdBy:"session-owner",
+    sentAt:"2026-12-20T10:00:00.000Z",notes:"",
+    lines:[{id:"rfq-line-1",requirementId:"req-1",elementGlobalId:"0A1_b2C3d4E5f6G7h8I9jK",
+      productId:"product-1",offerId:"offer-1",quantity:10,unit:"m3",unitPriceMinor:15000,
+      currency:"EUR",supplierId:"supplier-1"}],
+  };
+  const supplierQuotes = {
+    getSentSnapshot: vi.fn(async (): Promise<typeof sentRfq | null> => sentRfq),
+    recordAssessment: vi.fn(async (value: unknown) => value),
+    getById: vi.fn(async () => null),
+  };
   const dispatchResolution = { submitApproval: vi.fn(async (value: unknown) => ({ status: "pending_second_approval", ...(value as object), resultingState: "delivery_unknown" })) };
   const handler = createBimMarketDecisionRequestHandler({
     authenticator, pool: pool as never, market: market as never,
     assignments: assignments as never, reviews: reviews as never,
     catalogue: catalogue as never, procurementRequests: procurementRequests as never,
     deliveryRoutes: deliveryRoutes as never, dispatches: dispatches as never,
-    dispatchResolution: dispatchResolution as never,
+    dispatchResolution: dispatchResolution as never, supplierQuotes: supplierQuotes as never,
   });
-  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches, dispatchResolution };
+  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches, dispatchResolution, supplierQuotes };
 };
 
 describe("BIM market decision API", () => {
@@ -228,5 +241,64 @@ describe("RFQ delivery uncertainty resolution API", () => {
     }));
     expect(response.status).toBe(400);
     expect(h.dispatchResolution.submitApproval).not.toHaveBeenCalled();
+  });
+});
+
+describe("Supplier quote intake API", () => {
+  const quote = {
+    id:"quote-1",rfqId:"rfq-1",supplierId:"supplier-1",currency:"EUR",
+    sourceReference:"supplier-portal:response-77",issuedAt:"2026-12-20T10:30:00.000Z",
+    receivedAt:"2026-12-20T10:35:00.000Z",validUntil:"2027-01-05T00:00:00.000Z",notes:"",
+    lines:[{id:"quote-line-1",rfqLineId:"rfq-line-1",productId:"product-1",quantity:10,
+      unit:"m3",unitPriceMinor:15000,taxRatePercent:19,taxIncluded:false,leadTimeDays:4}],
+  };
+  it("requires a session and idempotency key before supplier quote intake", async () => {
+    const anonymous=harness(false);
+    const denied=await anonymous.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/quotes?projectId=p1",{
+      method:"POST",headers:{"content-type":"application/json","idempotency-key":"quote-key"},
+      body:JSON.stringify({quote}),
+    }));
+    expect(denied.status).toBe(401);
+    const missing=harness();
+    const response=await missing.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/quotes?projectId=p1",{
+      method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({quote}),
+    }));
+    expect(response.status).toBe(400);
+    expect(missing.supplierQuotes.recordAssessment).not.toHaveBeenCalled();
+  });
+
+  it("records a quote only against the delivered RFQ snapshot and session identity", async () => {
+    const h=harness();
+    const response=await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/quotes?projectId=p1&ownerId=attacker",{
+      method:"POST",headers:{"content-type":"application/json","idempotency-key":"quote-key-1"},
+      body:JSON.stringify({quote}),
+    }));
+    expect(response.status).toBe(201);
+    expect(h.supplierQuotes.getSentSnapshot).toHaveBeenCalledWith("session-owner","p1","rfq-1");
+    expect(h.supplierQuotes.recordAssessment).toHaveBeenCalledWith(expect.objectContaining({
+      idempotencyKey:"quote-key-1",ownerId:"session-owner",projectId:"p1",recordedBy:"session-owner",
+      quote:expect.objectContaining({id:"quote-1",supplierId:"supplier-1"}),
+    }));
+  });
+
+  it("rejects a quote whose RFQ identity differs from the route", async () => {
+    const h=harness();
+    const response=await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-other/quotes?projectId=p1",{
+      method:"POST",headers:{"content-type":"application/json","idempotency-key":"quote-key-2"},
+      body:JSON.stringify({quote}),
+    }));
+    expect(response.status).toBe(400);
+    expect(h.supplierQuotes.recordAssessment).not.toHaveBeenCalled();
+  });
+
+  it("does not record a quote when no provider-confirmed delivered RFQ exists", async () => {
+    const h=harness();
+    h.supplierQuotes.getSentSnapshot.mockResolvedValue(null);
+    const response=await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/quotes?projectId=p1",{
+      method:"POST",headers:{"content-type":"application/json","idempotency-key":"quote-key-3"},
+      body:JSON.stringify({quote}),
+    }));
+    expect(response.status).toBe(404);
+    expect(h.supplierQuotes.recordAssessment).not.toHaveBeenCalled();
   });
 });
