@@ -44,7 +44,7 @@ export class PostgresSupplierQuoteRepository implements SupplierQuoteRepository,
   constructor(private readonly pool: BimSqlPool) {}
 
   async getSentSnapshot(ownerId: string, projectId: string, rfqId: string): Promise<SentProcurementRequest | null> {
-    for (const [value, label] of [[ownerId, "Owner id"], [projectId, "Project id"], [rfqId, "RFQ id"], [actorId, "Actor id"]] as const) requireText(value, label);
+    for (const [value, label] of [[ownerId, "Owner id"], [projectId, "Project id"], [rfqId, "RFQ id"]] as const) requireText(value, label);
     const client = await this.pool.connect();
     try {
       const result = await client.query<Row>(
@@ -167,7 +167,7 @@ export class PostgresSupplierQuoteRepository implements SupplierQuoteRepository,
   }
 
   async listByRfq(ownerId: string, projectId: string, rfqId: string, actorId: string): Promise<SupplierQuoteAssessmentRecord[]> {
-    for (const [value, label] of [[ownerId, "Owner id"], [projectId, "Project id"], [rfqId, "RFQ id"]] as const) requireText(value, label);
+    for (const [value, label] of [[ownerId, "Owner id"], [projectId, "Project id"], [rfqId, "RFQ id"], [actorId, "Actor id"]] as const) requireText(value, label);
     const client = await this.pool.connect();
     try {
       const result = await client.query<Row>(

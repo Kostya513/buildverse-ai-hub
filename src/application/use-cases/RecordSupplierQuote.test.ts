@@ -36,6 +36,7 @@ const createDependencies = (overrides: Partial<{
   const quotes: SupplierQuoteRepository = {
     async recordAssessment(record) { saved.push(record); return record; },
     async getById() { return saved[0] ?? null; },
+    async listByRfq() { return saved; },
   };
   return {
     saved,
