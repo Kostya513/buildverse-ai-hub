@@ -1118,6 +1118,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_procurement_dispatch_resolution_reviews WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_procurement_requests WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
@@ -1246,8 +1247,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
            idempotency_key,requested_by,requested_at,route_snapshot_json,order_snapshot_json)
          VALUES($1,$2,$3,$4,$5,$6,'edi',$7,$8,$9,$10::jsonb,$11::jsonb)`,
         [`mismatched-route-${suffix}`,ownerId,projectId,order.id,supplierId,orderRouteId,
-          `mismatch-idem-${suffix}`,ownerId,approvedAt,JSON.stringify({channel:"edi"}),
-          JSON.stringify({purchaseOrderId:order.id})],
+          `mismatch-idem-${suffix}`,ownerId,approvedAt,{channel:"edi"},
+          {purchaseOrderId:order.id}],
       )).rejects.toMatchObject({code:"23503"});
       const listedOrders = await orders.listForProject({ ownerId, projectId, actorId: ownerId });
       expect(listedOrders).toMatchObject([{
