@@ -57,3 +57,8 @@ The initial order state is `approved_pending_dispatch`. It is not a supplier-con
 ## Integration status
 
 The shared market handler is mounted in the central API composition and uses the same PostgreSQL pool and authenticated session service as the BIM API. The browser HTTP adapter is implemented. Existing marketplace UI integration and end-to-end browser acceptance are the next stage; external supplier onboarding, live provider connections, payments, shipping and commercial operations are not yet claimed as complete.
+
+
+## Separate purchase-order dispatch outbox (schema foundation)
+
+Migration `20261226_020_purchase_order_dispatch_outbox.sql` introduces a dedicated durable outbox for approved purchase orders. It is intentionally separate from the RFQ dispatch outbox: an RFQ asks for a quote, while a purchase order is a commercial commitment requiring its own authorization and lifecycle. The table binds each dispatch to one immutable approved purchase-order snapshot, a verified supplier route snapshot, project scope and an idempotency key. It supports queued/processing/delivered/permanent-failed states and a `delivery_unknown` quarantine state; ambiguous outcomes are never automatically resent. The schema alone does not enqueue, send or confirm orders. A trusted order-dispatch API, worker/provider protocol, supplier acceptance and reconciliation must be implemented and tested before production use.
