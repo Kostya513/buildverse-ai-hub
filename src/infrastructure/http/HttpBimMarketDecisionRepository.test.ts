@@ -173,7 +173,7 @@ describe("HttpBimMarketDecisionRepository", () => {
     const fetcher = vi.fn().mockResolvedValue(response({ orders: [order] }));
     const repository = new HttpBimMarketDecisionRepository({ fetcher });
     await expect(repository.listPurchaseOrders("project-1")).resolves.toEqual([order]);
-    expect(fetcher).toHaveBeenCalledWith("/procurement-requests/orders?projectId=project-1",
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/market/procurement-requests/orders?projectId=project-1",
       expect.objectContaining({ credentials: "include", cache: "no-store" }));
   });
 
@@ -186,7 +186,7 @@ describe("HttpBimMarketDecisionRepository", () => {
       rationale: "Проверены коммерческие условия и налоговые риски.", idempotencyKey: "approval-key-1",
     })).resolves.toEqual(order);
     expect(fetcher).toHaveBeenCalledWith(
-      "/procurement-requests/rfq%2F1/quotes/quote%2F1/award?projectId=project-1",
+      "/api/v1/market/procurement-requests/rfq%2F1/quotes/quote%2F1/award?projectId=project-1",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ rationale: "Проверены коммерческие условия и налоговые риски." }) }),
     );
     const init = fetcher.mock.calls[0][1] as RequestInit;
