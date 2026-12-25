@@ -74,6 +74,9 @@ export const assertValidSupplierQuote = (quote: SupplierQuote): void => {
   if (Date.parse(quote.validUntil) < Date.parse(quote.issuedAt)) {
     throw new Error("Quote validity cannot end before issue time");
   }
+  if (Date.parse(quote.validUntil) < Date.parse(quote.receivedAt)) {
+    throw new Error("Quote cannot be received after its validity has ended");
+  }
   if (!Array.isArray(quote.lines) || quote.lines.length === 0) {
     throw new Error("Supplier quote must contain at least one line");
   }
@@ -122,6 +125,13 @@ export const assessSupplierQuote = (
     throw new Error("RFQ cannot be sent before it was created");
   }
 
+  if (!Array.isArray(rfq.lines) || rfq.lines.length === 0) {
+    throw new Error("Sent RFQ must contain at least one line");
+  }
+  if (Date.parse(quote.issuedAt) < Date.parse(rfq.sentAt)) {
+    throw new Error("Supplier quote cannot be issued before the RFQ was sent");
+  }
+
   const blockers: string[] = [];
   const reasons: string[] = [];
   if (quote.rfqId !== rfq.id) blockers.push("Quote references a different RFQ");
@@ -159,6 +169,12 @@ export const assessSupplierQuote = (
     }
     const lineBlockers: string[] = [];
     const lineReasons: string[] = [];
+    if (rfqLine.currency !== rfq.currency) {
+      lineBlockers.push("RFQ line currency differs from the RFQ currency");
+    }
+    if (rfqLine.supplierId !== rfq.supplierId) {
+      lineBlockers.push("RFQ line supplier differs from the RFQ supplier");
+    }
     if (quoteLine.productId !== rfqLine.productId) lineBlockers.push("Product substitution is not permitted");
     if (quoteLine.quantity !== rfqLine.quantity) lineBlockers.push("Quoted quantity differs from the RFQ");
     if (quoteLine.unit.trim().toLocaleLowerCase() !== rfqLine.unit.trim().toLocaleLowerCase()) {
@@ -167,6 +183,10 @@ export const assessSupplierQuote = (
     if (quoteLine.unitPriceMinor !== rfqLine.unitPriceMinor) {
       lineReasons.push("Quoted unit price differs from the RFQ estimate and requires review");
     }
+    // RFQ currently carries neither a tax basis nor a required delivery date.
+    // These supplier terms must therefore never be silently labelled compatible.
+    lineReasons.push("Supplier tax rate and tax-inclusion treatment require human review");
+    lineReasons.push("Supplier lead time requires human review against the project delivery schedule");
     const priceDeltaMinor = quoteLine.unitPriceMinor - rfqLine.unitPriceMinor;
     lineAssessments.push({
       rfqLineId: rfqLine.id!, quoteLineId: quoteLine.id,

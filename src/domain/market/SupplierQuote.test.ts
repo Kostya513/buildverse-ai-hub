@@ -57,6 +57,34 @@ describe("supplier quote assessment", () => {
     expect(result.blockers).toHaveLength(4);
   });
 
+  it("requires review for tax treatment and lead time because the RFQ has no corresponding terms", () => {
+    const result = assessSupplierQuote(quote, rfq, "2026-12-19T11:00:00.000Z");
+    expect(result.status).toBe("review_required");
+    expect(result.lines[0].reasons).toContain("Supplier tax rate and tax-inclusion treatment require human review");
+    expect(result.lines[0].reasons).toContain("Supplier lead time requires human review against the project delivery schedule");
+  });
+
+  it("rejects a quote issued before the RFQ was sent", () => {
+    expect(() => assessSupplierQuote({
+      ...quote, issuedAt: "2026-12-19T09:30:00.000Z",
+    }, rfq, "2026-12-19T11:00:00.000Z")).toThrow("issued before the RFQ was sent");
+  });
+
+  it("rejects a quote received after its stated validity ended", () => {
+    expect(() => assertValidSupplierQuote({
+      ...quote, validUntil: "2026-12-19T10:32:00.000Z",
+    })).toThrow("received after its validity has ended");
+  });
+
+  it("rejects malformed empty sent RFQs and inconsistent RFQ line scope", () => {
+    expect(() => assessSupplierQuote(quote, { ...rfq, lines: [] }, "2026-12-19T11:00:00.000Z"))
+      .toThrow("at least one line");
+    const inconsistent = { ...rfq, lines: [{ ...rfq.lines[0], currency: "USD" }] };
+    const result = assessSupplierQuote(quote, inconsistent, "2026-12-19T11:00:00.000Z");
+    expect(result.status).toBe("rejected");
+    expect(result.blockers).toContain("RFQ line currency differs from the RFQ currency");
+  });
+
   it("rejects a quote whose claimed receipt time is in the future", () => {
     const result = assessSupplierQuote({
       ...quote, receivedAt: "2026-12-20T12:00:00.000Z",
