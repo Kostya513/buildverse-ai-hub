@@ -25,9 +25,10 @@ const quote: SupplierQuote = {
 };
 
 describe("supplier quote assessment", () => {
-  it("accepts an exact quote for assessment without making an award decision", () => {
+  it("keeps an exact quote in human review when tax and delivery terms are not specified by the RFQ", () => {
     expect(assessSupplierQuote(quote, rfq, "2026-12-19T11:00:00.000Z")).toMatchObject({
-      status: "compatible", blockers: [], lines: [{ status: "compatible", priceDeltaMinor: 0 }],
+      status: "review_required", blockers: [],
+      lines: [{ status: "review_required", priceDeltaMinor: 0 }],
     });
   });
 
