@@ -14,6 +14,7 @@ import type { ProcurementDispatchRepository } from "@/application/ports/Procurem
 import type { ProcurementDispatchManualResolution, ProcurementDispatchResolutionRepository } from "@/application/ports/ProcurementDispatchResolutionRepository";
 import type { SupplierDeliveryRouteRepository } from "@/application/use-cases/QueueProcurementDispatch";
 import type { SupplierQuoteRepository } from "@/application/ports/SupplierQuoteRepository";
+import type { SupplierQuote } from "@/domain/market/SupplierQuote";
 import { recordSupplierQuote, type SentRfqSnapshotRepository } from "@/application/use-cases/RecordSupplierQuote";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 
@@ -230,13 +231,22 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         const parsed = supplierQuoteSchema.safeParse((payload as { quote: unknown }).quote);
         const rfqId = decodeURIComponent(quoteMatch[1]);
         if (!parsed.success || parsed.data.rfqId !== rfqId) return json({ code: "SUPPLIER_QUOTE_INVALID" }, 400);
+        const quote = parsed.data as SupplierQuote;
+        const scopeClient = await options.pool.connect();
+        let projectOwnerId: string | null = null;
+        try {
+          const project = await scopeClient.query<{ owner_id: string }>(
+            "SELECT owner_id FROM buildverse_projects WHERE id=$1 LIMIT 1", [projectId],
+          );
+          projectOwnerId = project.rows[0]?.owner_id ?? null;
+        } finally { scopeClient.release(); }
+        if (!projectOwnerId) return json({ code: "MARKET_PROJECT_NOT_FOUND" }, 404);
         const result = await recordSupplierQuote({
-          idempotencyKey, ownerId: session.ownerId, projectId, recordedBy: session.ownerId,
-          recordedAt: new Date().toISOString(), quote: parsed.data,
+          idempotencyKey, ownerId: projectOwnerId, projectId, recordedBy: session.ownerId,
+          recordedAt: new Date().toISOString(), quote,
         }, {
           rfqs: options.supplierQuotes, quotes: options.supplierQuotes,
-          authorize: async ({ actorId, ownerId, projectId: scopeProject }) => {
-            if (actorId !== ownerId) return false;
+          authorize: async ({ actorId, projectId: scopeProject }) => {
             const client = await options.pool.connect();
             try {
               const access = await client.query<{ role: string }>(

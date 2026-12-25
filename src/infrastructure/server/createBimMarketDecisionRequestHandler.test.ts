@@ -29,8 +29,8 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
   const deliveryRoutes = { getVerifiedActiveRoute: vi.fn(async () => ({ supplierId: "supplier-1", routeId: "route-1", channel: "supplier_portal" as const, verifiedAt: "2026-12-20T00:00:00.000Z", validUntil: null, active: true })) };
   const dispatches = { enqueue: vi.fn(async (value: unknown) => ({ ...value as object, status: "queued" })) };
   const sentRfq = {
-    id:"rfq-1",ownerId:"session-owner",projectId:"p1",supplierId:"supplier-1",currency:"EUR",
-    status:"sent" as const,createdAt:"2026-12-20T09:00:00.000Z",createdBy:"session-owner",
+    id:"rfq-1",ownerId:"project-owner",projectId:"p1",supplierId:"supplier-1",currency:"EUR",
+    status:"sent" as const,createdAt:"2026-12-20T09:00:00.000Z",createdBy:"project-owner",
     sentAt:"2026-12-20T10:00:00.000Z",notes:"",
     lines:[{id:"rfq-line-1",requirementId:"req-1",elementGlobalId:"0A1_b2C3d4E5f6G7h8I9jK",
       productId:"product-1",offerId:"offer-1",quantity:10,unit:"m3",unitPriceMinor:15000,
@@ -267,16 +267,16 @@ describe("Supplier quote intake API", () => {
     expect(missing.supplierQuotes.recordAssessment).not.toHaveBeenCalled();
   });
 
-  it("records a quote only against the delivered RFQ snapshot and session identity", async () => {
+  it("allows a project editor to record a quote using server-derived project ownership", async () => {
     const h=harness();
     const response=await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/rfq-1/quotes?projectId=p1&ownerId=attacker",{
       method:"POST",headers:{"content-type":"application/json","idempotency-key":"quote-key-1"},
       body:JSON.stringify({quote}),
     }));
     expect(response.status).toBe(201);
-    expect(h.supplierQuotes.getSentSnapshot).toHaveBeenCalledWith("session-owner","p1","rfq-1");
+    expect(h.supplierQuotes.getSentSnapshot).toHaveBeenCalledWith("project-owner","p1","rfq-1");
     expect(h.supplierQuotes.recordAssessment).toHaveBeenCalledWith(expect.objectContaining({
-      idempotencyKey:"quote-key-1",ownerId:"session-owner",projectId:"p1",recordedBy:"session-owner",
+      idempotencyKey:"quote-key-1",ownerId:"project-owner",projectId:"p1",recordedBy:"session-owner",
       quote:expect.objectContaining({id:"quote-1",supplierId:"supplier-1"}),
     }));
   });
