@@ -41,7 +41,7 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
     recordAssessment: vi.fn(async (value: unknown) => value),
     getById: vi.fn(async () => null),
   };
-  const purchaseOrders = { approveFromQuote: vi.fn(async (value: unknown) => ({ id: "po-1", ...(value as object), status: "approved_pending_dispatch" })) };
+  const purchaseOrders = { listForProject: vi.fn(async () => [{ id: "po-1", status: "approved_pending_dispatch" }]), approveFromQuote: vi.fn(async (value: unknown) => ({ id: "po-1", ...(value as object), status: "approved_pending_dispatch" })) };
   const dispatchResolution = { submitApproval: vi.fn(async (value: unknown) => ({ status: "pending_second_approval", ...(value as object), resultingState: "delivery_unknown" })) };
   const handler = createBimMarketDecisionRequestHandler({
     authenticator, pool: pool as never, market: market as never,
@@ -304,6 +304,22 @@ describe("Supplier quote intake API", () => {
   });
 });
 
+
+describe("Purchase order listing API", () => {
+  it("lists persisted orders within the server-derived project owner scope", async () => {
+    const h = harness();
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/orders?projectId=p1&ownerId=attacker"));
+    expect(response.status).toBe(200);
+    expect(h.purchaseOrders.listForProject).toHaveBeenCalledWith({ ownerId: "project-owner", projectId: "p1", actorId: "session-owner" });
+    await expect(response.json()).resolves.toMatchObject({ orders: [{ id: "po-1" }] });
+  });
+  it("rejects anonymous order listing", async () => {
+    const h = harness(false);
+    const response = await h.handler(new Request("https://buildverse.test/api/v1/market/procurement-requests/orders?projectId=p1"));
+    expect(response.status).toBe(401);
+    expect(h.purchaseOrders.listForProject).not.toHaveBeenCalled();
+  });
+});
 
 describe("Purchase order approval API", () => {
   it("requires authentication, an idempotency key and a human rationale", async () => {

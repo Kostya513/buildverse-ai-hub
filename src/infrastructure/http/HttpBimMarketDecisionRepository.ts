@@ -1,6 +1,7 @@
 import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import type { BimProductAssignmentAuditEvent, BimAssignmentDecision } from "@/application/ports/BimProductAssignmentReviewRepository";
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
+import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
 
 export class BimMarketDecisionApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
@@ -97,6 +98,28 @@ export class HttpBimMarketDecisionRepository {
     const params = new URLSearchParams({ projectId });
     const result = await this.request<{ requests: ProcurementRequest[] }>(`/procurement-requests?${params}`);
     return result.requests;
+  }
+
+  async listPurchaseOrders(projectId: string): Promise<PurchaseOrder[]> {
+    const params = new URLSearchParams({ projectId });
+    const result = await this.request<{ orders: PurchaseOrder[] }>(`/procurement-requests/orders?${params}`);
+    return result.orders;
+  }
+
+  async approveSupplierQuote(input: {
+    projectId: string; rfqId: string; quoteId: string; rationale: string; idempotencyKey: string;
+  }): Promise<PurchaseOrder> {
+    const { projectId, rfqId, quoteId, rationale, idempotencyKey } = input;
+    if (!idempotencyKey.trim() || idempotencyKey.length > 128) {
+      throw new BimMarketDecisionApiError("A valid idempotency key is required.", 400, "IDEMPOTENCY_KEY_REQUIRED");
+    }
+    const params = new URLSearchParams({ projectId });
+    const result = await this.request<{ order: PurchaseOrder; dispatched: false }>(
+      `/procurement-requests/${encodeURIComponent(rfqId)}/quotes/${encodeURIComponent(quoteId)}/award?${params}`,
+      { method: "POST", headers: { "idempotency-key": idempotencyKey }, body: JSON.stringify({ rationale }) },
+    );
+    if (result.dispatched !== false) throw new Error("Purchase order API returned an unexpected dispatch state");
+    return result.order;
   }
 
   async listSupplierQuotes(projectId: string, rfqId: string) {

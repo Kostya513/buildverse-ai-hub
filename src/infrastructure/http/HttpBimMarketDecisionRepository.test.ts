@@ -7,6 +7,7 @@ import {
 import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import type { BimProductAssignmentAuditEvent } from "@/application/ports/BimProductAssignmentReviewRepository";
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
+import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
 
 const assignment: BimProductAssignment = {
   id: "assignment-1",
@@ -165,6 +166,32 @@ describe("HttpBimMarketDecisionRepository", () => {
       "/api/v1/market/procurement-requests?projectId=project-1",
       expect.objectContaining({ credentials: "include", cache: "no-store" }),
     );
+  });
+
+  it("lists saved purchase orders from the project-scoped API", async () => {
+    const order = { id: "po-1", status: "approved_pending_dispatch" } as PurchaseOrder;
+    const fetcher = vi.fn().mockResolvedValue(response({ orders: [order] }));
+    const repository = new HttpBimMarketDecisionRepository({ fetcher });
+    await expect(repository.listPurchaseOrders("project-1")).resolves.toEqual([order]);
+    expect(fetcher).toHaveBeenCalledWith("/procurement-requests/orders?projectId=project-1",
+      expect.objectContaining({ credentials: "include", cache: "no-store" }));
+  });
+
+  it("approves a saved quote with CSRF and idempotency without dispatching", async () => {
+    const order = { id: "po-1", status: "approved_pending_dispatch" } as PurchaseOrder;
+    const fetcher = vi.fn().mockResolvedValue(response({ order, dispatched: false }, 201));
+    const repository = new HttpBimMarketDecisionRepository({ fetcher, csrfTokenProvider: () => "csrf-token" });
+    await expect(repository.approveSupplierQuote({
+      projectId: "project-1", rfqId: "rfq/1", quoteId: "quote/1",
+      rationale: "Проверены коммерческие условия и налоговые риски.", idempotencyKey: "approval-key-1",
+    })).resolves.toEqual(order);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/procurement-requests/rfq%2F1/quotes/quote%2F1/award?projectId=project-1",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ rationale: "Проверены коммерческие условия и налоговые риски." }) }),
+    );
+    const init = fetcher.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-token");
+    expect(new Headers(init.headers).get("idempotency-key")).toBe("approval-key-1");
   });
 
   it("creates an RFQ draft and verifies that it was not dispatched", async () => {
