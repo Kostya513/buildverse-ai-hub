@@ -218,7 +218,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         });
         return json({ resolution: result }, 202);
       }
-      const quoteMatch = path.match(/^\\/api\\/v1\\/market\\/procurement-requests\\/([^/]+)\\/quotes$/);
+      const quoteMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)\/quotes$/);
       if (request.method === "POST" && quoteMatch) {
         if (!options.supplierQuotes) return json({ code: "SUPPLIER_QUOTE_INTAKE_NOT_CONFIGURED" }, 503);
         const idempotencyKey = request.headers.get("idempotency-key")?.trim() ?? "";

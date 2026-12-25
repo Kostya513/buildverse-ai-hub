@@ -85,7 +85,7 @@ export class PostgresSupplierQuoteRepository implements SupplierQuoteRepository,
     }
     const payloadHash = hash({
       ownerId: record.ownerId, projectId: record.projectId, rfq: record.rfq,
-      quote: record.quote, assessment: record.assessment, recordedBy: record.recordedBy,
+      quote: record.quote, recordedBy: record.recordedBy,
     });
     const client = await this.pool.connect();
     try {
