@@ -18,6 +18,8 @@ vi.mock("@/infrastructure/http/HttpBimMarketDecisionRepository", () => ({
     reviewAssignment = mocks.reviewAssignment;
     listAuditEvents = mocks.listAuditEvents;
     createRfqDraft = mocks.createRfqDraft;
+    listProcurementRequests = mocks.listProcurementRequests;
+    listSupplierQuotes = mocks.listSupplierQuotes;
   },
   BimMarketDecisionApiError: class extends Error { status = 409; },
 }));
