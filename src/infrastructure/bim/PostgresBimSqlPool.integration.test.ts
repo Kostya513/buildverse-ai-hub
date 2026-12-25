@@ -998,7 +998,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
            route_id,channel,route_snapshot,rfq_snapshot,state,available_at,last_error_code,updated_at)
          VALUES ($1,$2,$3,$4,$5,$3,$6,$7,$8,'edi','{}'::jsonb,$9::jsonb,
            'delivery_unknown',$6,'DELIVERY_OUTCOME_UNKNOWN',$6)`,
-        [id,`idem-${id}`,ownerId,projectId,requestId,supplierId,`route-${suffix}`,JSON.stringify(rfq),now],
+        [id,`idem-${id}`,ownerId,projectId,requestId,now,supplierId,`route-${suffix}`,JSON.stringify(rfq)],
       );
     };
     try {
