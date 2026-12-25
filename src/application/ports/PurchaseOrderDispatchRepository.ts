@@ -17,7 +17,7 @@ export interface PurchaseOrderDispatchRecord extends PurchaseOrderDispatchComman
   channel: VerifiedSupplierDeliveryRoute["channel"];
   routeSnapshot: VerifiedSupplierDeliveryRoute;
   orderSnapshot: PurchaseOrder;
-  state: "queued";
+  state: "queued" | "processing" | "delivery_unknown" | "delivered" | "permanent_failed";
 }
 
 /** Durable outbox for an approved purchase order; enqueue is not supplier acceptance. */

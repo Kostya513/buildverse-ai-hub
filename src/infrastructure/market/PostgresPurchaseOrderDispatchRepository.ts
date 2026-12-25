@@ -56,7 +56,7 @@ const recordFrom = (row: Row): PurchaseOrderDispatchRecord => ({
   channel: row.channel as VerifiedSupplierDeliveryRoute["channel"],
   routeSnapshot: parseJson(row.route_snapshot_json),
   orderSnapshot: parseJson(row.order_snapshot_json),
-  state: "queued",
+  state: String(row.state) as PurchaseOrderDispatchRecord["state"],
 });
 const writeAudit = async (client: BimSqlClient, command: PurchaseOrderDispatchCommand, supplierId: string) => {
   await client.query(

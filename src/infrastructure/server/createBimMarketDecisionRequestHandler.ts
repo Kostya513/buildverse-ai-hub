@@ -32,6 +32,7 @@ export interface BimMarketDecisionRequestHandlerOptions {
   dispatchResolution?: ProcurementDispatchResolutionRepository;
   supplierQuotes?: SupplierQuoteRepository & SentRfqSnapshotRepository;
   purchaseOrders?: PurchaseOrderRepository;
+  purchaseOrderDispatches?: import("@/application/ports/PurchaseOrderDispatchRepository").PurchaseOrderDispatchRepository;
 }
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {
@@ -95,7 +96,9 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
     const path = url.pathname;
     const assignmentsPath = "/api/v1/market/bim-assignments";
     const procurementPath = "/api/v1/market/procurement-requests";
+    const purchaseOrdersPath = "/api/v1/market/purchase-orders";
     if (path !== assignmentsPath && path !== procurementPath &&
+        !path.startsWith(`${purchaseOrdersPath}/`) &&
         !path.startsWith(`${assignmentsPath}/`) && !path.startsWith(`${procurementPath}/`)) {
       return json({ code: "BIM_MARKET_DECISION_ROUTE_NOT_FOUND" }, 404);
     }
@@ -220,6 +223,30 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
           actorId: session.ownerId, resolution, occurredAt: new Date().toISOString(),
         });
         return json({ resolution: result }, 202);
+      }
+      const purchaseOrderDispatchMatch = path.match(/^\/api\/v1\/market\/purchase-orders\/([^/]+)\/dispatch$/);
+      if (request.method === "POST" && purchaseOrderDispatchMatch) {
+        if (!options.purchaseOrderDispatches) return json({ code: "PURCHASE_ORDER_DISPATCH_NOT_CONFIGURED" }, 503);
+        const payload = await readJson(request);
+        const parsed = z.object({ routeId: z.string().trim().min(1).max(128) }).safeParse(payload);
+        if (!parsed.success) return json({ code: "PURCHASE_ORDER_DISPATCH_INVALID" }, 400);
+        const idempotencyKey = request.headers.get("idempotency-key")?.trim() ?? "";
+        if (!idempotencyKey || idempotencyKey.length > 128) return json({ code: "IDEMPOTENCY_KEY_REQUIRED" }, 400);
+        const scopeClient = await options.pool.connect();
+        let projectOwnerId: string | null = null;
+        try {
+          const project = await scopeClient.query<{ owner_id: string }>(
+            "SELECT owner_id FROM buildverse_projects WHERE id=$1 LIMIT 1", [projectId],
+          );
+          projectOwnerId = scopeClient ? (project.rows[0]?.owner_id ?? null) : null;
+        } finally { scopeClient.release(); }
+        if (!projectOwnerId) return json({ code: "MARKET_PROJECT_NOT_FOUND" }, 404);
+        const dispatch = await options.purchaseOrderDispatches.enqueue({
+          dispatchId: crypto.randomUUID(), idempotencyKey, ownerId: projectOwnerId,
+          projectId, requestedBy: session.ownerId, requestedAt: new Date().toISOString(),
+          purchaseOrderId: decodeURIComponent(purchaseOrderDispatchMatch[1]), routeId: parsed.data.routeId,
+        });
+        return json({ dispatch, sent: false, supplierAccepted: false }, 202);
       }
       if (request.method === "GET" && path === `${procurementPath}/orders`) {
         if (!options.purchaseOrders) return json({ code: "PURCHASE_ORDER_APPROVAL_NOT_CONFIGURED" }, 503);
@@ -377,7 +404,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         return json({ code: "BIM_MARKET_DECISION_CONFLICT", message: "The market decision changed; reload and review the current state." }, 409);
       }
       if (/not found/i.test(message)) return json({ code: "BIM_MARKET_RESOURCE_NOT_FOUND" }, 404);
-      if (/verified, active supplier delivery route|Only an unsent RFQ draft/i.test(message)) return json({ code: "PROCUREMENT_DISPATCH_NOT_ALLOWED", message: "The RFQ is not eligible for dispatch." }, 409);
+      if (/verified, active supplier delivery route|Verified active supplier delivery route|Only an unsent RFQ draft|not awaiting dispatch/i.test(message)) return json({ code: "PROCUREMENT_DISPATCH_NOT_ALLOWED", message: "The RFQ is not eligible for dispatch." }, 409);
       if (/required|invalid|only approved|compatible|verified|snapshot|offer|supplier|currency|revision|delivery_unknown|provider receipt|channel does not match/i.test(message)) {
         return json({ code: "BIM_MARKET_DECISION_INVALID", message: "The BIM market decision failed domain validation." }, 400);
       }
