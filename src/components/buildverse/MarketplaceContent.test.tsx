@@ -203,7 +203,7 @@ describe("MarketplaceContent", () => {
     await waitFor(() => expect(mocks.approveSupplierQuote).toHaveBeenCalledWith(expect.objectContaining({
       projectId: "project-1", rfqId: draft.id, quoteId: quoteRecord.quote.id,
       rationale: "Проверены коммерческие условия и налоговые риски.",
-      idempotencyKey: expect.stringContaining("buildverse-po:"),
+      idempotencyKey: quoteRecord.quote.id,
     })));
     expect(await screen.findByText("Внутренний заказ согласован. Отправка поставщику не выполнялась.")).toBeInTheDocument();
     expect(await screen.findByText("Заказ po-saved · RFQ rfq-order")).toBeInTheDocument();

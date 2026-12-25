@@ -217,7 +217,7 @@ const MarketplaceContent = () => {
     try {
       const order = await decisions.approveSupplierQuote({
         projectId: activeProjectId, rfqId, quoteId: entry.quote.id, rationale,
-        idempotencyKey: `buildverse-po:${activeProjectId}:${rfqId}:${entry.quote.id}`.slice(0, 128),
+        idempotencyKey: entry.quote.id,
       });
       setPurchaseOrders((items) => [order, ...items.filter((item) => item.id !== order.id)]);
     } catch (cause) {
