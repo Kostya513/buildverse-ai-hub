@@ -2,6 +2,8 @@
 CREATE UNIQUE INDEX IF NOT EXISTS buildverse_purchase_orders_scope_id_idx
   ON buildverse_purchase_orders(owner_id, project_id, id);
 -- This outbox stores the immutable approved order snapshot; it does not send anything.
+CREATE UNIQUE INDEX IF NOT EXISTS buildverse_supplier_delivery_routes_scope_channel_idx
+  ON buildverse_supplier_delivery_routes(supplier_id, id, channel);
 CREATE TABLE IF NOT EXISTS buildverse_purchase_order_dispatch_outbox (
   dispatch_id TEXT PRIMARY KEY CHECK (length(trim(dispatch_id)) BETWEEN 1 AND 128),
   owner_id TEXT NOT NULL CHECK (length(trim(owner_id)) BETWEEN 1 AND 128),
@@ -28,8 +30,8 @@ CREATE TABLE IF NOT EXISTS buildverse_purchase_order_dispatch_outbox (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   FOREIGN KEY (owner_id, project_id, purchase_order_id)
     REFERENCES buildverse_purchase_orders(owner_id, project_id, id),
-  FOREIGN KEY (supplier_id, route_id)
-    REFERENCES buildverse_supplier_delivery_routes(supplier_id, id),
+  FOREIGN KEY (supplier_id, route_id, channel)
+    REFERENCES buildverse_supplier_delivery_routes(supplier_id, id, channel),
   UNIQUE (owner_id, project_id, purchase_order_id),
   UNIQUE (owner_id, project_id, idempotency_key),
   CHECK ((lease_token IS NULL) = (lease_expires_at IS NULL)),

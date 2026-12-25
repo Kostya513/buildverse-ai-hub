@@ -1232,6 +1232,23 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       expect(storedOrder.rows[0]?.status).toBe("approved_pending_dispatch");
       expect(storedOrder.rows[0]?.quote_snapshot_json).toBeTruthy();
+      const orderRouteId = `order-route-${suffix}`;
+      await pool!.query(
+        `INSERT INTO buildverse_supplier_delivery_routes
+          (id,supplier_id,channel,verified_at,valid_until,active,route_json)
+         VALUES($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb)`,
+        [orderRouteId,supplierId,approvedAt,new Date(Date.parse(approvedAt)+86_400_000).toISOString(),
+          JSON.stringify({providerConfigRef:`integration-order-route:${suffix}`})],
+      );
+      await expect(pool!.query(
+        `INSERT INTO buildverse_purchase_order_dispatch_outbox
+          (dispatch_id,owner_id,project_id,purchase_order_id,supplier_id,route_id,channel,
+           idempotency_key,requested_by,requested_at,route_snapshot_json,order_snapshot_json)
+         VALUES($1,$2,$3,$4,$5,$6,'edi',$7,$8,$9,$10::jsonb,$11::jsonb)`,
+        [`mismatched-route-${suffix}`,ownerId,projectId,order.id,supplierId,orderRouteId,
+          `mismatch-idem-${suffix}`,ownerId,approvedAt,JSON.stringify({channel:"edi"}),
+          JSON.stringify({purchaseOrderId:order.id})],
+      )).rejects.toMatchObject({code:"23503"});
       const listedOrders = await orders.listForProject({ ownerId, projectId, actorId: ownerId });
       expect(listedOrders).toMatchObject([{
         id: order.id, rfqId, quoteId: quote.id, supplierId,
