@@ -166,6 +166,22 @@ export class PostgresSupplierQuoteRepository implements SupplierQuoteRepository,
     } finally { client.release(); }
   }
 
+  async listByRfq(ownerId: string, projectId: string, rfqId: string): Promise<SupplierQuoteAssessmentRecord[]> {
+    for (const [value, label] of [[ownerId, "Owner id"], [projectId, "Project id"], [rfqId, "RFQ id"]] as const) requireText(value, label);
+    const client = await this.pool.connect();
+    try {
+      const result = await client.query<Row>(
+        `SELECT q.* FROM buildverse_supplier_quote_assessments q
+          WHERE q.owner_id=$1 AND q.project_id=$2 AND q.rfq_id=$3
+            AND EXISTS (SELECT 1 FROM buildverse_project_memberships m
+              WHERE m.project_id=$2 AND m.user_id=$4 AND m.model_id IS NULL AND m.revoked_at IS NULL)
+          ORDER BY q.recorded_at DESC,q.quote_id DESC`,
+        [ownerId, projectId, rfqId, ownerId],
+      );
+      return result.rows.map(fromRow);
+    } finally { client.release(); }
+  }
+
   async getById(ownerId: string, projectId: string, quoteId: string): Promise<SupplierQuoteAssessmentRecord | null> {
     for (const [value, label] of [[ownerId, "Owner id"], [projectId, "Project id"], [quoteId, "Quote id"]] as const) requireText(value, label);
     const client = await this.pool.connect();

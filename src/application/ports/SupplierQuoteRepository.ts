@@ -18,4 +18,5 @@ export interface SupplierQuoteAssessmentRecord {
 export interface SupplierQuoteRepository {
   recordAssessment(record: SupplierQuoteAssessmentRecord): Promise<SupplierQuoteAssessmentRecord>;
   getById(ownerId: string, projectId: string, quoteId: string): Promise<SupplierQuoteAssessmentRecord | null>;
+  listByRfq(ownerId: string, projectId: string, rfqId: string): Promise<SupplierQuoteAssessmentRecord[]>;
 }

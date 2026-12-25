@@ -11,6 +11,7 @@ import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import type { BimProductAssignmentAuditEvent } from "@/application/ports/BimProductAssignmentReviewRepository";
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
 import { HttpBimMarketDecisionRepository, BimMarketDecisionApiError } from "@/infrastructure/http/HttpBimMarketDecisionRepository";
+import type { SupplierQuoteAssessmentRecord } from "@/application/ports/SupplierQuoteRepository";
 
 const availabilityLabel: Record<MarketOffer["availability"], string> = {
   in_stock: "В наличии", limited: "Остаток ограничен", on_order: "Под заказ",
@@ -62,6 +63,8 @@ const MarketplaceContent = () => {
   const [assignmentErrors, setAssignmentErrors] = useState<Record<string, string>>({});
   const [auditByAssignment, setAuditByAssignment] = useState<Record<string, BimProductAssignmentAuditEvent[]>>({});
   const [rfqDrafts, setRfqDrafts] = useState<ProcurementRequest[]>([]);
+  const [supplierQuotesByRfq, setSupplierQuotesByRfq] = useState<Record<string, SupplierQuoteAssessmentRecord[]>>({});
+  const [quoteListErrors, setQuoteListErrors] = useState<Record<string, string>>({});
   const [rfqBusy, setRfqBusy] = useState<string | null>(null);
   const [rfqError, setRfqError] = useState<string | null>(null);
   const repository = new HttpConstructionMarketRepository({ csrfTokenProvider: getCurrentCsrfToken });
@@ -144,6 +147,19 @@ const MarketplaceContent = () => {
       setAssignmentErrors((state) => ({ ...state, [assignmentId]: "Не удалось загрузить журнал решений." }));
     }
   };
+  const loadSupplierQuotes = async (rfqId: string) => {
+    if (!activeProjectId) return;
+    setQuoteListErrors((state) => ({ ...state, [rfqId]: "" }));
+    try {
+      const quotes = await decisions.listSupplierQuotes(activeProjectId, rfqId);
+      setSupplierQuotesByRfq((state) => ({ ...state, [rfqId]: quotes }));
+    } catch (cause) {
+      setQuoteListErrors((state) => ({ ...state, [rfqId]: cause instanceof BimMarketDecisionApiError && cause.status === 403
+        ? "Нет доступа к предложениям этого проекта."
+        : "Не удалось загрузить сохранённые предложения поставщиков." }));
+    }
+  };
+
   const createRfqDraft = async (assignment: BimProductAssignment) => {
     if (!activeProjectId || !region.trim() || rfqBusy) return;
     const key = assignment.id;
@@ -308,7 +324,22 @@ const MarketplaceContent = () => {
           {assignmentErrors[assignment.id] && <p role="alert" className="text-xs text-red-300">{assignmentErrors[assignment.id]}</p>}
         </article>)}
         {rfqError && <p role="alert" className="text-xs text-red-300">{rfqError}</p>}
-        {rfqDrafts.map((draft) => <p key={draft.id} className="text-xs text-emerald-300">Черновик RFQ {draft.id} создан. Статус: {draft.status}. Не отправлен.</p>)}
+        {rfqDrafts.map((draft) => (
+          <article key={draft.id} className="rounded-xl border border-white/10 p-3 space-y-2">
+            <p className="text-xs text-emerald-300">Черновик RFQ {draft.id} создан. Статус: {draft.status}. Не отправлен.</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void loadSupplierQuotes(draft.id)}>Загрузить предложения поставщиков</Button>
+            {quoteListErrors[draft.id] && <p role="alert" className="text-xs text-red-300">{quoteListErrors[draft.id]}</p>}
+            {supplierQuotesByRfq[draft.id]?.map((entry) => (
+              <div key={entry.quote.id} className="rounded-lg bg-white/[0.03] p-3 text-xs space-y-1">
+                <p className="font-semibold text-foreground">Предложение {entry.quote.id} · поставщик {entry.quote.supplierId}</p>
+                <p className="text-muted-foreground">Валюта: {entry.quote.currency} · получено: {new Date(entry.quote.receivedAt).toLocaleString()}</p>
+                <p className="text-muted-foreground">Оценка: {entry.assessment.status} · блокирующих замечаний: {entry.assessment.blockers.length}</p>
+                {entry.assessment.blockers.map((blocker, index) => <p key={index} className="text-amber-300">{blocker}</p>)}
+              </div>
+            ))}
+            {supplierQuotesByRfq[draft.id]?.length === 0 && <p className="text-xs text-muted-foreground">Сохранённых предложений по этому RFQ пока нет.</p>}
+          </article>
+        ))}
       </section>
       <div className="space-y-3">
         {products.map((product) => (

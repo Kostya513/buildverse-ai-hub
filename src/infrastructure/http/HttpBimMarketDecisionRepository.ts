@@ -93,6 +93,14 @@ export class HttpBimMarketDecisionRepository {
     return result.events;
   }
 
+  async listSupplierQuotes(projectId: string, rfqId: string) {
+    const params = new URLSearchParams({ projectId });
+    const result = await this.request<{ quotes: import("@/application/ports/SupplierQuoteRepository").SupplierQuoteAssessmentRecord[] }>(
+      `/procurement-requests/${encodeURIComponent(rfqId)}/quotes?${params}`,
+    );
+    return result.quotes;
+  }
+
   async createRfqDraft(input: {
     projectId: string; assignmentIds: string[]; region: string; currency: string; notes?: string;
   }): Promise<ProcurementRequest> {

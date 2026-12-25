@@ -220,6 +220,21 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         return json({ resolution: result }, 202);
       }
       const quoteMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)\/quotes$/);
+      if (request.method === "GET" && quoteMatch) {
+        if (!options.supplierQuotes) return json({ code: "SUPPLIER_QUOTE_INTAKE_NOT_CONFIGURED" }, 503);
+        const scopeClient = await options.pool.connect();
+        let projectOwnerId: string | null = null;
+        try {
+          const project = await scopeClient.query<{ owner_id: string }>(
+            "SELECT owner_id FROM buildverse_projects WHERE id=$1 LIMIT 1", [projectId],
+          );
+          projectOwnerId = project.rows[0]?.owner_id ?? null;
+        } finally { scopeClient.release(); }
+        if (!projectOwnerId) return json({ code: "MARKET_PROJECT_NOT_FOUND" }, 404);
+        const quotes = await options.supplierQuotes.listByRfq(projectOwnerId, projectId, decodeURIComponent(quoteMatch[1]));
+        return json({ quotes });
+      }
+
       if (request.method === "POST" && quoteMatch) {
         if (!options.supplierQuotes) return json({ code: "SUPPLIER_QUOTE_INTAKE_NOT_CONFIGURED" }, 503);
         const idempotencyKey = request.headers.get("idempotency-key")?.trim() ?? "";
