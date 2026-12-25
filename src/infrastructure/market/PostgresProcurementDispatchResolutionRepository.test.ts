@@ -7,7 +7,10 @@ const input = {
   resolution:{decision:"confirm_not_delivered" as const,evidenceReference:"case:SUP-441"},
 };
 const clientHarness = (responses: Array<{rows?: Record<string,unknown>[];rowCount?:number}> = []) => {
-  const query = vi.fn(async () => responses.shift() ?? {rows:[],rowCount:1});
+  const query = vi.fn(async (sql?: string) => {
+    if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return {rows:[],rowCount:1};
+    return responses.shift() ?? {rows:[],rowCount:1};
+  });
   const client = {query,release:vi.fn()};
   const pool = {connect:vi.fn(async () => client)};
   return {pool,client,query};
