@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   searchProducts: vi.fn(), listOffers: vi.fn(), listSuppliers: vi.fn(),
   listRequirements: vi.fn(), reviewRequirement: vi.fn(),
   listAssignments: vi.fn().mockResolvedValue([]), proposeAssignment: vi.fn(), reviewAssignment: vi.fn(),
-  listAuditEvents: vi.fn(), createRfqDraft: vi.fn(), listProcurementRequests: vi.fn(), listSupplierQuotes: vi.fn(),
+  listAuditEvents: vi.fn(), createRfqDraft: vi.fn(), listProcurementRequests: vi.fn().mockResolvedValue([]), listSupplierQuotes: vi.fn().mockResolvedValue([]),
   user: { id: "user-1" }, activeProjectId: "project-1",
 }));
 vi.mock("@/hooks/useAuth", () => ({ getCurrentCsrfToken: () => "csrf-token", useAuth: () => ({ user: mocks.user }) }));
