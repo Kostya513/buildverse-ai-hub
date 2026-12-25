@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   searchProducts: vi.fn(), listOffers: vi.fn(), listSuppliers: vi.fn(),
   listRequirements: vi.fn(), reviewRequirement: vi.fn(),
   listAssignments: vi.fn().mockResolvedValue([]), proposeAssignment: vi.fn(), reviewAssignment: vi.fn(),
-  listAuditEvents: vi.fn(), createRfqDraft: vi.fn(), listProcurementRequests: vi.fn().mockResolvedValue([]), listSupplierQuotes: vi.fn().mockResolvedValue([]),
+  listAuditEvents: vi.fn(), createRfqDraft: vi.fn(), listProcurementRequests: vi.fn().mockResolvedValue([]), listSupplierQuotes: vi.fn().mockResolvedValue([]), listPurchaseOrders: vi.fn().mockResolvedValue([]), approveSupplierQuote: vi.fn(),
   user: { id: "user-1" }, activeProjectId: "project-1",
 }));
 vi.mock("@/hooks/useAuth", () => ({ getCurrentCsrfToken: () => "csrf-token", useAuth: () => ({ user: mocks.user }) }));
@@ -20,6 +20,8 @@ vi.mock("@/infrastructure/http/HttpBimMarketDecisionRepository", () => ({
     createRfqDraft = mocks.createRfqDraft;
     listProcurementRequests = mocks.listProcurementRequests;
     listSupplierQuotes = mocks.listSupplierQuotes;
+    listPurchaseOrders = mocks.listPurchaseOrders;
+    approveSupplierQuote = mocks.approveSupplierQuote;
   },
   BimMarketDecisionApiError: class extends Error { status = 409; },
 }));
@@ -34,7 +36,7 @@ vi.mock("@/infrastructure/http/HttpConstructionMarketRepository", () => ({
   MarketApiError: class extends Error { status = 401; },
 }));
 describe("MarketplaceContent", () => {
-  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listProcurementRequests.mockReset(); mocks.listSupplierQuotes.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.listProcurementRequests.mockResolvedValue([]); mocks.listSupplierQuotes.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
+  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listProcurementRequests.mockReset(); mocks.listSupplierQuotes.mockReset(); mocks.listPurchaseOrders.mockReset(); mocks.approveSupplierQuote.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.listProcurementRequests.mockResolvedValue([]); mocks.listSupplierQuotes.mockResolvedValue([]); mocks.listPurchaseOrders.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
   it("loads project BIM requirements and allows an authorized user to approve a draft", async () => {
     const draft = { id: "r-1", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
       elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", productCategory: "concrete", specification: { strength: "C30" },
@@ -170,6 +172,41 @@ describe("MarketplaceContent", () => {
     expect(await screen.findByText("Предложение quote-persisted · поставщик supplier-1")).toBeInTheDocument();
     expect(mocks.listProcurementRequests).toHaveBeenCalledWith("project-1");
     expect(mocks.listSupplierQuotes).toHaveBeenCalledWith("project-1", "rfq-persisted");
+  });
+
+  it("restores approved orders and permits an explicit human approval of a reviewed supplier quote", async () => {
+    const draft = { id: "rfq-order", ownerId: "user-1", projectId: "project-1", supplierId: "supplier-1",
+      currency: "EUR", status: "draft", lines: [], createdAt: "2026-12-24T10:00:00.000Z",
+      createdBy: "user-1", sentAt: null, notes: "RFQ" };
+    const quoteRecord = { quote: { id: "quote-order", rfqId: draft.id, supplierId: "supplier-1",
+      currency: "EUR", sourceReference: "buyer-recorded", issuedAt: "2026-12-24T10:00:00.000Z",
+      receivedAt: "2026-12-24T10:05:00.000Z", validUntil: "2099-12-31T10:00:00.000Z",
+      notes: "", lines: [{ id: "line-1", rfqLineId: "rfq-line-1", productId: "product-1", quantity: 3,
+        unit: "m3", unitPriceMinor: 12500, taxRatePercent: 19, taxIncluded: true, leadTimeDays: 4 }] },
+      assessment: { status: "review_required", blockers: [], warnings: ["Налоговые условия требуют проверки."] },
+      idempotencyKey: "key-1", recordedAt: "2026-12-24T10:06:00.000Z", recordedBy: "user-1" };
+    const savedOrder = { id: "po-saved", ownerId: "user-1", projectId: "project-1", rfqId: draft.id,
+      quoteId: quoteRecord.quote.id, supplierId: "supplier-1", currency: "EUR", status: "approved_pending_dispatch",
+      approvedAt: "2026-12-24T11:00:00.000Z", approvedBy: "user-1",
+      approvalRationale: "Проверены коммерческие условия и налоговые риски.",
+      rfqSnapshot: {}, quoteSnapshot: {}, assessmentSnapshot: {} };
+    mocks.listProcurementRequests.mockResolvedValue([draft]);
+    mocks.listSupplierQuotes.mockResolvedValue([quoteRecord]);
+    mocks.listPurchaseOrders.mockResolvedValue([]);
+    mocks.approveSupplierQuote.mockResolvedValue(savedOrder);
+    render(<MarketplaceContent />);
+    expect(await screen.findByText("Предложение quote-order · поставщик supplier-1")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Обоснование согласования quote-order"), {
+      target: { value: "Проверены коммерческие условия и налоговые риски." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Согласовать внутренний заказ" }));
+    await waitFor(() => expect(mocks.approveSupplierQuote).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: "project-1", rfqId: draft.id, quoteId: quoteRecord.quote.id,
+      rationale: "Проверены коммерческие условия и налоговые риски.",
+      idempotencyKey: expect.stringContaining("buildverse-po:"),
+    })));
+    expect(await screen.findByText("Внутренний заказ согласован. Отправка поставщику не выполнялась.")).toBeInTheDocument();
+    expect(await screen.findByText("Заказ po-saved · RFQ rfq-order")).toBeInTheDocument();
   });
 
   it("shows a server error without replacing it with sample products", async () => {

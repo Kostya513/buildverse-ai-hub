@@ -12,6 +12,7 @@ import type { BimProductAssignmentAuditEvent } from "@/application/ports/BimProd
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
 import { HttpBimMarketDecisionRepository, BimMarketDecisionApiError } from "@/infrastructure/http/HttpBimMarketDecisionRepository";
 import type { SupplierQuoteAssessmentRecord } from "@/application/ports/SupplierQuoteRepository";
+import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
 
 const availabilityLabel: Record<MarketOffer["availability"], string> = {
   in_stock: "В наличии", limited: "Остаток ограничен", on_order: "Под заказ",
@@ -68,6 +69,11 @@ const MarketplaceContent = () => {
   const [quoteListErrors, setQuoteListErrors] = useState<Record<string, string>>({});
   const [rfqBusy, setRfqBusy] = useState<string | null>(null);
   const [rfqError, setRfqError] = useState<string | null>(null);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [purchaseOrderError, setPurchaseOrderError] = useState<string | null>(null);
+  const [approvalRationales, setApprovalRationales] = useState<Record<string, string>>({});
+  const [approvalErrors, setApprovalErrors] = useState<Record<string, string>>({});
+  const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const repository = new HttpConstructionMarketRepository({ csrfTokenProvider: getCurrentCsrfToken });
   const decisions = new HttpBimMarketDecisionRepository({ csrfTokenProvider: getCurrentCsrfToken });
   useEffect(() => {
@@ -104,12 +110,18 @@ const MarketplaceContent = () => {
     if (!activeProjectId || !user?.id) {
       setRfqDrafts([]);
       setSupplierQuotesByRfq({});
+      setPurchaseOrders([]);
+      setPurchaseOrderError(null);
       setRfqError(null);
       setRfqLoading(false);
       return () => { current = false; };
     }
     setRfqLoading(true);
     setRfqError(null);
+    setPurchaseOrderError(null);
+    void decisions.listPurchaseOrders(activeProjectId)
+      .then((orders) => { if (current) setPurchaseOrders(orders); })
+      .catch(() => { if (current) setPurchaseOrderError("Не удалось восстановить согласованные заказы проекта."); });
     void decisions.listProcurementRequests(activeProjectId)
       .then(async (drafts) => {
         if (!current) return;
@@ -188,6 +200,36 @@ const MarketplaceContent = () => {
     }
   };
 
+  const approveSupplierQuote = async (rfqId: string, entry: SupplierQuoteAssessmentRecord) => {
+    if (!activeProjectId || approvalBusy) return;
+    const rationale = approvalRationales[entry.quote.id]?.trim() ?? "";
+    if (rationale.length < 20) {
+      setApprovalErrors((state) => ({ ...state, [entry.quote.id]: "Укажите обоснование не короче 20 символов." }));
+      return;
+    }
+    if (entry.assessment.status === "rejected" || entry.assessment.blockers.length > 0 ||
+        Date.parse(entry.quote.validUntil) < Date.now()) {
+      setApprovalErrors((state) => ({ ...state, [entry.quote.id]: "Предложение отклонено, заблокировано или просрочено. Согласование невозможно." }));
+      return;
+    }
+    setApprovalBusy(entry.quote.id);
+    setApprovalErrors((state) => ({ ...state, [entry.quote.id]: "" }));
+    try {
+      const order = await decisions.approveSupplierQuote({
+        projectId: activeProjectId, rfqId, quoteId: entry.quote.id, rationale,
+        idempotencyKey: `buildverse-po:${activeProjectId}:${rfqId}:${entry.quote.id}`.slice(0, 128),
+      });
+      setPurchaseOrders((items) => [order, ...items.filter((item) => item.id !== order.id)]);
+    } catch (cause) {
+      setApprovalErrors((state) => ({ ...state, [entry.quote.id]:
+        cause instanceof BimMarketDecisionApiError && cause.status === 403
+          ? "Недостаточно прав: согласование доступно владельцу или администратору проекта."
+          : cause instanceof BimMarketDecisionApiError && cause.status === 409
+            ? "Предложение уже согласовано или условия изменились. Обновите данные проекта."
+            : "Не удалось сохранить внутреннее согласование заказа." }));
+    } finally { setApprovalBusy(null); }
+  };
+
   const createRfqDraft = async (assignment: BimProductAssignment) => {
     if (!activeProjectId || !region.trim() || rfqBusy) return;
     const key = assignment.id;
@@ -255,6 +297,20 @@ const MarketplaceContent = () => {
   const supplierById = new Map(suppliers.map((supplier) => [supplier.id, supplier]));
   return (
     <div className="space-y-4 animate-fade-in">
+      <section className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold text-foreground">Согласованные заказы проекта</h3><span className="text-xs text-muted-foreground">{purchaseOrders.length}</span></div>
+        <p className="text-xs text-muted-foreground">Это внутренние утверждения заказов. Они ещё не отправлены поставщикам и не означают принятие заказа, оплату или поставку.</p>
+        {purchaseOrderError && <p role="alert" className="text-xs text-red-300">{purchaseOrderError}</p>}
+        {purchaseOrders.map((order) => <article key={order.id} className="rounded-lg border border-white/10 p-3 text-xs space-y-1">
+          <p className="font-semibold text-foreground">Заказ {order.id} · RFQ {order.rfqId}</p>
+          <p className="text-muted-foreground">Поставщик: {order.supplierId} · {order.currency} · статус: {order.status}</p>
+          <p className="text-muted-foreground">Согласован: {new Date(order.approvedAt).toLocaleString()} · пользователь: {order.approvedBy}</p>
+          <p className="text-muted-foreground">Обоснование: {order.approvalRationale}</p>
+          <p className="text-amber-300">Ожидает отдельной отправки поставщику.</p>
+        </article>)}
+        {purchaseOrders.length === 0 && !purchaseOrderError && <p className="text-xs text-muted-foreground">Сохранённых согласованных заказов пока нет.</p>}
+      </section>
+      
       <div className="glass-card rounded-2xl p-5 space-y-3">
         <div className="flex items-center gap-2"><ShoppingCart className="w-5 h-5 text-primary" /><h3 className="text-base font-bold text-foreground">Единый строительный рынок BUILDVERSE</h3></div>
         <p className="text-sm text-muted-foreground leading-relaxed">Каталог товаров и предложений загружается из общего серверного рынка BUILDVERSE. Данные о цене, наличии и поставке показываются вместе с источником и временем наблюдения.</p>
@@ -362,8 +418,27 @@ const MarketplaceContent = () => {
               <div key={entry.quote.id} className="rounded-lg bg-white/[0.03] p-3 text-xs space-y-1">
                 <p className="font-semibold text-foreground">Предложение {entry.quote.id} · поставщик {entry.quote.supplierId}</p>
                 <p className="text-muted-foreground">Валюта: {entry.quote.currency} · получено: {new Date(entry.quote.receivedAt).toLocaleString()}</p>
+                {entry.quote.lines.map((line) => <p key={line.id} className="text-muted-foreground">Позиция {line.productId}: {line.quantity} {line.unit} · {money(line.unitPriceMinor, entry.quote.currency)} / {line.unit}</p>)}
+                <p className="text-muted-foreground">Действует до: {new Date(entry.quote.validUntil).toLocaleString()}</p>
                 <p className="text-muted-foreground">Оценка: {entry.assessment.status} · блокирующих замечаний: {entry.assessment.blockers.length}</p>
                 {entry.assessment.blockers.map((blocker, index) => <p key={index} className="text-amber-300">{blocker}</p>)}
+                {purchaseOrders.some((order) => order.quoteId === entry.quote.id) ? (
+                  <p className="text-emerald-300">Внутренний заказ согласован. Отправка поставщику не выполнялась.</p>
+                ) : (
+                  <div className="space-y-2 border-t border-white/10 pt-2">
+                    <label className="block text-muted-foreground" htmlFor={`approval-rationale-${entry.quote.id}`}>Обоснование согласования (не менее 20 символов)</label>
+                    <Input id={`approval-rationale-${entry.quote.id}`} aria-label={`Обоснование согласования ${entry.quote.id}`}
+                      value={approvalRationales[entry.quote.id] ?? ""}
+                      onChange={(event) => setApprovalRationales((state) => ({ ...state, [entry.quote.id]: event.target.value }))}
+                      placeholder="Проверьте цену, налоги, сроки и соответствие спецификации" className="bg-white/5 border-white/10 text-foreground" />
+                    <Button type="button" size="sm" disabled={approvalBusy !== null || entry.assessment.status === "rejected" || entry.assessment.blockers.length > 0 || Date.parse(entry.quote.validUntil) < Date.now()}
+                      onClick={() => void approveSupplierQuote(draft.id, entry)}>
+                      {approvalBusy === entry.quote.id ? "Сохраняем согласование…" : "Согласовать внутренний заказ"}
+                    </Button>
+                    {approvalErrors[entry.quote.id] && <p role="alert" className="text-red-300">{approvalErrors[entry.quote.id]}</p>}
+                    <p className="text-[11px] text-muted-foreground">Согласование создаёт неизменяемый внутренний заказ. Поставщику он не отправляется.</p>
+                  </div>
+                )}
               </div>
             ))}
             {supplierQuotesByRfq[draft.id]?.length === 0 && <p className="text-xs text-muted-foreground">Сохранённых предложений по этому RFQ пока нет.</p>}
