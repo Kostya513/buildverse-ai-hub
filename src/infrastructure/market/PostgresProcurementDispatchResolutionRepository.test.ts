@@ -39,6 +39,20 @@ describe("PostgresProcurementDispatchResolutionRepository", () => {
     expect(h.query).toHaveBeenCalledWith("ROLLBACK");
   });
 
+  it("keeps delivery quarantined after two matching operator attestations", async () => {
+    const h=clientHarness([
+      {rows:[{role:"admin"}]},{rows:[{dispatch_id:"dispatch-1",state:"delivery_unknown",channel:"edi"}]},
+      {rows:[{requested_by:"admin-1",confirmed_by:null,decision:"confirm_not_delivered",evidence_reference:"case:SUP-441",provider_message_id:null,provider_accepted_at:null}]},
+      {rows:[]},{rows:[]},{rows:[]},
+    ]);
+    const result=await new PostgresProcurementDispatchResolutionRepository(h.pool as never).submitApproval({
+      ...input,actorId:"admin-2",
+    });
+    expect(result).toMatchObject({status:"awaiting_provider_verification",resultingState:"delivery_unknown",requestedBy:"admin-1",confirmedBy:"admin-2"});
+    expect(h.query.mock.calls.some(([sql]) => typeof sql === "string" && /UPDATE buildverse_procurement_dispatch_outbox/i.test(sql))).toBe(false);
+    expect(h.query).toHaveBeenCalledWith("COMMIT");
+  });
+
   it("does not allow editors to resolve uncertain supplier delivery", async () => {
     const h=clientHarness([{rows:[]}]);
     await expect(new PostgresProcurementDispatchResolutionRepository(h.pool as never).submitApproval(input))

@@ -13,17 +13,17 @@ export type ProcurementDispatchManualResolution =
     };
 
 export interface ProcurementDispatchResolutionResult {
-  status: "pending_second_approval" | "resolved";
+  status: "pending_second_approval" | "awaiting_provider_verification";
   dispatchId: string;
   decision: ProcurementDispatchManualResolution["decision"];
   requestedBy: string;
   confirmedBy: string | null;
-  resultingState: "delivery_unknown" | "delivered" | "queued";
+  resultingState: "delivery_unknown";
 }
 
 /**
  * Requires two distinct active project owners/admins to attest to the same
- * evidence and decision before a quarantined RFQ can leave delivery_unknown.
+ * evidence and decision without changing the quarantined RFQ state. Only a trusted provider verifier may resolve delivery_unknown.
  */
 export interface ProcurementDispatchResolutionRepository {
   submitApproval(input: {

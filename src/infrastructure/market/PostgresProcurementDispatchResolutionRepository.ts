@@ -112,33 +112,17 @@ export class PostgresProcurementDispatchResolutionRepository implements Procurem
             WHERE dispatch_id=$1 AND confirmed_by IS NULL`,
           [input.dispatchId,input.actorId,input.occurredAt],
         );
-        if (input.resolution.decision === "confirm_delivered") {
-          await client.query(
-            `UPDATE buildverse_procurement_dispatch_outbox
-                SET state='delivered',provider_message_id=$2,delivered_at=$3,
-                    last_error_code=NULL,updated_at=$4
-              WHERE dispatch_id=$1 AND state='delivery_unknown'`,
-            [input.dispatchId,receipt!.providerMessageId,receipt!.acceptedAt,input.occurredAt],
-          );
-        } else {
-          await client.query(
-            `UPDATE buildverse_procurement_dispatch_outbox
-                SET state='queued',available_at=$2,last_error_code=NULL,updated_at=$2
-              WHERE dispatch_id=$1 AND state='delivery_unknown'`,
-            [input.dispatchId,input.occurredAt],
-          );
-        }
         await audit(client,input.actorId,input.projectId,"procurement.rfq.resolution_second_approval",input.dispatchId,
           {decision:input.resolution.decision,evidenceReference:input.resolution.evidenceReference,
             requestedBy:String(review.requested_by),confirmedBy:input.actorId});
         await audit(client,input.actorId,input.projectId,
-          input.resolution.decision === "confirm_delivered" ? "procurement.rfq.manually_confirmed_delivered" : "procurement.rfq.manually_confirmed_not_delivered",
-          input.dispatchId,{resolutionMethod:"two_person_operator_attestation",evidenceReference:input.resolution.evidenceReference,
-            providerMessageId:receipt?.providerMessageId ?? null});
+          "procurement.rfq.operator_attestation_completed",
+          input.dispatchId,{resolutionMethod:"two_person_operator_attestation_pending_provider_verification",decision:input.resolution.decision,
+            evidenceReference:input.resolution.evidenceReference,claimedProviderMessageId:receipt?.providerMessageId ?? null});
         result = {
-          status:"resolved",dispatchId:input.dispatchId,decision:input.resolution.decision,
+          status:"awaiting_provider_verification",dispatchId:input.dispatchId,decision:input.resolution.decision,
           requestedBy:String(review.requested_by),confirmedBy:input.actorId,
-          resultingState:input.resolution.decision === "confirm_delivered" ? "delivered" : "queued",
+          resultingState:"delivery_unknown",
         };
       }
       await client.query("COMMIT");
