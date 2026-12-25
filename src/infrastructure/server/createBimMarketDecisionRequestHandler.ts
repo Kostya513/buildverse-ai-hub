@@ -231,7 +231,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
           projectOwnerId = project.rows[0]?.owner_id ?? null;
         } finally { scopeClient.release(); }
         if (!projectOwnerId) return json({ code: "MARKET_PROJECT_NOT_FOUND" }, 404);
-        const quotes = await options.supplierQuotes.listByRfq(projectOwnerId, projectId, decodeURIComponent(quoteMatch[1]));
+        const quotes = await options.supplierQuotes.listByRfq(projectOwnerId, projectId, decodeURIComponent(quoteMatch[1]), session.ownerId);
         return json({ quotes });
       }
 
