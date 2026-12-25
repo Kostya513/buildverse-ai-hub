@@ -42,15 +42,16 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
     getById: vi.fn(async () => null),
   };
   const purchaseOrders = { listForProject: vi.fn(async () => [{ id: "po-1", status: "approved_pending_dispatch" }]), approveFromQuote: vi.fn(async (value: unknown) => ({ id: "po-1", ...(value as object), status: "approved_pending_dispatch" })) };
+  const purchaseOrderDispatches = { enqueue: vi.fn(async (value: unknown) => ({ dispatchId: "po-dispatch-1", ...(value as object), state: "queued" })) };
   const dispatchResolution = { submitApproval: vi.fn(async (value: unknown) => ({ status: "pending_second_approval", ...(value as object), resultingState: "delivery_unknown" })) };
   const handler = createBimMarketDecisionRequestHandler({
     authenticator, pool: pool as never, market: market as never,
     assignments: assignments as never, reviews: reviews as never,
     catalogue: catalogue as never, procurementRequests: procurementRequests as never,
     deliveryRoutes: deliveryRoutes as never, dispatches: dispatches as never,
-    dispatchResolution: dispatchResolution as never, supplierQuotes: supplierQuotes as never, purchaseOrders: purchaseOrders as never,
+    dispatchResolution: dispatchResolution as never, supplierQuotes: supplierQuotes as never, purchaseOrders: purchaseOrders as never, purchaseOrderDispatches: purchaseOrderDispatches as never,
   });
-  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches, dispatchResolution, supplierQuotes, purchaseOrders };
+  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches, dispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches };
 };
 
 describe("BIM market decision API", () => {
@@ -352,5 +353,55 @@ describe("Purchase order approval API", () => {
     await expect(response.json()).resolves.toMatchObject({
       dispatched: false, order: { status: "approved_pending_dispatch" },
     });
+  });
+});
+
+describe("Purchase order dispatch API", () => {
+  it("requires authentication and an idempotency key before enqueue", async () => {
+    const anonymous = harness(false);
+    const denied = await anonymous.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/po-1/dispatch?projectId=p1",
+      { method: "POST", headers: { "content-type": "application/json", "idempotency-key": "po-key" },
+        body: JSON.stringify({ routeId: "route-1" }) },
+    ));
+    expect(denied.status).toBe(401);
+    expect(anonymous.purchaseOrderDispatches.enqueue).not.toHaveBeenCalled();
+
+    const missingKey = harness();
+    const missing = await missingKey.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/po-1/dispatch?projectId=p1",
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ routeId: "route-1" }) },
+    ));
+    expect(missing.status).toBe(400);
+    expect(missingKey.purchaseOrderDispatches.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("queues a project-scoped order with server-derived owner and actor without claiming supplier delivery", async () => {
+    const h = harness();
+    const response = await h.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/po-1/dispatch?projectId=p1&ownerId=attacker",
+      { method: "POST", headers: { "content-type": "application/json", "idempotency-key": "po-dispatch-key" },
+        body: JSON.stringify({ routeId: "route-1" }) },
+    ));
+    expect(response.status).toBe(202);
+    expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request), "write");
+    expect(h.purchaseOrderDispatches.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+      idempotencyKey: "po-dispatch-key", ownerId: "project-owner", projectId: "p1",
+      requestedBy: "session-owner", purchaseOrderId: "po-1", routeId: "route-1",
+    }));
+    await expect(response.json()).resolves.toMatchObject({
+      dispatch: { state: "queued" }, sent: false, supplierAccepted: false,
+    });
+  });
+
+  it("rejects malformed route identifiers before touching the dispatch repository", async () => {
+    const h = harness();
+    const response = await h.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/po-1/dispatch?projectId=p1",
+      { method: "POST", headers: { "content-type": "application/json", "idempotency-key": "po-key" },
+        body: JSON.stringify({ routeId: "" }) },
+    ));
+    expect(response.status).toBe(400);
+    expect(h.purchaseOrderDispatches.enqueue).not.toHaveBeenCalled();
   });
 });
