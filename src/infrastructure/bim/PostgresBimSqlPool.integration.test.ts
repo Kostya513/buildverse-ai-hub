@@ -1216,7 +1216,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const orders = new PostgresPurchaseOrderRepository(pool!);
       const approvedAt = new Date(base + 2000).toISOString();
       const order = await orders.approveFromQuote({
-        id: `purchase-order-${suffix}`, ownerId, projectId, quoteId: quote.id,
+        id: `purchase-order-${suffix}`, ownerId, projectId, quoteId: quote.id, rfqId,
         actorId: ownerId, approvedAt, idempotencyKey: "order-idem-" + suffix,
         rationale: "Проверены налоговые условия, срок поставки и коммерческие риски предложения.",
       });
@@ -1231,12 +1231,12 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(storedOrder.rows[0]?.status).toBe("approved_pending_dispatch");
       expect(storedOrder.rows[0]?.quote_snapshot_json).toBeTruthy();
       await expect(orders.approveFromQuote({
-        id: `duplicate-order-${suffix}`, ownerId, projectId, quoteId: quote.id,
+        id: `duplicate-order-${suffix}`, ownerId, projectId, quoteId: quote.id, rfqId,
         actorId: ownerId, approvedAt: new Date(base + 3000).toISOString(), idempotencyKey: "order-idem-" + suffix,
         rationale: "Проверены налоговые условия, срок поставки и коммерческие риски предложения.",
       })).resolves.toMatchObject({ id: order.id, status: "approved_pending_dispatch" });
       await expect(orders.approveFromQuote({
-        id: "changed-order-" + suffix, ownerId, projectId, quoteId: quote.id,
+        id: "changed-order-" + suffix, ownerId, projectId, quoteId: quote.id, rfqId,
         actorId: ownerId, approvedAt, idempotencyKey: "order-idem-" + suffix,
         rationale: "Другая причина повторного утверждения закупки.",
       })).rejects.toThrow("idempotency key was reused with a different payload");
