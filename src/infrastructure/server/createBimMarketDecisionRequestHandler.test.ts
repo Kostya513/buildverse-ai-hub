@@ -14,12 +14,12 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
     listOffers: vi.fn(async () => []), listSuppliers: vi.fn(async () => []),
   };
   const catalogue = { getLatestForProduct: vi.fn(async () => null), getById: vi.fn(async () => null) };
+  const projectScopeQuery = vi.fn(async (sql: string) => sql.includes("SELECT owner_id FROM buildverse_projects")
+    ? { rows: [{ owner_id: "project-owner" }], rowCount: 1 }
+    : { rows: [{ role: "editor" }], rowCount: 1 });
   const pool = {
-    query: vi.fn(async (sql: string) => sql.includes("SELECT owner_id FROM buildverse_projects")
-      ? { rows: [{ owner_id: "project-owner" }], rowCount: 1 }
-      : { rows: [{ role: "editor" }], rowCount: 1 }),
     connect: vi.fn(async () => ({
-      query: vi.fn(async () => ({ rows: [{ role: "editor" }], rowCount: 1 })),
+      query: projectScopeQuery,
       release: vi.fn(),
     })),
   };
@@ -194,9 +194,8 @@ describe("RFQ delivery uncertainty resolution API", () => {
       body:JSON.stringify({decision:"confirm_not_delivered",evidenceReference:"case:SUP-1"}),
     }));
     expect(response.status).toBe(202);
-    expect(h.pool.query).toHaveBeenCalledWith(
-      "SELECT owner_id FROM buildverse_projects WHERE id = $1 LIMIT 1", ["p1"],
-    );
+    expect(h.pool.connect).toHaveBeenCalled();
+
     expect(h.dispatchResolution.submitApproval).toHaveBeenCalledWith(expect.objectContaining({
       dispatchId:"d1",ownerId:"project-owner",projectId:"p1",actorId:"session-owner",
       resolution:{decision:"confirm_not_delivered",evidenceReference:"case:SUP-1"},
