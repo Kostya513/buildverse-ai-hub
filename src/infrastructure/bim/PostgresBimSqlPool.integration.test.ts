@@ -16,6 +16,7 @@ import { PostgresProcurementDispatchRepository, PostgresProcurementDispatchWorke
 import { PostgresProcurementDispatchResolutionRepository } from "@/infrastructure/market/PostgresProcurementDispatchResolutionRepository";
 import { PostgresSupplierQuoteRepository } from "@/infrastructure/market/PostgresSupplierQuoteRepository";
 import { PostgresPurchaseOrderRepository } from "@/infrastructure/market/PostgresPurchaseOrderRepository";
+import { PostgresPurchaseOrderDispatchRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -784,6 +785,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(raceAudit.rows[0]?.count).toBe("1");
     } finally {
       await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1",[projectId]);
+      await pool!.query("DELETE FROM buildverse_purchase_order_dispatch_outbox WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_purchase_orders WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_market_requirements WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
@@ -1250,6 +1252,42 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
           `mismatch-idem-${suffix}`,ownerId,approvedAt,{channel:"edi"},
           {purchaseOrderId:order.id}],
       )).rejects.toMatchObject({code:"23503"});
+      const orderDispatches = new PostgresPurchaseOrderDispatchRepository(pool!);
+      const dispatchCommand = {
+        dispatchId: `purchase-order-dispatch-${suffix}`,
+        idempotencyKey: `purchase-order-dispatch-idem-${suffix}`,
+        ownerId, projectId, requestedBy: ownerId, requestedAt: new Date(base + 4000).toISOString(),
+        purchaseOrderId: order.id, routeId: orderRouteId,
+      };
+      const queuedDispatch = await orderDispatches.enqueue(dispatchCommand);
+      expect(queuedDispatch).toMatchObject({
+        dispatchId: dispatchCommand.dispatchId, purchaseOrderId: order.id,
+        supplierId, routeId: orderRouteId, channel: "supplier_portal", state: "queued",
+        orderSnapshot: { id: order.id, status: "approved_pending_dispatch" },
+        routeSnapshot: { routeId: orderRouteId, supplierId, channel: "supplier_portal", active: true },
+      });
+      const replayedDispatch = await orderDispatches.enqueue({
+        ...dispatchCommand, dispatchId: `different-retry-id-${suffix}`,
+        requestedAt: new Date(base + 5000).toISOString(),
+      });
+      expect(replayedDispatch.dispatchId).toBe(dispatchCommand.dispatchId);
+      await expect(orderDispatches.enqueue({
+        ...dispatchCommand, routeId: `different-route-${suffix}`,
+        idempotencyKey: dispatchCommand.idempotencyKey,
+      })).rejects.toThrow("idempotency key was reused with a different payload");
+      await expect(orderDispatches.enqueue({
+        ...dispatchCommand, dispatchId: `invalid-route-dispatch-${suffix}`,
+        idempotencyKey: `invalid-route-idem-${suffix}`, routeId: `missing-route-${suffix}`,
+      })).rejects.toThrow("Verified active supplier delivery route not found");
+      await expect(orderDispatches.enqueue({
+        ...dispatchCommand, dispatchId: `unauthorized-dispatch-${suffix}`,
+        idempotencyKey: `unauthorized-idem-${suffix}`, requestedBy: `unauthorized-${suffix}`,
+      })).rejects.toThrow("Forbidden: active project editor membership required");
+      const dispatchAudit = await pool!.query<{ action: string }>(
+        "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_type='purchase_order_dispatch'",
+        [projectId],
+      );
+      expect(dispatchAudit.rows.map(row => row.action)).toEqual(["market.purchase_order.dispatch_queued"]);
       const listedOrders = await orders.listForProject({ ownerId, projectId, actorId: ownerId });
       expect(listedOrders).toMatchObject([{
         id: order.id, rfqId, quoteId: quote.id, supplierId,
