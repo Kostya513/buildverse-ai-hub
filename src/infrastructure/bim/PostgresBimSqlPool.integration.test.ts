@@ -1240,6 +1240,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         actorId: ownerId, approvedAt, idempotencyKey: "order-idem-" + suffix,
         rationale: "Другая причина повторного утверждения закупки.",
       })).rejects.toThrow("idempotency key was reused with a different payload");
+      await expect(orders.approveFromQuote({
+        id: "changed-rfq-order-" + suffix, ownerId, projectId, quoteId: quote.id, rfqId: "different-rfq-" + suffix,
+        actorId: ownerId, approvedAt, idempotencyKey: "order-idem-" + suffix,
+        rationale: "Проверены налоговые условия, срок поставки и коммерческие риски предложения.",
+      })).rejects.toThrow("idempotency key was reused with a different payload");
       const orderAudit = await pool!.query<{ action: string }>(
         "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_type='purchase_order'",
         [projectId],

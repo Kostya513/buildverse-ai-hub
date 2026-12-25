@@ -39,7 +39,7 @@ export class PostgresPurchaseOrderRepository implements PurchaseOrderRepository 
       if (!membership.rows[0]) throw new Error("Forbidden: active project owner or admin membership required");
 
       if (input.idempotencyKey.length > 128) throw new Error("Idempotency key exceeds 128 characters");
-      const payloadHash = createHash("sha256").update(JSON.stringify({ quoteId: input.quoteId, actorId: input.actorId, rationale: input.rationale.trim() }), "utf8").digest("hex");
+      const payloadHash = createHash("sha256").update(JSON.stringify({ rfqId: input.rfqId, quoteId: input.quoteId, actorId: input.actorId, rationale: input.rationale.trim() }), "utf8").digest("hex");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [input.ownerId + ":" + input.projectId + ":purchase-order:" + input.idempotencyKey]);
       const existing = await client.query<Row>("SELECT * FROM buildverse_purchase_orders WHERE owner_id=$1 AND project_id=$2 AND idempotency_key=$3 FOR UPDATE", [input.ownerId,input.projectId,input.idempotencyKey]);
       if (existing.rows[0]) {
