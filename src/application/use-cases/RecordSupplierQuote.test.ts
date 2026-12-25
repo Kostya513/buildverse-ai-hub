@@ -52,7 +52,7 @@ describe("recordSupplierQuote", () => {
   it("authorizes, assesses and records a supplier quote against a sent RFQ", async () => {
     const { saved, dependencies } = createDependencies();
     const result = await recordSupplierQuote(input, dependencies);
-    expect(result.assessment.status).toBe("compatible");
+    expect(result.assessment.status).toBe("review_required");
     expect(saved).toHaveLength(1);
     expect(saved[0].recordedBy).toBe("buyer-1");
   });

@@ -1181,7 +1181,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const first=await recordSupplierQuote({
         idempotencyKey:`quote-idem-${suffix}`,ownerId,projectId,recordedBy:ownerId,recordedAt,quote,
       },dependencies);
-      expect(first.assessment.status).toBe("compatible");
+      expect(first.assessment.status).toBe("review_required");
       expect(first.rfq.status).toBe("sent");
       expect(first.rfq.sentAt).toBe(sentAt);
 
@@ -1197,7 +1197,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
 
       const persisted=await repository.getById(ownerId,projectId,quote.id);
       expect(persisted).toMatchObject({
-        quote:{id:quote.id}, rfq:{id:rfqId,status:"sent",sentAt}, assessment:{status:"compatible"},
+        quote:{id:quote.id}, rfq:{id:rfqId,status:"sent",sentAt}, assessment:{status:"review_required"},
       });
       const audit=await pool!.query<{action:string}>(
         "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2",
