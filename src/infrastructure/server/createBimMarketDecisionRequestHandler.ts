@@ -164,7 +164,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         });
         return json({ request: draft, sent: false }, 201);
       }
-      const resolutionMatch = path.match(/^\\/api\\/v1\\/market\\/procurement-requests\\/([^/]+)\\/delivery-resolution$/);
+      const resolutionMatch = path.match(/^\/api\/v1\/market\/procurement-requests\/([^/]+)\/delivery-resolution$/);
       if (request.method === "POST" && resolutionMatch) {
         if (!options.dispatchResolution) return json({ code: "PROCUREMENT_RESOLUTION_NOT_CONFIGURED" }, 503);
         const payload = await readJson(request);
