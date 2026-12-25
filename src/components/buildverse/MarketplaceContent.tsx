@@ -63,6 +63,7 @@ const MarketplaceContent = () => {
   const [assignmentErrors, setAssignmentErrors] = useState<Record<string, string>>({});
   const [auditByAssignment, setAuditByAssignment] = useState<Record<string, BimProductAssignmentAuditEvent[]>>({});
   const [rfqDrafts, setRfqDrafts] = useState<ProcurementRequest[]>([]);
+  const [rfqLoading, setRfqLoading] = useState(false);
   const [supplierQuotesByRfq, setSupplierQuotesByRfq] = useState<Record<string, SupplierQuoteAssessmentRecord[]>>({});
   const [quoteListErrors, setQuoteListErrors] = useState<Record<string, string>>({});
   const [rfqBusy, setRfqBusy] = useState<string | null>(null);
@@ -96,6 +97,33 @@ const MarketplaceContent = () => {
       .then((items) => { if (current) setAssignments(items); })
       .catch(() => { if (current) setAssignmentErrors((state) => ({ ...state, list: "Не удалось загрузить назначения BIM-проекта." })); })
       .finally(() => { if (current) setAssignmentsLoading(false); });
+    return () => { current = false; };
+  }, [activeProjectId, user?.id]);
+  useEffect(() => {
+    let current = true;
+    if (!activeProjectId || !user?.id) {
+      setRfqDrafts([]);
+      setSupplierQuotesByRfq({});
+      setRfqError(null);
+      setRfqLoading(false);
+      return () => { current = false; };
+    }
+    setRfqLoading(true);
+    setRfqError(null);
+    void decisions.listProcurementRequests(activeProjectId)
+      .then(async (drafts) => {
+        if (!current) return;
+        setRfqDrafts(drafts);
+        const quoteResults = await Promise.all(drafts.map(async (draft) => {
+          try { return [draft.id, await decisions.listSupplierQuotes(activeProjectId, draft.id)] as const; }
+          catch { return [draft.id, null] as const; }
+        }));
+        if (!current) return;
+        setSupplierQuotesByRfq(Object.fromEntries(quoteResults.filter((entry): entry is readonly [string, SupplierQuoteAssessmentRecord[]] => entry[1] !== null)));
+        setQuoteListErrors(Object.fromEntries(quoteResults.filter((entry) => entry[1] === null).map(([id]) => [id, "Не удалось восстановить предложения поставщиков."])));
+      })
+      .catch(() => { if (current) setRfqError("Не удалось восстановить закупочные запросы активного проекта с сервера."); })
+      .finally(() => { if (current) setRfqLoading(false); });
     return () => { current = false; };
   }, [activeProjectId, user?.id]);
   const createAssignmentProposal = async (requirement: BimMaterialRequirement, product: ConstructionProduct, offer: MarketOffer, supplier?: Supplier) => {
@@ -323,6 +351,7 @@ const MarketplaceContent = () => {
           {auditByAssignment[assignment.id]?.map((event) => <p key={event.id} className="text-[11px] text-muted-foreground">Аудит: {event.decision} · {event.actorId} · {new Date(event.occurredAt).toLocaleString()}{event.reason ? ` · ${event.reason}` : ""}</p>)}
           {assignmentErrors[assignment.id] && <p role="alert" className="text-xs text-red-300">{assignmentErrors[assignment.id]}</p>}
         </article>)}
+        {rfqLoading && <p role="status" className="text-xs text-muted-foreground">Восстанавливаем закупочные запросы и предложения из сервера…</p>}
         {rfqError && <p role="alert" className="text-xs text-red-300">{rfqError}</p>}
         {rfqDrafts.map((draft) => (
           <article key={draft.id} className="rounded-xl border border-white/10 p-3 space-y-2">

@@ -156,6 +156,17 @@ describe("HttpBimMarketDecisionRepository", () => {
     );
   });
 
+  it("lists persisted RFQ drafts for the active project without sending a write request", async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({ requests: [procurementRequest] }));
+    const repository = new HttpBimMarketDecisionRepository({ fetcher });
+
+    await expect(repository.listProcurementRequests("project-1")).resolves.toEqual([procurementRequest]);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/procurement-requests?projectId=project-1",
+      expect.objectContaining({ credentials: "include", cache: "no-store" }),
+    );
+  });
+
   it("creates an RFQ draft and verifies that it was not dispatched", async () => {
     const fetcher = vi.fn().mockResolvedValue(response({ request: procurementRequest, sent: false }, 201));
     const repository = new HttpBimMarketDecisionRepository({

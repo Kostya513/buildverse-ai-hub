@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   searchProducts: vi.fn(), listOffers: vi.fn(), listSuppliers: vi.fn(),
   listRequirements: vi.fn(), reviewRequirement: vi.fn(),
   listAssignments: vi.fn().mockResolvedValue([]), proposeAssignment: vi.fn(), reviewAssignment: vi.fn(),
-  listAuditEvents: vi.fn(), createRfqDraft: vi.fn(),
+  listAuditEvents: vi.fn(), createRfqDraft: vi.fn(), listProcurementRequests: vi.fn(), listSupplierQuotes: vi.fn(),
   user: { id: "user-1" }, activeProjectId: "project-1",
 }));
 vi.mock("@/hooks/useAuth", () => ({ getCurrentCsrfToken: () => "csrf-token", useAuth: () => ({ user: mocks.user }) }));
@@ -32,7 +32,7 @@ vi.mock("@/infrastructure/http/HttpConstructionMarketRepository", () => ({
   MarketApiError: class extends Error { status = 401; },
 }));
 describe("MarketplaceContent", () => {
-  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
+  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listProcurementRequests.mockReset(); mocks.listSupplierQuotes.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.listProcurementRequests.mockResolvedValue([]); mocks.listSupplierQuotes.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
   it("loads project BIM requirements and allows an authorized user to approve a draft", async () => {
     const draft = { id: "r-1", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
       elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", productCategory: "concrete", specification: { strength: "C30" },
@@ -151,6 +151,25 @@ describe("MarketplaceContent", () => {
     }));
     expect(await screen.findByText(/Черновик RFQ rfq-1 создан/)).toBeInTheDocument();
   });
+  it("restores persisted RFQ drafts and supplier quotes when reopening a project", async () => {
+    const draft = { id: "rfq-persisted", ownerId: "user-1", projectId: "project-1", supplierId: "supplier-1",
+      currency: "EUR", status: "draft", lines: [], createdAt: "2026-12-24T10:00:00.000Z",
+      createdBy: "user-1", sentAt: null, notes: "Persisted RFQ" };
+    const quoteRecord = { quote: { id: "quote-persisted", rfqId: draft.id, supplierId: "supplier-1",
+      currency: "EUR", sourceReference: "buyer-recorded", issuedAt: "2026-12-24T10:00:00.000Z",
+      receivedAt: "2026-12-24T10:05:00.000Z", validUntil: "2026-12-31T10:00:00.000Z",
+      notes: "", lines: [] }, assessment: { status: "review_required", blockers: [], warnings: [] },
+      idempotencyKey: "key-1", recordedAt: "2026-12-24T10:06:00.000Z", recordedBy: "user-1" };
+    mocks.listProcurementRequests.mockResolvedValue([draft]);
+    mocks.listSupplierQuotes.mockResolvedValue([quoteRecord]);
+    render(<MarketplaceContent />);
+
+    expect(await screen.findByText(/Черновик RFQ rfq-persisted создан/)).toBeInTheDocument();
+    expect(await screen.findByText("Предложение quote-persisted · поставщик supplier-1")).toBeInTheDocument();
+    expect(mocks.listProcurementRequests).toHaveBeenCalledWith("project-1");
+    expect(mocks.listSupplierQuotes).toHaveBeenCalledWith("project-1", "rfq-persisted");
+  });
+
   it("shows a server error without replacing it with sample products", async () => {
     mocks.searchProducts.mockRejectedValue(new Error("network unavailable"));
     render(<MarketplaceContent />);
