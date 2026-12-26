@@ -1245,10 +1245,29 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const orderRouteId = `order-route-${suffix}`;
       await pool!.query(
         `INSERT INTO buildverse_supplier_delivery_routes
-          (id,supplier_id,channel,verified_at,valid_until,active,route_json,provider_identity)
-         VALUES($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb,$6)`,
+          (id,supplier_id,channel,verified_at,valid_until,active,route_json)
+         VALUES($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb)`,
         [orderRouteId,supplierId,approvedAt,new Date(Date.parse(approvedAt)+86_400_000).toISOString(),
-          JSON.stringify({providerConfigRef:`integration-order-route:${suffix}`}),"supplier.integration.example"],
+          JSON.stringify({providerConfigRef:`integration-order-route:${suffix}`})],
+      );
+      const routeVerificationId = `route-verification-${suffix}`;
+      const routeEvidenceReference = `integration-route-evidence:${suffix}`;
+      await pool!.query(
+        `INSERT INTO buildverse_supplier_route_identity_verifications
+          (verification_id,supplier_id,route_id,requested_by,challenge_digest,status,provider_identity,
+           verification_method,evidence_reference,verified_by_system,expires_at,verified_at)
+         VALUES($1,$2,$3,$4,$5,'verified',$6,$7,$8,$9,$10,$11)`,
+        [routeVerificationId,supplierId,orderRouteId,ownerId,"b".repeat(64),"supplier.integration.example",
+          "integration-provider-challenge",routeEvidenceReference,"integration-test-verifier",
+          new Date(Date.parse(approvedAt)+86_400_000).toISOString(),approvedAt],
+      );
+      await pool!.query(
+        `UPDATE buildverse_supplier_delivery_routes
+            SET provider_identity=$2,identity_verification_id=$3,identity_verified_at=$4,
+                identity_verification_method=$5,identity_evidence_reference=$6,identity_verified_by_system=$7
+          WHERE id=$1 AND supplier_id=$8`,
+        [orderRouteId,"supplier.integration.example",routeVerificationId,approvedAt,
+          "integration-provider-challenge",routeEvidenceReference,"integration-test-verifier",supplierId],
       );
       await expect(pool!.query(
         `INSERT INTO buildverse_purchase_order_dispatch_outbox

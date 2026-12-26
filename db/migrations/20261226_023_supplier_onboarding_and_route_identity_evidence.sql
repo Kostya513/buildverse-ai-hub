@@ -73,6 +73,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS buildverse_supplier_route_verification_active_
   ON buildverse_supplier_route_identity_verifications(supplier_id,route_id)
   WHERE status='pending';
 
+-- Existing provider_identity values predate the independent verification record.
+-- Fail closed: preserve legacy RFQ routes, but require a new verified challenge for PO use.
+UPDATE buildverse_supplier_delivery_routes
+   SET provider_identity = NULL
+ WHERE provider_identity IS NOT NULL;
+
 ALTER TABLE buildverse_supplier_delivery_routes
   ADD COLUMN IF NOT EXISTS identity_verification_id TEXT NULL
     REFERENCES buildverse_supplier_route_identity_verifications(verification_id),
