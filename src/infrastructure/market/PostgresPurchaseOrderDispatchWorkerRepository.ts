@@ -18,15 +18,14 @@ const jobFrom = (row: Row): PurchaseOrderDispatchJob => ({
   requestedBy: String(row.requested_by), requestedAt: iso(row.requested_at),
   purchaseOrderId: String(row.purchase_order_id), supplierId: String(row.supplier_id),
   routeId: String(row.route_id), channel: row.channel as VerifiedSupplierDeliveryRoute["channel"],
-  routeSnapshot: parseJson<VerifiedSupplierDeliveryRoute>(row.route_snapshot_json),
+  routeSnapshot: { ...parseJson<VerifiedSupplierDeliveryRoute>(row.route_snapshot_json), active:
+    Boolean(parseJson<VerifiedSupplierDeliveryRoute>(row.route_snapshot_json).active) && row.route_current !== false },
   orderSnapshot: parseJson<PurchaseOrder>(row.order_snapshot_json),
   state: row.state as PurchaseOrderDispatchJob["state"], attempt: Number(row.attempt),
   availableAt: iso(row.available_at), leaseToken: row.lease_token == null ? null : String(row.lease_token),
   leaseExpiresAt: nullableIso(row.lease_expires_at),
   providerMessageId: row.provider_message_id == null ? null : String(row.provider_message_id),
   deliveredAt: nullableIso(row.delivered_at), lastErrorCode: row.last_error_code == null ? null : String(row.last_error_code),
-  routeSnapshot: { ...parseJson<VerifiedSupplierDeliveryRoute>(row.route_snapshot_json), active:
-    Boolean(parseJson<VerifiedSupplierDeliveryRoute>(row.route_snapshot_json).active) && row.route_current !== false },
 });
 const audit = async (client: BimSqlClient, job: PurchaseOrderDispatchJob, action: string, details: unknown) => {
   await client.query(
