@@ -1292,10 +1292,6 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         ...dispatchCommand, dispatchId: `unauthorized-dispatch-${suffix}`,
         idempotencyKey: `unauthorized-idem-${suffix}`, requestedBy: `unauthorized-${suffix}`,
       })).rejects.toThrow("Forbidden: active project editor membership required");
-      const dispatchAudit = await pool!.query<{ action: string }>(
-        "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_type='purchase_order_dispatch'",
-        [projectId],
-      );
       const purchaseOrderWorker = new PostgresPurchaseOrderDispatchWorkerRepository(pool!);
       const workerNow = new Date(Date.parse(dispatchCommand.requestedAt) + 1000).toISOString();
       const workerLeaseExpiry = new Date(Date.parse(workerNow) + 60_000).toISOString();
@@ -1347,8 +1343,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       });
       const restoredDispatches = await orderDispatches.listForProject({ ownerId, projectId, actorId: ownerId });
       expect(restoredDispatches).toMatchObject([{ dispatchId: dispatchCommand.dispatchId, state: "delivery_unknown" }]);
+      const dispatchAudit = await pool!.query<{ action: string }>(
+        "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_type='purchase_order_dispatch'",
+        [projectId],
+      );
       expect(dispatchAudit.rows.map(row => row.action)).toEqual(expect.arrayContaining([
         "market.purchase_order.dispatch_queued","market.purchase_order.message_delivered",
+        "market.purchase_order.delivery_unknown",
       ]));
       const listedOrders = await orders.listForProject({ ownerId, projectId, actorId: ownerId });
       expect(listedOrders).toMatchObject([{
