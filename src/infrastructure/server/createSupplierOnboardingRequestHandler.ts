@@ -10,7 +10,14 @@ const applicationSchema = z.object({
   legalName: z.string().trim().min(1).max(300),
   registrationNumber: z.string().trim().min(1).max(120),
   countryCode: z.string().trim().regex(/^[A-Za-z]{2}$/).transform(value => value.toUpperCase()),
-  website: z.string().trim().url().max(500).nullable().optional(),
+  website: z.string().trim().url().max(500).refine(value => {
+    try {
+      const protocol = new URL(value).protocol;
+      return protocol === "http:" || protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "Website must use HTTP or HTTPS").nullable().optional(),
   contactEmail: z.string().trim().email().max(320).transform(value => value.toLowerCase()),
 }).strict();
 

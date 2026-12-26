@@ -68,6 +68,13 @@ describe("supplier onboarding applicant API", () => {
     expect(h.repository.submit).not.toHaveBeenCalled();
   });
 
+  it("accepts only HTTP and HTTPS website URLs", async () => {
+    const h = harness();
+    expect((await h.handler(post({ ...valid, website: "ftp://example.test/catalog" }))).status).toBe(400);
+    expect((await h.handler(post({ ...valid, website: "javascript:alert(1)" }))).status).toBe(400);
+    expect((await h.handler(post({ ...valid, website: "https://example.test" }))).status).toBe(201);
+  });
+
   it("lists only the authenticated applicant's own applications", async () => {
     const h = harness();
     const response = await h.handler(new Request("https://buildverse.test/api/v1/market/supplier-onboarding/applications?applicantUserId=attacker"));

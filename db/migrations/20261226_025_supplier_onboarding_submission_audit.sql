@@ -33,4 +33,4 @@ CREATE INDEX IF NOT EXISTS buildverse_supplier_onboarding_audit_actor_time_idx
   ON buildverse_supplier_onboarding_audit_events(actor_user_id,occurred_at DESC);
 
 COMMENT ON TABLE buildverse_supplier_onboarding_audit_events IS
-  'Append-only audit trail for supplier onboarding outside project-scoped market audit.';
+  'Audit trail for supplier onboarding outside project-scoped market audit.';
