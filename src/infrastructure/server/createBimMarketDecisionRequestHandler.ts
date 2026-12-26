@@ -224,6 +224,36 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
         });
         return json({ resolution: result }, 202);
       }
+      const purchaseOrderRoutesMatch = path.match(/^\/api\/v1\/market\/purchase-orders\/([^/]+)\/delivery-routes$/);
+      if (request.method === "GET" && purchaseOrderRoutesMatch) {
+        if (!options.purchaseOrders) return json({ code: "PURCHASE_ORDER_APPROVAL_NOT_CONFIGURED" }, 503);
+        const orders = await options.purchaseOrders.listForProject({
+          ownerId: session.ownerId, projectId, actorId: session.ownerId,
+        });
+        const order = orders.find((item) => item.id === decodeURIComponent(purchaseOrderRoutesMatch[1]));
+        if (!order) return json({ code: "PURCHASE_ORDER_NOT_FOUND" }, 404);
+        const now = new Date();
+        const routesClient = await options.pool.connect();
+        try {
+          const routes = await routesClient.query<{
+            id: string; channel: "supplier_portal" | "email_gateway" | "edi";
+            verified_at: string | Date; valid_until: string | Date | null;
+          }>(
+            `SELECT id,channel,verified_at,valid_until
+               FROM buildverse_supplier_delivery_routes
+              WHERE supplier_id=$1 AND active=TRUE AND verified_at <= $2
+                AND (valid_until IS NULL OR valid_until > $2)
+              ORDER BY verified_at DESC,id`,
+            [order.supplierId, now],
+          );
+          return json({ routes: routes.rows.map((route) => ({
+            routeId: route.id, channel: route.channel,
+            verifiedAt: route.verified_at instanceof Date ? route.verified_at.toISOString() : new Date(route.verified_at).toISOString(),
+            validUntil: route.valid_until == null ? null :
+              (route.valid_until instanceof Date ? route.valid_until.toISOString() : new Date(route.valid_until).toISOString()),
+          })) });
+        } finally { routesClient.release(); }
+      }
       const purchaseOrderDispatchMatch = path.match(/^\/api\/v1\/market\/purchase-orders\/([^/]+)\/dispatch$/);
       if (request.method === "POST" && purchaseOrderDispatchMatch) {
         if (!options.purchaseOrderDispatches) return json({ code: "PURCHASE_ORDER_DISPATCH_NOT_CONFIGURED" }, 503);

@@ -2,6 +2,14 @@ import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import type { BimProductAssignmentAuditEvent, BimAssignmentDecision } from "@/application/ports/BimProductAssignmentReviewRepository";
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
 import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
+import type { VerifiedSupplierDeliveryRoute } from "@/application/ports/ProcurementDispatchRepository";
+
+export interface PurchaseOrderDeliveryRouteOption {
+  routeId: string;
+  channel: VerifiedSupplierDeliveryRoute["channel"];
+  verifiedAt: string;
+  validUntil: string | null;
+}
 
 export class BimMarketDecisionApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
@@ -104,6 +112,35 @@ export class HttpBimMarketDecisionRepository {
     const params = new URLSearchParams({ projectId });
     const result = await this.request<{ orders: PurchaseOrder[] }>(`/procurement-requests/orders?${params}`);
     return result.orders;
+  }
+
+  async listPurchaseOrderDeliveryRoutes(projectId: string, purchaseOrderId: string): Promise<PurchaseOrderDeliveryRouteOption[]> {
+    const params = new URLSearchParams({ projectId });
+    const result = await this.request<{ routes: PurchaseOrderDeliveryRouteOption[] }>(
+      `/purchase-orders/${encodeURIComponent(purchaseOrderId)}/delivery-routes?${params}`,
+    );
+    return result.routes;
+  }
+
+  async dispatchPurchaseOrder(input: {
+    projectId: string; purchaseOrderId: string; routeId: string; idempotencyKey: string;
+  }) {
+    const { projectId, purchaseOrderId, routeId, idempotencyKey } = input;
+    if (!idempotencyKey.trim() || idempotencyKey.length > 128) {
+      throw new BimMarketDecisionApiError("A valid idempotency key is required.", 400, "IDEMPOTENCY_KEY_REQUIRED");
+    }
+    const params = new URLSearchParams({ projectId });
+    const result = await this.request<{
+      dispatch: { dispatchId: string; state: "queued" | "processing" | "delivery_unknown" | "delivered" | "permanent_failed" };
+      sent: false; supplierAccepted: false;
+    }>(
+      `/purchase-orders/${encodeURIComponent(purchaseOrderId)}/dispatch?${params}`,
+      { method: "POST", headers: { "idempotency-key": idempotencyKey }, body: JSON.stringify({ routeId }) },
+    );
+    if (result.sent !== false || result.supplierAccepted !== false || result.dispatch.state !== "queued") {
+      throw new Error("Purchase order dispatch API returned an unexpected queue state");
+    }
+    return result.dispatch;
   }
 
   async approveSupplierQuote(input: {

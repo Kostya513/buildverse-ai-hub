@@ -177,6 +177,33 @@ describe("HttpBimMarketDecisionRepository", () => {
       expect.objectContaining({ credentials: "include", cache: "no-store" }));
   });
 
+  it("lists verified delivery routes for a saved purchase order", async () => {
+    const routes = [{ routeId: "route-1", channel: "supplier_portal", verifiedAt: "2026-12-20T00:00:00.000Z", validUntil: null }];
+    const fetcher = vi.fn().mockResolvedValue(response({ routes }));
+    const repository = new HttpBimMarketDecisionRepository({ fetcher });
+    await expect(repository.listPurchaseOrderDeliveryRoutes("project-1", "po/1")).resolves.toEqual(routes);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/purchase-orders/po%2F1/delivery-routes?projectId=project-1",
+      expect.objectContaining({ credentials: "include", cache: "no-store" }),
+    );
+  });
+
+  it("queues a purchase order with CSRF and idempotency without claiming it was sent", async () => {
+    const dispatch = { dispatchId: "dispatch-1", state: "queued" as const };
+    const fetcher = vi.fn().mockResolvedValue(response({ dispatch, sent: false, supplierAccepted: false }, 202));
+    const repository = new HttpBimMarketDecisionRepository({ fetcher, csrfTokenProvider: () => "csrf-token" });
+    await expect(repository.dispatchPurchaseOrder({
+      projectId: "project-1", purchaseOrderId: "po/1", routeId: "route-1", idempotencyKey: "po-1",
+    })).resolves.toEqual(dispatch);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/purchase-orders/po%2F1/dispatch?projectId=project-1",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ routeId: "route-1" }) }),
+    );
+    const init = fetcher.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("x-csrf-token")).toBe("csrf-token");
+    expect(new Headers(init.headers).get("idempotency-key")).toBe("po-1");
+  });
+
   it("approves a saved quote with CSRF and idempotency without dispatching", async () => {
     const order = { id: "po-1", status: "approved_pending_dispatch" } as PurchaseOrder;
     const fetcher = vi.fn().mockResolvedValue(response({ order, dispatched: false }, 201));

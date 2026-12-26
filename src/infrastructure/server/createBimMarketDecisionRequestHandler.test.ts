@@ -14,9 +14,13 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
     listOffers: vi.fn(async () => []), listSuppliers: vi.fn(async () => []),
   };
   const catalogue = { getLatestForProduct: vi.fn(async () => null), getById: vi.fn(async () => null) };
-  const projectScopeQuery = vi.fn(async (sql: string) => sql.includes("SELECT owner_id FROM buildverse_projects")
-    ? { rows: [{ owner_id: "project-owner" }], rowCount: 1 }
-    : { rows: [{ role: "editor" }], rowCount: 1 });
+  const projectScopeQuery = vi.fn(async (sql: string) => {
+    if (sql.includes("SELECT owner_id FROM buildverse_projects")) return { rows: [{ owner_id: "project-owner" }], rowCount: 1 };
+    if (sql.includes("FROM buildverse_supplier_delivery_routes")) return { rows: [
+      { id: "route-1", channel: "supplier_portal", verified_at: new Date("2026-12-20T00:00:00.000Z"), valid_until: null },
+    ], rowCount: 1 };
+    return { rows: [{ role: "editor" }], rowCount: 1 };
+  });
   const pool = {
     connect: vi.fn(async () => ({
       query: projectScopeQuery,
@@ -353,6 +357,37 @@ describe("Purchase order approval API", () => {
     await expect(response.json()).resolves.toMatchObject({
       dispatched: false, order: { status: "approved_pending_dispatch" },
     });
+  });
+});
+
+describe("Purchase order delivery route API", () => {
+  it("returns active verified routes only for an order in the authorized project", async () => {
+    const h = harness();
+    const response = await h.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/po-1/delivery-routes?projectId=p1&ownerId=attacker",
+    ));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      routes: [{ routeId: "route-1", channel: "supplier_portal", validUntil: null }],
+    });
+    expect(h.purchaseOrders.listForProject).toHaveBeenCalledWith({
+      ownerId: "session-owner", projectId: "p1", actorId: "session-owner",
+    });
+  });
+
+  it("rejects anonymous reads and orders outside the project", async () => {
+    const anonymous = harness(false);
+    const denied = await anonymous.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/po-1/delivery-routes?projectId=p1",
+    ));
+    expect(denied.status).toBe(401);
+
+    const missingOrder = harness();
+    missingOrder.purchaseOrders.listForProject.mockResolvedValue([]);
+    const missing = await missingOrder.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/po-1/delivery-routes?projectId=p1",
+    ));
+    expect(missing.status).toBe(404);
   });
 });
 
