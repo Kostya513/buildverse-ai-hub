@@ -371,7 +371,7 @@ describe("Purchase order delivery route API", () => {
       routes: [{ routeId: "route-1", channel: "supplier_portal", validUntil: null }],
     });
     expect(h.purchaseOrders.listForProject).toHaveBeenCalledWith({
-      ownerId: "session-owner", projectId: "p1", actorId: "session-owner",
+      ownerId: "project-owner", projectId: "p1", actorId: "session-owner",
     });
   });
 

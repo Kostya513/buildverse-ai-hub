@@ -227,11 +227,22 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
       const purchaseOrderRoutesMatch = path.match(/^\/api\/v1\/market\/purchase-orders\/([^/]+)\/delivery-routes$/);
       if (request.method === "GET" && purchaseOrderRoutesMatch) {
         if (!options.purchaseOrders) return json({ code: "PURCHASE_ORDER_APPROVAL_NOT_CONFIGURED" }, 503);
+        const scopeClient = await options.pool.connect();
+        let projectOwnerId: string | null = null;
+        try {
+          const project = await scopeClient.query<{ owner_id: string }>(
+            "SELECT owner_id FROM buildverse_projects WHERE id=$1 LIMIT 1", [projectId],
+          );
+          projectOwnerId = project.rows[0]?.owner_id ?? null;
+        } finally { scopeClient.release(); }
+        if (!projectOwnerId) return json({ code: "MARKET_PROJECT_NOT_FOUND" }, 404);
         const orders = await options.purchaseOrders.listForProject({
-          ownerId: session.ownerId, projectId, actorId: session.ownerId,
+          ownerId: projectOwnerId, projectId, actorId: session.ownerId,
         });
         const order = orders.find((item) => item.id === decodeURIComponent(purchaseOrderRoutesMatch[1]));
-        if (!order) return json({ code: "PURCHASE_ORDER_NOT_FOUND" }, 404);
+        if (!order || order.status !== "approved_pending_dispatch") {
+          return json({ code: "PURCHASE_ORDER_NOT_FOUND" }, 404);
+        }
         const now = new Date();
         const routesClient = await options.pool.connect();
         try {
