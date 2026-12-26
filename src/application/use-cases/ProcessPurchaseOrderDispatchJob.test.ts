@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PurchaseOrderDispatchJob } from "@/application/ports/PurchaseOrderDispatchWorker";
+import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
 import { processPurchaseOrderDispatchJob } from "./ProcessPurchaseOrderDispatchJob";
 
 const job: PurchaseOrderDispatchJob = {
@@ -59,12 +60,12 @@ describe("processPurchaseOrderDispatchJob",()=>{
     expect(jobs.markDeliveryUnknown).toHaveBeenCalledWith(expect.objectContaining({errorCode:"INVALID_PROVIDER_RESPONSE"}));
   });
   it("rejects an order snapshot that does not match the outbox tenant, project, order or supplier",async()=>{
-    const mismatches=[
+    const mismatches: PurchaseOrder[]=[
       {...job.orderSnapshot,id:"other-po"},
       {...job.orderSnapshot,ownerId:"other-owner"},
       {...job.orderSnapshot,projectId:"other-project"},
       {...job.orderSnapshot,supplierId:"other-supplier"},
-      {...job.orderSnapshot,status:"draft" as const},
+      {...job.orderSnapshot,status:"draft"} as unknown as PurchaseOrder,
     ];
     for(const orderSnapshot of mismatches){
       const jobs=repository();
