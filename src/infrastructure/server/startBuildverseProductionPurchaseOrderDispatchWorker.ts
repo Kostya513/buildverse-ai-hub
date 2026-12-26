@@ -22,10 +22,11 @@ export interface RunningBuildverseProductionPurchaseOrderDispatchWorker { close(
 export const startBuildverseProductionPurchaseOrderDispatchWorker = async (
   options: StartBuildverseProductionPurchaseOrderDispatchWorkerOptions,
 ): Promise<RunningBuildverseProductionPurchaseOrderDispatchWorker> => {
-  const required = new Set(["supplier_portal","email_gateway","edi"]);
+  const supported = new Set(["supplier_portal","email_gateway","edi"]);
+  const required = new Set(supported);
   try {
     for (const provider of options.providers) {
-      if (!provider || !required.has(provider.channel) || typeof provider.deliver !== "function") {
+      if (!provider || !supported.has(provider.channel) || typeof provider.deliver !== "function") {
         throw new Error("Purchase order worker provider registry contains an invalid adapter");
       }
       if (!required.delete(provider.channel)) {
