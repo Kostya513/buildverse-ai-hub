@@ -18,6 +18,7 @@ import { PostgresSupplierQuoteRepository } from "@/infrastructure/market/Postgre
 import { PostgresPurchaseOrderRepository } from "@/infrastructure/market/PostgresPurchaseOrderRepository";
 import { PostgresPurchaseOrderDispatchRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchRepository";
 import { PostgresPurchaseOrderDispatchWorkerRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchWorkerRepository";
+import { PostgresSupplierOnboardingRepository } from "@/infrastructure/market/PostgresSupplierOnboardingRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -103,9 +104,55 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     "20261226_022_supplier_route_provider_identity",
     "20261226_023_supplier_onboarding_and_route_identity_evidence",
       "20261226_024_supplier_onboarding_integrity_hardening",
+      "20261226_025_supplier_onboarding_submission_audit",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(23);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(24);
+  });
+
+
+  it("persists supplier applications with server identity, idempotency and isolated audit", async () => {
+    const suffix = randomUUID();
+    const userId = `supplier-applicant-${suffix}`;
+    const otherUserId = `supplier-other-${suffix}`;
+    const repository = new PostgresSupplierOnboardingRepository(pool!);
+    const input = {
+      applicationId: `supplier-application-${suffix}`, applicantUserId: userId,
+      idempotencyKey: `submit-${suffix}`, legalName: "Example Construction GmbH",
+      registrationNumber: `HRB-${suffix}`, countryCode: "DE", website: "https://example.test",
+      contactEmail: "procurement@example.test", submittedAt: new Date().toISOString(),
+    };
+    try {
+      for (const [id,email] of [[userId,`${suffix}@supplier-applicant.test`],[otherUserId,`${suffix}@supplier-other.test`]] as const) {
+        await pool!.query(
+          `INSERT INTO buildverse_account_credentials (user_id,email_normalized,password_hash,status)
+           VALUES($1,$2,$3,'active')`,
+          [id,email,"a".repeat(64)],
+        );
+      }
+      const first = await repository.submit(input);
+      expect(first.replayed).toBe(false);
+      expect(first.application).toMatchObject({
+        applicationId: input.applicationId, legalName: input.legalName,
+        status: "submitted", reviewedAt: null, reviewReason: null,
+      });
+      const replay = await repository.submit({ ...input, applicationId: `different-${suffix}` });
+      expect(replay.replayed).toBe(true);
+      expect(replay.application.applicationId).toBe(input.applicationId);
+      await expect(repository.submit({ ...input, legalName: "Different legal entity" }))
+        .rejects.toThrow(/idempotency key was reused with a different payload/i);
+      expect(await repository.listOwn(userId)).toHaveLength(1);
+      expect(await repository.listOwn(otherUserId)).toHaveLength(0);
+      const audit = await pool!.query<{ action: string; actor_user_id: string }>(
+        "SELECT action,actor_user_id FROM buildverse_supplier_onboarding_audit_events WHERE application_id=$1",
+        [input.applicationId],
+      );
+      expect(audit.rows).toEqual([{ action: "application.submitted", actor_user_id: userId }]);
+    } finally {
+      await pool!.query("DELETE FROM buildverse_supplier_onboarding_audit_events WHERE application_id=$1",[input.applicationId]);
+      await pool!.query("DELETE FROM buildverse_supplier_onboarding_applications WHERE application_id=$1",[input.applicationId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2)",[userId,otherUserId]);
+    }
   });
 
   it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
