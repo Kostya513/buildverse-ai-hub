@@ -13,8 +13,12 @@ const isValidResult = (value: unknown): value is PurchaseOrderDeliveryResult => 
   }
   if (result.outcome !== "accepted" || !result.receipt || typeof result.receipt !== "object") return false;
   const receipt = result.receipt as Record<string, unknown>;
-  return typeof receipt.providerMessageId === "string" &&
-    typeof receipt.acceptedAt === "string" && typeof receipt.channel === "string";
+  return typeof receipt.providerMessageId === "string" && receipt.providerMessageId.trim().length > 0 &&
+    typeof receipt.acceptedAt === "string" && typeof receipt.channel === "string" &&
+    typeof receipt.providerIdentity === "string" && receipt.providerIdentity.trim().length > 0 &&
+    typeof receipt.verificationMethod === "string" && receipt.verificationMethod.trim().length > 0 &&
+    typeof receipt.evidenceReference === "string" && receipt.evidenceReference.trim().length > 0 &&
+    typeof receipt.verifiedAt === "string" && Number.isFinite(Date.parse(receipt.verifiedAt));
 };
 
 export interface ProcessPurchaseOrderDispatchJobInput {
@@ -164,8 +168,11 @@ export const processPurchaseOrderDispatchJob = async (
   }
   const receipt = result.receipt;
   const acceptedAt = Date.parse(receipt.acceptedAt);
+  const verifiedAt = Date.parse(receipt.verifiedAt);
   if (!receipt.providerMessageId.trim() || !Number.isFinite(acceptedAt) ||
-      receipt.channel !== job.channel || acceptedAt < nowMs || acceptedAt > completed.getTime()) {
+      receipt.channel !== job.channel || acceptedAt < nowMs || acceptedAt > completed.getTime() ||
+      !receipt.providerIdentity.trim() || !receipt.verificationMethod.trim() || !receipt.evidenceReference.trim() ||
+      !Number.isFinite(verifiedAt) || verifiedAt < acceptedAt || verifiedAt > completed.getTime()) {
     return dependencies.jobs.markDeliveryUnknown({
       dispatchId: job.dispatchId, leaseToken: input.leaseToken,
       errorCode: "INVALID_PROVIDER_RECEIPT", failedAt: completedAt,

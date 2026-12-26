@@ -5,6 +5,10 @@ export interface PurchaseOrderDispatchReceipt {
   providerMessageId: string;
   acceptedAt: string;
   channel: VerifiedSupplierDeliveryRoute["channel"];
+  providerIdentity: string;
+  verificationMethod: string;
+  evidenceReference: string;
+  verifiedAt: string;
 }
 
 export type PurchaseOrderDeliveryResult =

@@ -86,3 +86,12 @@ A channel-specific deployment adapter remains responsible for authenticating the
 The API enqueue/list routes, durable outbox, worker lifecycle and generic provider boundary are implemented and covered by repository tests and CI. The worker's production provider module is deployment-supplied. No real supplier portal, email gateway or EDI adapter is currently claimed as connected. No route enqueue means the order was sent; no dispatch receipt means the supplier accepted the order; and supplier acceptance is not payment, shipment or delivery. Unknown outcomes require controlled reconciliation and must not be blindly retried.
 
 CI must build both isolated workers independently: `npm run build:worker` for RFQ dispatch and `npm run build:purchase-order-worker` for purchase-order dispatch. Production readiness also requires real provider contract tests, supplier onboarding, key/secret rotation, monitoring/alerting, backup/restore drills, legal terms and end-to-end acceptance in a controlled supplier environment.
+
+
+### Verified supplier receipt requirement
+
+A purchase-order dispatch may enter `delivered` only after a channel-specific trusted verifier authenticates the raw provider response against the actual supplier protocol. The generic transport returns raw response data; `PurchaseOrderProviderReceiptVerifier` must bind verification to the dispatch idempotency key, route and immutable order snapshot. A message ID, timestamp or HTTP success code alone is insufficient.
+
+The persisted receipt includes provider identity, verification method, opaque evidence reference/digest and verification timestamp. Raw credentials and sensitive response payloads must not be copied into audit metadata. The database enforces that all provenance fields exist before a row can be `delivered`. Migration `20261226_021_purchase_order_receipt_verification.sql` moves legacy delivered rows without verifiable evidence to `delivery_unknown`, records an audit event and blocks automatic resend.
+
+The verifier is provider-specific and remains a deployment responsibility. Until an actual supplier protocol and trusted verifier are configured and contract-tested, production dispatch must remain disabled for that supplier route.

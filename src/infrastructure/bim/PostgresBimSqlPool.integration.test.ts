@@ -47,6 +47,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261225_018_supplier_quote_intake.sql",
     "20261226_019_purchase_order_approval.sql",
     "20261226_020_purchase_order_dispatch_outbox.sql",
+    "20261226_021_purchase_order_receipt_verification.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -96,7 +97,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261226_020_purchase_order_dispatch_outbox",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(19);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(20);
   });
 
   it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
@@ -899,7 +900,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await expect(worker.renewLease({ dispatchId, leaseToken, now: expiredAt,
         leaseExpiresAt: new Date(Date.parse(expiredAt) + 60_000).toISOString() })).resolves.toBe(false);
       await expect(worker.markDelivered({ dispatchId, leaseToken,
-        receipt: { providerMessageId: `stale-provider-message-${suffix}`, acceptedAt, channel: "supplier_portal" },
+        receipt: { providerMessageId: `stale-provider-message-${suffix}`, acceptedAt, channel: "supplier_portal",
+          providerIdentity:"supplier.example",verificationMethod:"signed-portal-receipt",evidenceReference:"sha256:stale",verifiedAt:acceptedAt },
         processedAt: expiredAt })).rejects.toThrow("lease was lost");
       const replacementLease = `replacement-lease-${suffix}`;
       await expect(worker.claimDue({ now: expiredAt, leaseToken: replacementLease,
@@ -957,7 +959,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(retryDeliveryClaim).toMatchObject({ dispatchId: retryDispatchId, state: "processing", attempt: 2 });
       await expect(worker.markDelivered({
         dispatchId: retryDispatchId, leaseToken: retryDeliveryLease,
-        receipt: { providerMessageId: `retry-provider-message-${suffix}`, acceptedAt: nextAttemptAt, channel: "supplier_portal" },
+        receipt: { providerMessageId: `retry-provider-message-${suffix}`, acceptedAt: nextAttemptAt, channel: "supplier_portal",
+          providerIdentity:"supplier.example",verificationMethod:"signed-portal-receipt",evidenceReference:"sha256:retry",verifiedAt:nextAttemptAt },
         processedAt: new Date(Date.parse(nextAttemptAt) + 1).toISOString(),
       })).resolves.toMatchObject({ state: "delivered", providerMessageId: `retry-provider-message-${suffix}` });
       const retryAudit = await pool!.query<{ action: string; details: Record<string, unknown> }>(
@@ -1318,6 +1321,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
           providerMessageId: `po-provider-message-${suffix}`,
           acceptedAt: new Date(Date.parse(workerNow) + 2500).toISOString(),
           channel: "supplier_portal",
+          providerIdentity:"supplier.example",
+          verificationMethod:"signed-portal-receipt",
+          evidenceReference:"sha256:po-order-receipt",
+          verifiedAt:new Date(Date.parse(workerNow) + 2700).toISOString(),
         },
         processedAt: new Date(Date.parse(workerNow) + 3000).toISOString(),
       });

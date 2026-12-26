@@ -29,7 +29,7 @@ describe("processPurchaseOrderDispatchJob",()=>{
   it("persists a validated provider receipt using the current lease",async()=>{
     const jobs=repository();
     const providers=[{channel:"supplier_portal" as const,deliver:vi.fn(async()=>({
-      outcome:"accepted" as const,receipt:{providerMessageId:"message-1",acceptedAt:"2026-12-26T10:00:03.000Z",channel:"supplier_portal" as const},
+      outcome:"accepted" as const,receipt:{providerMessageId:"message-1",acceptedAt:"2026-12-26T10:00:03.000Z",channel:"supplier_portal" as const,providerIdentity:"supplier.example",verificationMethod:"signed-portal-receipt",evidenceReference:"sha256:0123456789abcdef",verifiedAt:"2026-12-26T10:00:04.000Z"},
     }))}];
     const result=await processPurchaseOrderDispatchJob(input,{jobs,providers});
     expect(result?.state).toBe("delivered");

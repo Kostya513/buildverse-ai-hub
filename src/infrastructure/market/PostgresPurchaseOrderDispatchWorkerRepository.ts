@@ -109,23 +109,32 @@ export class PostgresPurchaseOrderDispatchWorkerRepository implements PurchaseOr
   async markDelivered(input: { dispatchId:string; leaseToken:string; receipt:PurchaseOrderDispatchReceipt; processedAt:string }): Promise<PurchaseOrderDispatchJob> {
     requireText(input.dispatchId,"Dispatch id");requireText(input.leaseToken,"Lease token");
     requireText(input.receipt.providerMessageId,"Provider message id");
-    if(!Number.isFinite(Date.parse(input.processedAt))||!Number.isFinite(Date.parse(input.receipt.acceptedAt)))throw new Error("Receipt timestamps must be valid");
+    requireText(input.receipt.providerIdentity,"Verified provider identity");
+    requireText(input.receipt.verificationMethod,"Receipt verification method");
+    requireText(input.receipt.evidenceReference,"Receipt evidence reference");
+    if(!Number.isFinite(Date.parse(input.processedAt))||!Number.isFinite(Date.parse(input.receipt.acceptedAt))||
+       !Number.isFinite(Date.parse(input.receipt.verifiedAt))||Date.parse(input.receipt.verifiedAt)<Date.parse(input.receipt.acceptedAt)||
+       Date.parse(input.receipt.verifiedAt)>Date.parse(input.processedAt))throw new Error("Verified receipt timestamps must be valid and ordered");
     const client=await this.pool.connect();
     try{
       await client.query("BEGIN");
       const result=await client.query<Row>(
         `UPDATE buildverse_purchase_order_dispatch_outbox
             SET state='delivered',provider_message_id=$3,delivered_at=$4,
+                provider_identity=$7,verification_method=$8,evidence_reference=$9,receipt_verified_at=$10,
                 lease_token=NULL,lease_expires_at=NULL,updated_at=$5
           WHERE dispatch_id=$1 AND lease_token=$2 AND state='processing'
             AND channel=$6 AND lease_expires_at>$5
           RETURNING *`,
-        [input.dispatchId,input.leaseToken,input.receipt.providerMessageId,input.receipt.acceptedAt,input.processedAt,input.receipt.channel],
+        [input.dispatchId,input.leaseToken,input.receipt.providerMessageId,input.receipt.acceptedAt,input.processedAt,input.receipt.channel,
+         input.receipt.providerIdentity,input.receipt.verificationMethod,input.receipt.evidenceReference,input.receipt.verifiedAt],
       );
       if(result.rowCount!==1||!result.rows[0])throw new Error("Purchase order dispatch lease lost or receipt channel mismatch");
       const job=jobFrom(result.rows[0]);
       await audit(client,job,"market.purchase_order.message_delivered",{
         providerMessageId:input.receipt.providerMessageId,acceptedAt:input.receipt.acceptedAt,attempt:job.attempt,
+        providerIdentity:input.receipt.providerIdentity,verificationMethod:input.receipt.verificationMethod,
+        evidenceReference:input.receipt.evidenceReference,verifiedAt:input.receipt.verifiedAt,
       });
       await client.query("COMMIT");
       return job;
