@@ -1503,6 +1503,56 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const purchaseOrderWorker = new PostgresPurchaseOrderDispatchWorkerRepository(pool!);
       const workerNow = new Date(Date.parse(dispatchCommand.requestedAt) + 1000).toISOString();
       const workerLeaseExpiry = new Date(Date.parse(workerNow) + 60_000).toISOString();
+
+      // A legal verification may expire after enqueue but before the worker claims the job.
+      // Detach the supplier's composite FK first, then expire the immutable evidence record.
+      const expiredLegalUntil = new Date(Date.parse(workerNow) - 1000).toISOString();
+      const expiredEvidence = await pool!.query<{legal_verification_id:string;legal_verification_source:string;legal_verification_checked_at:Date|string}>(
+        "SELECT legal_verification_id,legal_verification_source,legal_verification_checked_at FROM buildverse_market_suppliers WHERE id=$1",
+        [supplierId],
+      );
+      const legalEvidenceId = expiredEvidence.rows[0]!.legal_verification_id;
+      const legalEvidenceSource = expiredEvidence.rows[0]!.legal_verification_source;
+      const legalEvidenceCheckedAt = expiredEvidence.rows[0]!.legal_verification_checked_at;
+      await pool!.query(
+        `UPDATE buildverse_market_suppliers
+            SET verification_status='pending',legal_verification_id=NULL,legal_verification_result=NULL,
+                legal_verification_source=NULL,legal_verification_checked_at=NULL,legal_verification_valid_until=NULL
+          WHERE id=$1`, [supplierId],
+      );
+      await pool!.query(
+        "UPDATE buildverse_supplier_legal_verifications SET valid_until=$2 WHERE verification_id=$1",
+        [legalEvidenceId,expiredLegalUntil],
+      );
+      const blockedByExpiredLegalEvidence = await purchaseOrderWorker.claimDue({
+        now: workerNow, leaseToken: `expired-legal-worker-${suffix}`,
+        leaseExpiresAt: workerLeaseExpiry,
+      });
+      expect(blockedByExpiredLegalEvidence).toMatchObject({
+        dispatchId: dispatchCommand.dispatchId, state: "processing",
+        routeSnapshot: { active: false },
+      });
+      // The worker can claim for controlled failure handling, but the job carries a closed route.
+      // Restore only the isolated test fixture so the subsequent happy-path assertions still run.
+      await pool!.query(
+        "UPDATE buildverse_supplier_legal_verifications SET valid_until=$2 WHERE verification_id=$1",
+        [legalEvidenceId,new Date(Date.parse(workerNow)+86_400_000).toISOString()],
+      );
+      const restoredLegalUntil = new Date(Date.parse(workerNow)+86_400_000).toISOString();
+      await pool!.query(
+        `UPDATE buildverse_market_suppliers
+            SET verification_status='verified',legal_verification_id=$2,legal_verification_result='verified',
+                legal_verification_source=$3,legal_verification_checked_at=$4,legal_verification_valid_until=$5
+          WHERE id=$1`,
+        [supplierId,legalEvidenceId,legalEvidenceSource,legalEvidenceCheckedAt,restoredLegalUntil],
+      );
+      await pool!.query(
+        `UPDATE buildverse_purchase_order_dispatch_outbox
+            SET state='queued',attempt=0,lease_token=NULL,lease_expires_at=NULL,available_at=$2
+          WHERE dispatch_id=$1`,
+        [dispatchCommand.dispatchId,workerNow],
+      );
+
       const claimedOrderDispatch = await purchaseOrderWorker.claimDue({
         now: workerNow, leaseToken: `po-worker-lease-${suffix}`, leaseExpiresAt: workerLeaseExpiry,
       });
