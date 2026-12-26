@@ -19,6 +19,7 @@ import { PostgresPurchaseOrderRepository } from "@/infrastructure/market/Postgre
 import { PostgresPurchaseOrderDispatchRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchRepository";
 import { PostgresPurchaseOrderDispatchWorkerRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchWorkerRepository";
 import { PostgresSupplierOnboardingRepository } from "@/infrastructure/market/PostgresSupplierOnboardingRepository";
+import { PostgresSupplierLegalVerificationRepository } from "@/infrastructure/market/PostgresSupplierLegalVerificationRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -56,6 +57,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261226_026_unify_supplier_membership_authority.sql",
     "20261226_027_supplier_onboarding_trusted_review.sql",
     "20261226_028_supplier_legal_verification_evidence.sql",
+    "20261227_029_supplier_legal_verification_revocation.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -158,9 +160,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261226_026_unify_supplier_membership_authority",
       "20261226_027_supplier_onboarding_trusted_review",
       "20261226_028_supplier_legal_verification_evidence",
+      "20261227_029_supplier_legal_verification_revocation",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(27);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(28);
   });
 
 
@@ -200,6 +203,34 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(saved.rows[0]).toEqual({verification_status:"verified",legal_verification_id:verificationId});
     } finally {
       await cleanupLegallyVerifiedSupplier(supplierId);
+    }
+  });
+
+  it("atomically revokes legal verification, clears supplier status, audits and prevents reuse", async () => {
+    const suffix=randomUUID(),supplierId="legal-revoke-supplier-"+suffix,actorUserId="legal-revoke-actor-"+suffix;
+    const verificationId="legal-revoke-evidence-"+suffix,repository=new PostgresSupplierLegalVerificationRepository(pool!);
+    try {
+      await pool!.query("INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active')",[actorUserId,suffix+"@legal-revoke.test","a".repeat(64)]);
+      await insertLegallyVerifiedSupplier({supplierId,legalName:"Revocation Supplier GmbH",displayName:"Revocation Supplier",countryCode:"DE",registrationNumber:"REG-"+suffix,evidenceReference:"evidence://revocation/"+suffix,verifiedAt:new Date().toISOString()});
+      await pool!.query("UPDATE buildverse_supplier_legal_verifications SET verification_id=$2 WHERE supplier_id=$1",[supplierId,verificationId]);
+      await pool!.query("UPDATE buildverse_market_suppliers SET legal_verification_id=$2 WHERE id=$1",[supplierId,verificationId]);
+      const payloadSha256=createHash("sha256").update(JSON.stringify({supplierId,verificationId,reason:"Registry correction"})).digest("hex");
+      const input={supplierId,verificationId,actorUserId,reason:"Registry correction",idempotencyKey:"revoke-"+suffix,payloadSha256,revokedAt:new Date(Date.now()+1000).toISOString()};
+      const revoked=await repository.revoke(input);
+      expect(revoked).toMatchObject({verificationId,revoked:true,replayed:false});
+      const supplier=await pool!.query<{verification_status:string;legal_verification_id:string|null}>("SELECT verification_status,legal_verification_id FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
+      expect(supplier.rows[0]).toEqual({verification_status:"pending",legal_verification_id:null});
+      const evidence=await pool!.query<{revoked_at:Date|string|null}>("SELECT revoked_at FROM buildverse_supplier_legal_verifications WHERE verification_id=$1",[verificationId]);
+      expect(evidence.rows[0]?.revoked_at).not.toBeNull();
+      const replay=await repository.revoke(input);
+      expect(replay.replayed).toBe(true);
+      await expect(repository.revoke({...input,idempotencyKey:"second-"+suffix})).rejects.toThrow(/already revoked/i);
+      const audit=await pool!.query<{action:string;actor_user_id:string}>("SELECT action,actor_user_id FROM buildverse_supplier_legal_verification_audit_events WHERE supplier_id=$1 AND verification_id=$2",[supplierId,verificationId]);
+      expect(audit.rows).toEqual([{action:"supplier.legal_verification_revoked",actor_user_id:actorUserId}]);
+    } finally {
+      await pool!.query("DELETE FROM buildverse_supplier_legal_verification_audit_events WHERE supplier_id=$1",[supplierId]);
+      await cleanupLegallyVerifiedSupplier(supplierId);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id=$1",[actorUserId]);
     }
   });
 
