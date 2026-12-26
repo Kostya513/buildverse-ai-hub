@@ -1,0 +1,37 @@
+# ADR 0004: Supplier organization onboarding and delivery-route identity
+
+## Status
+
+Accepted as the data-model foundation. Application workflows and provider-specific verification adapters remain to be implemented.
+
+## Context
+
+BUILDVERSE already has buyer project roles and supplier delivery-route records. Project membership does not establish authority to represent a supplier organization. A buyer or project editor must never be able to create, claim, activate, or modify a supplier delivery route merely because they can edit a project.
+
+A non-empty `provider_identity` string is not proof of endpoint ownership. Purchase-order dispatch needs independently verified identity evidence tied to the exact supplier and route.
+
+## Decision
+
+1. Supplier applications are stored separately from verified supplier catalogue records. Submission does not approve, publish, or grant supplier privileges.
+2. Supplier organization roles are stored in a dedicated membership table (owner, admin, operator, viewer), independent of project roles.
+3. Initial organization ownership and application approval must be granted by a trusted onboarding/review workflow. There is deliberately no public self-approval or project-role bootstrap.
+4. Route identity verification is challenge-based. Only a trusted verifier may mark a challenge verified, and the record must retain the supplier, route, challenge digest, authenticated provider identity, method, evidence reference, verifier identity, and timestamp.
+5. The route stores a reference to the successful verification record and matching proof metadata. Raw credentials and raw challenge secrets are not stored in these tables; provider credentials remain in a dedicated secret manager and are referenced by opaque configuration IDs.
+6. Legacy routes without verification evidence remain legacy routes. They are not upgraded merely by populating a string field.
+7. Activation, revocation, provider-specific protocol adapters, and API authorization are separate implementation steps. No production supplier onboarding is claimed by this schema migration alone.
+
+## Consequences
+
+- Supplier organization authorization can be enforced without reusing project roles.
+- Auditable evidence can be attached to a specific route and endpoint identity.
+- Existing routes are not silently treated as verified.
+- A trusted reviewer/provisioning path and concrete provider-native challenge verification are still required before supplier self-service or purchase-order route activation can be enabled.
+
+## Acceptance criteria for the remaining implementation
+
+- Approved application and initial owner grant require trusted review evidence.
+- Every supplier mutation checks active organization membership and role server-side.
+- Route creation/update/revocation is transactional and audited.
+- Identity verification is provider-native and independently authenticated; client-supplied identity strings are never accepted as proof.
+- PO dispatch and worker revalidation require a matching successful verification record, active route, and current validity.
+- Live PostgreSQL tests cover unauthorized cross-organization access, owner/admin/operator/viewer boundaries, duplicate memberships, challenge expiry/replay, evidence mismatch, revocation, and concurrent updates.
