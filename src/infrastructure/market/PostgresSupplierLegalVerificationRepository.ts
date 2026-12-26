@@ -62,7 +62,7 @@ export class PostgresSupplierLegalVerificationRepository implements SupplierLega
            source_system,source_record_reference,verification_method,result,evidence_reference,
            evidence_sha256,verified_by_system,checked_at,valid_until)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [input.verificationId,input.supplierId,input.countryCode,input.expectedIdentity.legalName,
+        [input.verificationId,input.supplierId,input.expectedIdentity.countryCode,input.expectedIdentity.legalName,
          input.expectedIdentity.registrationNumber,input.sourceSystem,input.sourceRecordReference,
          input.verificationMethod,input.result,input.evidenceReference,input.evidenceSha256,
          input.verifiedBySystem,checkedAt.toISOString(),validUntil.toISOString()],
