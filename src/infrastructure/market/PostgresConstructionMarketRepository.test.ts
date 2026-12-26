@@ -93,15 +93,17 @@ describe("PostgresConstructionMarketRepository", () => {
     await expect(repository.searchProducts("concrete")).rejects.toThrow("invalid certificate metadata");
   });
 
-  it("revokes an offer only for an active supplier owner or manager and audits atomically", async () => {
+  it("revokes an offer only for an active supplier owner or admin and audits atomically", async () => {
     const calls:string[]=[]; const query=vi.fn(async (sql:string)=>{calls.push(sql);if(sql.includes("SELECT o.supplier_id"))return {rows:[{supplier_id:"supplier-1"}],rowCount:1};if(sql.includes("UPDATE buildverse_market_offers"))return {rows:[],rowCount:1};return {rows:[],rowCount:1};});
     const {pool,client}=makePool(query); const repository=new PostgresConstructionMarketRepository(pool);
     await repository.revokeOffer("offer-1","supplier-user-1","Offer no longer valid");
-    expect(calls[0]).toBe("BEGIN"); expect(calls.some(sql=>sql.includes("buildverse_market_supplier_memberships"))).toBe(true);
+    expect(calls[0]).toBe("BEGIN"); expect(calls.some(sql=>sql.includes("buildverse_supplier_organization_memberships"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("m.role IN ('owner','admin')")&&sql.includes("m.status='active'"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("buildverse_market_supplier_memberships"))).toBe(false);
     expect(calls.some(sql=>sql.includes("market.offer.revoked"))).toBe(true); expect(calls.at(-1)).toBe("COMMIT"); expect(client.release).toHaveBeenCalledOnce();
   });
 
-  it("denies revocation when the actor has no active supplier owner or manager membership", async () => {
+  it("denies revocation when the actor has no active supplier owner or admin membership", async () => {
     const query=vi.fn(async (sql:string) => sql.includes("SELECT o.supplier_id")
       ? {rows:[],rowCount:0} : {rows:[],rowCount:0});
     const {pool,client}=makePool(query);

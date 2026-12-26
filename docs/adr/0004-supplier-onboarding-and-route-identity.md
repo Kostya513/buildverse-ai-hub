@@ -35,3 +35,12 @@ A non-empty `provider_identity` string is not proof of endpoint ownership. Purch
 - Identity verification is provider-native and independently authenticated; client-supplied identity strings are never accepted as proof.
 - PO dispatch and worker revalidation require a matching successful verification record, active route, and current validity.
 - Live PostgreSQL tests cover unauthorized cross-organization access, owner/admin/operator/viewer boundaries, duplicate memberships, challenge expiry/replay, evidence mismatch, revocation, and concurrent updates.
+
+
+## Legacy membership authority transition
+
+The earlier `buildverse_market_supplier_memberships` table used roles `owner`, `manager`, and `catalogue_editor`, but did not record who granted a membership. The organization model `buildverse_supplier_organization_memberships` records explicit roles, active/revoked state, and `granted_by`. These are not interchangeable records.
+
+The migration `20261226_026_unify_supplier_membership_authority` designates the earlier table as legacy. It deliberately does not copy rows into the organization table: doing so would invent grant provenance and could silently grant organization-level privileges. Supplier mutations must consult only the organization-membership table. Legacy rows remain preserved for controlled reconciliation; until an authorized, evidence-backed migration or re-approval exists, they do not confer new organization permissions.
+
+Offer revocation requires an active `owner` or `admin` organization membership. The legacy `manager` role is not automatically promoted to `admin`, and `catalogue_editor` is not automatically promoted to `operator`.
