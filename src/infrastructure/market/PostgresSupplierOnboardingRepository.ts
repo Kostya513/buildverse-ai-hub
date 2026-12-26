@@ -65,13 +65,14 @@ export class PostgresSupplierOnboardingRepository implements SupplierOnboardingR
         [input.applicationId,input.applicantUserId,input.legalName,input.registrationNumber,
           input.countryCode,input.website,input.contactEmail,input.submittedAt,input.idempotencyKey,payloadHash],
       );
+      const auditIdempotencyKey = "submit:" + createHash("sha256").update(input.idempotencyKey).digest("hex");
       await client.query(
         `INSERT INTO buildverse_supplier_onboarding_audit_events
-          (application_id,actor_user_id,action,details)
-         VALUES($1,$2,'application.submitted',$3::jsonb)`,
+          (application_id,actor_user_id,action,details,idempotency_key,payload_sha256)
+         VALUES($1,$2,'application.submitted',$3::jsonb,$4,$5)`,
         [input.applicationId,input.applicantUserId,JSON.stringify({
           countryCode: input.countryCode, registrationNumber: input.registrationNumber,
-        })],
+        }),auditIdempotencyKey,payloadHash],
       );
       await client.query("COMMIT");
       return { application: fromRow(inserted.rows[0]), replayed: false };
@@ -93,7 +94,8 @@ export class PostgresSupplierOnboardingRepository implements SupplierOnboardingR
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["supplier-review:"+input.reviewerUserId+":"+input.idempotencyKey]);
-      const replay=await client.query<Row>(`SELECT application_id,payload_sha256 FROM buildverse_supplier_onboarding_audit_events WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,[input.reviewerUserId,input.idempotencyKey]);
+      const auditIdempotencyKey = "review:" + createHash("sha256").update(input.idempotencyKey).digest("hex");
+      const replay=await client.query<Row>(`SELECT application_id,payload_sha256 FROM buildverse_supplier_onboarding_audit_events WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,[input.reviewerUserId,auditIdempotencyKey]);
       if(replay.rows[0]){
         if(String(replay.rows[0].application_id)!==input.applicationId||String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Supplier review idempotency key was reused with a different payload");
         const existing=await client.query<Row>("SELECT * FROM buildverse_supplier_onboarding_applications WHERE application_id=$1",[input.applicationId]);
@@ -113,7 +115,7 @@ export class PostgresSupplierOnboardingRepository implements SupplierOnboardingR
       const status=input.decision==="approve"?"approved":"rejected";
       const updated=await client.query<Row>(`UPDATE buildverse_supplier_onboarding_applications SET status=$2,supplier_id=$3,reviewed_at=$4,reviewed_by=$5,review_reason=$6 WHERE application_id=$1 RETURNING *`,[input.applicationId,status,supplierId,input.reviewedAt,input.reviewerUserId,input.reason.trim()]);
       const action=input.decision==="approve"?"application.approved":"application.rejected";
-      await client.query(`INSERT INTO buildverse_supplier_onboarding_audit_events(application_id,actor_user_id,action,details,idempotency_key,payload_sha256) VALUES($1,$2,$3,$4::jsonb,$5,$6)`,[input.applicationId,input.reviewerUserId,action,JSON.stringify({decision:input.decision,reason:input.reason.trim(),supplierId,supplierVerificationStatus:supplierId?"pending":null,initialMembershipRole:supplierId?"owner":null}),input.idempotencyKey,input.payloadSha256]);
+      await client.query(`INSERT INTO buildverse_supplier_onboarding_audit_events(application_id,actor_user_id,action,details,idempotency_key,payload_sha256) VALUES($1,$2,$3,$4::jsonb,$5,$6)`,[input.applicationId,input.reviewerUserId,action,JSON.stringify({decision:input.decision,reason:input.reason.trim(),supplierId,supplierVerificationStatus:supplierId?"pending":null,initialMembershipRole:supplierId?"owner":null}),auditIdempotencyKey,input.payloadSha256]);
       await client.query("COMMIT");return{application:fromRow(updated.rows[0]) as SupplierOnboardingReviewResult["application"],replayed:false};
     }catch(error){try{await client.query("ROLLBACK");}catch{/* preserve original */}if(error&&typeof error==="object"&&"code" in error&&error.code==="23505")throw new Error("Supplier application review conflict: legal identity or ownership already exists");throw error;}
     finally{client.release();}
