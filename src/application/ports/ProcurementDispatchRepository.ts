@@ -11,6 +11,7 @@ export interface VerifiedSupplierDeliveryRoute {
   active: boolean;
   /** Opaque reference resolved by a trusted provider; never a credential or endpoint URL. */
   providerConfigRef: string;
+  providerIdentity?: string;
 }
 
 export interface ProcurementDispatchCommand {

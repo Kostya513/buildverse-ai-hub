@@ -35,16 +35,18 @@ const orderFrom = (row: Row): PurchaseOrder => ({
 const routeFrom = (row: Row): VerifiedSupplierDeliveryRoute => {
   const config = parseJson<Record<string, unknown>>(row.route_json);
   const providerConfigRef = config?.providerConfigRef;
+  const providerIdentity = row.provider_identity;
   if (!config || Array.isArray(config) || typeof providerConfigRef !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(providerConfigRef) ||
-      Object.keys(config).some((key) => key !== "providerConfigRef")) {
+      Object.keys(config).some((key) => key !== "providerConfigRef") ||
+      typeof providerIdentity !== "string" || !providerIdentity.trim()) {
     throw new Error("Verified supplier route has an invalid provider configuration reference");
   }
   return {
     supplierId: String(row.supplier_id), routeId: String(row.id),
     channel: row.channel as VerifiedSupplierDeliveryRoute["channel"],
     verifiedAt: iso(row.verified_at), validUntil: nullableIso(row.valid_until),
-    active: Boolean(row.active), providerConfigRef,
+    active: Boolean(row.active), providerConfigRef, providerIdentity: providerIdentity.trim(),
   };
 };
 const recordFrom = (row: Row): PurchaseOrderDispatchRecord => ({
@@ -137,9 +139,9 @@ export class PostgresPurchaseOrderDispatchRepository implements PurchaseOrderDis
       }
       const order = orderFrom(orderRow);
       const routeResult = await client.query<Row>(
-        `SELECT id,supplier_id,channel,verified_at,valid_until,active,route_json
+        `SELECT id,supplier_id,channel,verified_at,valid_until,active,route_json,provider_identity
            FROM buildverse_supplier_delivery_routes
-          WHERE id=$1 AND supplier_id=$2 AND active=TRUE AND verified_at <= $3
+          WHERE id=$1 AND supplier_id=$2 AND active=TRUE AND provider_identity IS NOT NULL AND verified_at <= $3
             AND (valid_until IS NULL OR valid_until > $3)
           FOR SHARE`,
         [command.routeId,order.supplierId,command.requestedAt],

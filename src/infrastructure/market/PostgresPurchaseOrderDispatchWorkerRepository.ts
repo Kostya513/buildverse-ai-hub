@@ -67,7 +67,7 @@ export class PostgresPurchaseOrderDispatchWorkerRepository implements PurchaseOr
              EXISTS (
                SELECT 1 FROM buildverse_supplier_delivery_routes r
                 WHERE r.id=o.route_id AND r.supplier_id=o.supplier_id AND r.channel=o.channel
-                  AND r.active=TRUE AND r.verified_at <= $1
+                  AND r.active=TRUE AND r.provider_identity IS NOT NULL AND length(trim(r.provider_identity))>0 AND r.verified_at <= $1
                   AND (r.valid_until IS NULL OR r.valid_until > $1)
              ) AS route_current
             FROM buildverse_purchase_order_dispatch_outbox o

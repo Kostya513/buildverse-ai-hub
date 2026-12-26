@@ -77,6 +77,7 @@ export const processPurchaseOrderDispatchJob = async (
       job.routeSnapshot.routeId !== job.routeId ||
       job.routeSnapshot.channel !== job.channel ||
       !job.routeSnapshot.providerConfigRef.trim() ||
+      !job.routeSnapshot.providerIdentity?.trim() ||
       !Number.isFinite(routeVerifiedAt) || routeVerifiedAt > nowMs ||
       (routeValidUntil !== null && (!Number.isFinite(routeValidUntil) || routeValidUntil <= nowMs))) {
     return dependencies.jobs.markPermanentFailed({

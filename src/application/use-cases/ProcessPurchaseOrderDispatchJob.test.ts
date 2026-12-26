@@ -8,7 +8,7 @@ const job: PurchaseOrderDispatchJob = {
   requestedBy:"owner-1",requestedAt:"2026-12-26T10:00:00.000Z",purchaseOrderId:"po-1",
   supplierId:"supplier-1",routeId:"route-1",channel:"supplier_portal",
   routeSnapshot:{supplierId:"supplier-1",routeId:"route-1",channel:"supplier_portal",
-    verifiedAt:"2026-12-26T09:00:00.000Z",validUntil:null,active:true,providerConfigRef:"cfg-1"},
+    verifiedAt:"2026-12-26T09:00:00.000Z",validUntil:null,active:true,providerConfigRef:"cfg-1",providerIdentity:"supplier.example"},
   orderSnapshot:{id:"po-1",ownerId:"owner-1",projectId:"project-1",rfqId:"rfq-1",quoteId:"quote-1",
     supplierId:"supplier-1",currency:"EUR",status:"approved_pending_dispatch",approvedAt:"2026-12-26T09:30:00.000Z",
     approvedBy:"owner-1",approvalRationale:"Reviewed commercial terms and delivery constraints.",
@@ -85,6 +85,7 @@ describe("processPurchaseOrderDispatchJob",()=>{
       {...job.routeSnapshot,verifiedAt:"not-a-date"},
       {...job.routeSnapshot,validUntil:"not-a-date"},
       {...job.routeSnapshot,providerConfigRef:""},
+      {...job.routeSnapshot,providerIdentity:undefined},
     ];
     for(const routeSnapshot of malformedRoutes){
       const jobs=repository();

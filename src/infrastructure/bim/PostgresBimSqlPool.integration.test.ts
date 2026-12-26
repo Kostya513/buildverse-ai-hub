@@ -48,6 +48,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261226_019_purchase_order_approval.sql",
     "20261226_020_purchase_order_dispatch_outbox.sql",
     "20261226_021_purchase_order_receipt_verification.sql",
+    "20261226_022_supplier_route_provider_identity.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -96,9 +97,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261226_019_purchase_order_approval",
       "20261226_020_purchase_order_dispatch_outbox",
     "20261226_021_purchase_order_receipt_verification",
+    "20261226_022_supplier_route_provider_identity",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(20);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(21);
   });
 
   it("permanently revokes sessions after account disablement, reactivation and password change", async () => {
@@ -1241,10 +1243,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const orderRouteId = `order-route-${suffix}`;
       await pool!.query(
         `INSERT INTO buildverse_supplier_delivery_routes
-          (id,supplier_id,channel,verified_at,valid_until,active,route_json)
-         VALUES($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb)`,
+          (id,supplier_id,channel,verified_at,valid_until,active,route_json,provider_identity)
+         VALUES($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb,$6)`,
         [orderRouteId,supplierId,approvedAt,new Date(Date.parse(approvedAt)+86_400_000).toISOString(),
-          JSON.stringify({providerConfigRef:`integration-order-route:${suffix}`})],
+          JSON.stringify({providerConfigRef:`integration-order-route:${suffix}`}),"supplier.integration.example"],
       );
       await expect(pool!.query(
         `INSERT INTO buildverse_purchase_order_dispatch_outbox

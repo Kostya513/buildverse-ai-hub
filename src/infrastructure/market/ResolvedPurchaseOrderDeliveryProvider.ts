@@ -20,10 +20,10 @@ export interface PurchaseOrderProviderTransport{
 export interface PurchaseOrderProviderReceiptVerifier{
  verify(input:{response:unknown;dispatchId:string;idempotencyKey:string;route:VerifiedSupplierDeliveryRoute;orderSnapshot:PurchaseOrder;signal?:AbortSignal}):Promise<PurchaseOrderDeliveryResult>;
 }
-const verifiedReceipt=(v:unknown,c:ProcurementDispatchChannel):v is PurchaseOrderDispatchReceipt=>{
+const verifiedReceipt=(v:unknown,c:ProcurementDispatchChannel,expectedIdentity:string):v is PurchaseOrderDispatchReceipt=>{
  if(!v||typeof v!=="object")return false;const r=v as Record<string,unknown>;
  return typeof r.providerMessageId==="string"&&!!r.providerMessageId.trim()&&typeof r.acceptedAt==="string"&&Number.isFinite(Date.parse(r.acceptedAt))&&r.channel===c&&
- typeof r.providerIdentity==="string"&&!!r.providerIdentity.trim()&&typeof r.verificationMethod==="string"&&!!r.verificationMethod.trim()&&
+ typeof r.providerIdentity==="string"&&r.providerIdentity.trim()===expectedIdentity&&typeof r.verificationMethod==="string"&&!!r.verificationMethod.trim()&&
  typeof r.evidenceReference==="string"&&!!r.evidenceReference.trim()&&typeof r.verifiedAt==="string"&&Number.isFinite(Date.parse(r.verifiedAt))&&Date.parse(r.verifiedAt)>=Date.parse(r.acceptedAt);
 };
 /** Generic boundary. Provider-specific transport and verifier are deployment-supplied. */
@@ -31,7 +31,7 @@ export class ResolvedPurchaseOrderDeliveryProvider implements PurchaseOrderDeliv
  constructor(readonly channel:ProcurementDispatchChannel,private readonly credentials:PurchaseOrderProviderCredentialResolver,private readonly transport:PurchaseOrderProviderTransport,private readonly verifier:PurchaseOrderProviderReceiptVerifier){}
  async deliver(input:Parameters<PurchaseOrderDeliveryProvider["deliver"]>[0]):Promise<PurchaseOrderDeliveryResult>{
   const{route,orderSnapshot}=input,valid=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-  if(!input.dispatchId.trim()||!input.idempotencyKey.trim()||!valid.test(route.providerConfigRef)||!valid.test(route.routeId)||route.channel!==this.channel||route.routeId!==input.route.routeId||!route.active||route.supplierId!==orderSnapshot.supplierId||!orderSnapshot.id.trim()||!orderSnapshot.ownerId.trim()||!orderSnapshot.projectId.trim()||orderSnapshot.status!=="approved_pending_dispatch")return{outcome:"rejected_before_send",errorCode:"INVALID_PURCHASE_ORDER_ROUTE_OR_SNAPSHOT"};
+  if(!input.dispatchId.trim()||!input.idempotencyKey.trim()||!valid.test(route.providerConfigRef)||!valid.test(route.routeId)||!route.providerIdentity?.trim()||route.channel!==this.channel||route.routeId!==input.route.routeId||!route.active||route.supplierId!==orderSnapshot.supplierId||!orderSnapshot.id.trim()||!orderSnapshot.ownerId.trim()||!orderSnapshot.projectId.trim()||orderSnapshot.status!=="approved_pending_dispatch")return{outcome:"rejected_before_send",errorCode:"INVALID_PURCHASE_ORDER_ROUTE_OR_SNAPSHOT"};
   if(input.signal?.aborted)return{outcome:"unknown",errorCode:"DELIVERY_ABORTED"};
   const creds=await awaitWithAbort(this.credentials.resolve({ownerId:orderSnapshot.ownerId,projectId:orderSnapshot.projectId,supplierId:orderSnapshot.supplierId,routeId:route.routeId,channel:this.channel,providerConfigRef:route.providerConfigRef,signal:input.signal}),input.signal);
   if(!("value"in creds)||input.signal?.aborted)return{outcome:"unknown",errorCode:"DELIVERY_ABORTED"};
@@ -42,7 +42,7 @@ export class ResolvedPurchaseOrderDeliveryProvider implements PurchaseOrderDeliv
    const checked=await awaitWithAbort(this.verifier.verify({response:sent.value,dispatchId:input.dispatchId,idempotencyKey:input.idempotencyKey,route,orderSnapshot,signal:input.signal}),input.signal);
    if(!("value"in checked)||input.signal?.aborted)return{outcome:"unknown",errorCode:"RECEIPT_VERIFICATION_ABORTED"};
    const result=checked.value;if(!result||typeof result!=="object")return{outcome:"unknown",errorCode:"INVALID_RECEIPT_VERIFICATION_RESULT"};
-   if(result.outcome==="accepted")return verifiedReceipt(result.receipt,this.channel)?result:{outcome:"unknown",errorCode:"UNVERIFIED_PROVIDER_RECEIPT"};
+   if(result.outcome==="accepted")return verifiedReceipt(result.receipt,this.channel,route.providerIdentity!)?result:{outcome:"unknown",errorCode:"UNVERIFIED_PROVIDER_RECEIPT"};
    if((result.outcome==="unknown"||result.outcome==="rejected_before_send")&&typeof result.errorCode==="string"&&!!result.errorCode.trim())return result;
    return{outcome:"unknown",errorCode:"INVALID_RECEIPT_VERIFICATION_RESULT"};
   }catch{return{outcome:"unknown",errorCode:"PROVIDER_RECEIPT_VERIFICATION_FAILED"};}

@@ -2,7 +2,7 @@ import{describe,expect,it,vi}from"vitest";
 import type{PurchaseOrder}from"@/domain/market/PurchaseOrder";
 import type{VerifiedSupplierDeliveryRoute}from"@/application/ports/ProcurementDispatchRepository";
 import{ResolvedPurchaseOrderDeliveryProvider}from"./ResolvedPurchaseOrderDeliveryProvider";
-const route:VerifiedSupplierDeliveryRoute={supplierId:"supplier-1",routeId:"route-1",channel:"edi",verifiedAt:"2026-12-26T10:00:00Z",validUntil:null,active:true,providerConfigRef:"supplier-1.edi.production"};
+const route:VerifiedSupplierDeliveryRoute={supplierId:"supplier-1",routeId:"route-1",channel:"edi",providerIdentity:"supplier.example",verifiedAt:"2026-12-26T10:00:00Z",validUntil:null,active:true,providerConfigRef:"supplier-1.edi.production"};
 const order:PurchaseOrder={id:"po-1",ownerId:"owner-1",projectId:"project-1",rfqId:"rfq-1",quoteId:"quote-1",supplierId:"supplier-1",currency:"EUR",status:"approved_pending_dispatch",approvedAt:"2026-12-26T10:30:00Z",approvedBy:"buyer-1",approvalRationale:"Human approval after commercial review.",rfqSnapshot:{}as PurchaseOrder["rfqSnapshot"],quoteSnapshot:{}as PurchaseOrder["quoteSnapshot"],assessmentSnapshot:{}as PurchaseOrder["assessmentSnapshot"]};
 const input={dispatchId:"dispatch-1",idempotencyKey:"po-1",route,orderSnapshot:order},raw={status:"accepted",body:"raw"};
 const accepted={outcome:"accepted"as const,receipt:{providerMessageId:"receipt-1",acceptedAt:"2026-12-26T11:00:00Z",channel:"edi"as const,providerIdentity:"supplier.example",verificationMethod:"signed-edi-ack",evidenceReference:"sha256:0123456789abcdef",verifiedAt:"2026-12-26T11:00:01Z"}};
