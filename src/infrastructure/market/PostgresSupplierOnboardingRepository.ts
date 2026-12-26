@@ -84,14 +84,19 @@ export class PostgresSupplierOnboardingRepository implements SupplierOnboardingR
 
   async listOwn(applicantUserId: string): Promise<SupplierOnboardingApplication[]> {
     if (!applicantUserId.trim()) throw new Error("Applicant identity is required");
-    const result = await this.pool.query<Row>(
-      `SELECT application_id,legal_name,registration_number,country_code,website,contact_email,
-              status,submitted_at,reviewed_at,review_reason
-         FROM buildverse_supplier_onboarding_applications
-        WHERE applicant_user_id=$1
-        ORDER BY submitted_at DESC,application_id DESC`,
-      [applicantUserId],
-    );
-    return result.rows.map(fromRow);
+    const client = await this.pool.connect();
+    try {
+      const result = await client.query<Row>(
+        `SELECT application_id,legal_name,registration_number,country_code,website,contact_email,
+                status,submitted_at,reviewed_at,review_reason
+           FROM buildverse_supplier_onboarding_applications
+          WHERE applicant_user_id=$1
+          ORDER BY submitted_at DESC,application_id DESC`,
+        [applicantUserId],
+      );
+      return result.rows.map(fromRow);
+    } finally {
+      client.release();
+    }
   }
 }
