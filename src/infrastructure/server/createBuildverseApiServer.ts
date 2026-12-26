@@ -12,6 +12,9 @@ import { PostgresSupplierOnboardingRepository } from "../market/PostgresSupplier
 import { createSupplierOnboardingRequestHandler } from "./createSupplierOnboardingRequestHandler";
 import { createSupplierOnboardingReviewRequestHandler } from "./createSupplierOnboardingReviewRequestHandler";
 import type { SupplierOnboardingReviewerAuthorizer } from "./SupplierOnboardingReviewerAuthorizer";
+import type { SupplierLegalVerificationAuthorizer, SupplierLegalVerificationProvider } from "@/application/ports/SupplierLegalVerification";
+import { PostgresSupplierLegalVerificationRepository } from "../market/PostgresSupplierLegalVerificationRepository";
+import { createSupplierLegalVerificationRequestHandler } from "./createSupplierLegalVerificationRequestHandler";
 import { createProjectRequestHandler } from "./createProjectRequestHandler";
 import { createMarketRequestHandler } from "./createMarketRequestHandler";
 import { createBimMarketDecisionRequestHandler } from "./createBimMarketDecisionRequestHandler";
@@ -34,6 +37,8 @@ export interface CreateBuildverseApiServerOptions {
   maxAuthAttempts?: number; authRateWindowSeconds?: number; maxSourceBytes?: number;
   stroymaxProvider?: StroyMaxChatCompletionProvider | null;
   supplierOnboardingReviewer?: SupplierOnboardingReviewerAuthorizer;
+  supplierLegalVerificationAuthorizer?: SupplierLegalVerificationAuthorizer;
+  supplierLegalVerificationProvider?: SupplierLegalVerificationProvider;
 }
 const sha256Hex = async (value: string): Promise<string> => {
   if (!globalThis.crypto?.subtle) throw new Error("Web Crypto SHA-256 is required by the BUILDVERSE API runtime");
@@ -65,9 +70,12 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const purchaseOrders = new PostgresPurchaseOrderRepository(options.pool);
   const purchaseOrderDispatches = new PostgresPurchaseOrderDispatchRepository(options.pool);
   const supplierOnboarding = new PostgresSupplierOnboardingRepository(options.pool);
+  const supplierLegalVerification = new PostgresSupplierLegalVerificationRepository(options.pool);
+  const legalVerificationConfigured = Boolean(options.supplierLegalVerificationAuthorizer && options.supplierLegalVerificationProvider);
+  const supplierLegalVerificationHandler = legalVerificationConfigured ? createSupplierLegalVerificationRequestHandler({ authorizer: options.supplierLegalVerificationAuthorizer!, provider: options.supplierLegalVerificationProvider!, repository: supplierLegalVerification, createId: undefined }) : undefined;
   const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
-  const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market, supplierOnboarding: createSupplierOnboardingRequestHandler({ authenticator: bimAuthenticator, repository: supplierOnboarding, now: options.now }), supplierOnboardingReview: options.supplierOnboardingReviewer ? createSupplierOnboardingReviewRequestHandler({ authorizer: options.supplierOnboardingReviewer, repository: supplierOnboarding, now: options.now }) : undefined });
+  const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market, supplierOnboarding: createSupplierOnboardingRequestHandler({ authenticator: bimAuthenticator, repository: supplierOnboarding, now: options.now }), supplierOnboardingReview: options.supplierOnboardingReviewer ? createSupplierOnboardingReviewRequestHandler({ authorizer: options.supplierOnboardingReviewer, repository: supplierOnboarding, now: options.now }) : undefined, supplierLegalVerification: supplierLegalVerificationHandler });
   const stroymaxHandler = createStroyMaxRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, market, provider: options.stroymaxProvider ?? null, now: options.now });
   const marketDecisionsHandler = createBimMarketDecisionRequestHandler({
     authenticator: bimAuthenticator, pool: options.pool, market,
@@ -78,6 +86,6 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   return {
     handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, stroymax: stroymaxHandler }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
-    bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches, supplierOnboarding,
+    bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches, supplierOnboarding, supplierLegalVerification,
   };
 };
