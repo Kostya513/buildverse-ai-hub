@@ -44,3 +44,10 @@ The earlier `buildverse_market_supplier_memberships` table used roles `owner`, `
 The migration `20261226_026_unify_supplier_membership_authority` designates the earlier table as legacy. It deliberately does not copy rows into the organization table: doing so would invent grant provenance and could silently grant organization-level privileges. Supplier mutations must consult only the organization-membership table. Legacy rows remain preserved for controlled reconciliation; until an authorized, evidence-backed migration or re-approval exists, they do not confer new organization permissions.
 
 Offer revocation requires an active `owner` or `admin` organization membership. The legacy `manager` role is not automatically promoted to `admin`, and `catalogue_editor` is not automatically promoted to `operator`.
+
+ 
+## Independent legal-entity verification (migration 028)
+
+Legal-entity verification is separate from application approval and delivery-route identity verification. Migration `20261226_028_supplier_legal_verification_evidence` introduces immutable source-attributed checks, evidence digests, validity windows, and a dedicated audit stream. A supplier's `verification_status='verified'` is constrained to an exact matching successful evidence record. Legacy verified flags without evidence are downgraded to `pending`; this is intentionally fail-closed.
+
+The schema is only an evidence foundation. It does not claim that a government registry, commercial registry, or other authoritative source has been queried. A production verifier must be a deployment-provided adapter that authenticates to an appropriate jurisdiction-specific source, verifies the exact legal name/country/registration number, preserves attributable evidence, and fails closed on unavailable, ambiguous, expired, or mismatched results. Client-supplied evidence references and status values are never sufficient. Rechecks and revocation must be implemented as audited server operations before this workflow is production-enabled.

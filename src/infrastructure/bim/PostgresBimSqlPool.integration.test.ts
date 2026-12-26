@@ -55,6 +55,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261226_025_supplier_onboarding_submission_audit.sql",
     "20261226_026_unify_supplier_membership_authority.sql",
     "20261226_027_supplier_onboarding_trusted_review.sql",
+    "20261226_028_supplier_legal_verification_evidence.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -109,11 +110,50 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261226_025_supplier_onboarding_submission_audit",
       "20261226_026_unify_supplier_membership_authority",
       "20261226_027_supplier_onboarding_trusted_review",
+      "20261226_028_supplier_legal_verification_evidence",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(26);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(27);
   });
 
+
+
+  it("requires exact independent legal evidence before a supplier can be marked verified", async () => {
+    const suffix=randomUUID(),supplierId="legal-evidence-supplier-"+suffix;
+    try {
+      await pool!.query(
+        `INSERT INTO buildverse_market_suppliers(id,legal_name,display_name,country_code,verification_status)
+         VALUES($1,'Evidence Supplier GmbH','Evidence Supplier','DE','pending')`,[supplierId],
+      );
+      await expect(pool!.query(
+        "UPDATE buildverse_market_suppliers SET verification_status='verified' WHERE id=$1",[supplierId],
+      )).rejects.toThrow();
+      const verificationId="legal-verification-"+suffix,checkedAt=new Date(),validUntil=new Date(checkedAt.getTime()+86400000);
+      await pool!.query(
+        `INSERT INTO buildverse_supplier_legal_verifications
+          (verification_id,supplier_id,country_code,legal_name_checked,registration_number_checked,
+           source_system,source_record_reference,verification_method,result,evidence_reference,
+           evidence_sha256,verified_by_system,checked_at,valid_until)
+         VALUES($1,$2,'DE','Evidence Supplier GmbH',$3,'authoritative-registry',
+           'registry-record-123','registry-api-v1','verified','evidence://record/123',$4,
+           'deployment-registry-verifier', $5,$6)`,
+        [verificationId,supplierId,"HRB-123456","a".repeat(64),checkedAt,validUntil],
+      );
+      await pool!.query(
+        `UPDATE buildverse_market_suppliers
+            SET verification_status='verified',legal_verification_id=$2,
+                legal_verification_result='verified',legal_verification_source='authoritative-registry',
+                legal_verification_checked_at=$3,legal_verification_valid_until=$4
+          WHERE id=$1`,[supplierId,verificationId,checkedAt,validUntil],
+      );
+      const saved=await pool!.query<{verification_status:string;legal_verification_id:string}>(
+        "SELECT verification_status,legal_verification_id FROM buildverse_market_suppliers WHERE id=$1",[supplierId],
+      );
+      expect(saved.rows[0]).toEqual({verification_status:"verified",legal_verification_id:verificationId});
+    } finally {
+      await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
+    }
+  });
 
   it("persists supplier applications with server identity, idempotency and isolated audit", async () => {
     const suffix = randomUUID();
