@@ -1134,6 +1134,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
           WHERE supplier_id=$1`,
         [supplierId],
       );
+      await pool!.query(
+        `UPDATE buildverse_supplier_delivery_routes
+            SET provider_identity=NULL,identity_verification_id=NULL,identity_verified_at=NULL,
+                identity_verification_method=NULL,identity_evidence_reference=NULL,identity_verified_by_system=NULL
+          WHERE supplier_id=$1`,
+        [supplierId],
+      );
       await pool!.query("DELETE FROM buildverse_supplier_route_identity_verifications WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
