@@ -1259,6 +1259,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         ownerId, projectId, requestedBy: ownerId, requestedAt: new Date(base + 4000).toISOString(),
         purchaseOrderId: order.id, routeId: orderRouteId,
       };
+      const queuedDispatch = await orderDispatches.enqueue(dispatchCommand);
+      expect(queuedDispatch).toMatchObject({
+        dispatchId: dispatchCommand.dispatchId, purchaseOrderId: order.id,
+        supplierId, routeId: orderRouteId, channel: "supplier_portal", state: "queued",
+        orderSnapshot: { id: order.id, status: "approved_pending_dispatch" },
+        routeSnapshot: { routeId: orderRouteId, supplierId, channel: "supplier_portal", active: true },
+      });
       const listedDispatches = await orderDispatches.listForProject({ ownerId, projectId, actorId: ownerId });
       expect(listedDispatches).toMatchObject([{
         dispatchId: dispatchCommand.dispatchId, purchaseOrderId: order.id,
@@ -1267,13 +1274,6 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await expect(orderDispatches.listForProject({
         ownerId, projectId, actorId: `unauthorized-${suffix}`,
       })).rejects.toThrow("Forbidden: active project membership required");
-      const queuedDispatch = await orderDispatches.enqueue(dispatchCommand);
-      expect(queuedDispatch).toMatchObject({
-        dispatchId: dispatchCommand.dispatchId, purchaseOrderId: order.id,
-        supplierId, routeId: orderRouteId, channel: "supplier_portal", state: "queued",
-        orderSnapshot: { id: order.id, status: "approved_pending_dispatch" },
-        routeSnapshot: { routeId: orderRouteId, supplierId, channel: "supplier_portal", active: true },
-      });
       const replayedDispatch = await orderDispatches.enqueue({
         ...dispatchCommand, dispatchId: `different-retry-id-${suffix}`,
         requestedAt: new Date(base + 5000).toISOString(),
