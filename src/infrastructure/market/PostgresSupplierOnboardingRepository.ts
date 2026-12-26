@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   SupplierOnboardingApplication, SupplierOnboardingApplicationInput,
   SupplierOnboardingRepository, SupplierOnboardingSubmissionResult,
+  SupplierOnboardingReviewInput, SupplierOnboardingReviewResult,
 } from "@/application/ports/SupplierOnboardingRepository";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 
@@ -21,9 +22,10 @@ const fromRow = (row: Row): SupplierOnboardingApplication => ({
   submittedAt: iso(row.submitted_at),
   reviewedAt: row.reviewed_at == null ? null : iso(row.reviewed_at),
   reviewReason: row.review_reason == null ? null : String(row.review_reason),
+  supplierId: row.supplier_id == null ? null : String(row.supplier_id),
 });
 
-/** Persists untrusted supplier applications; this repository cannot approve or provision suppliers. */
+/** Persists applications and executes decisions for server-authorized reviewer identities. */
 export class PostgresSupplierOnboardingRepository implements SupplierOnboardingRepository {
   constructor(private readonly pool: BimSqlPool) {}
 
@@ -82,13 +84,48 @@ export class PostgresSupplierOnboardingRepository implements SupplierOnboardingR
     } finally { client.release(); }
   }
 
+
+  async review(input: SupplierOnboardingReviewInput): Promise<SupplierOnboardingReviewResult> {
+    if (!input.applicationId.trim() || !input.reviewerUserId.trim() || !input.idempotencyKey.trim() ||
+        input.idempotencyKey.length > 128 || !/^[a-f0-9]{64}$/.test(input.payloadSha256) ||
+        !input.reason.trim() || input.reason.trim().length > 2000) throw new Error("Supplier application review input is invalid");
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["supplier-review:"+input.reviewerUserId+":"+input.idempotencyKey]);
+      const replay=await client.query<Row>(`SELECT application_id,payload_sha256 FROM buildverse_supplier_onboarding_audit_events WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,[input.reviewerUserId,input.idempotencyKey]);
+      if(replay.rows[0]){
+        if(String(replay.rows[0].application_id)!==input.applicationId||String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Supplier review idempotency key was reused with a different payload");
+        const existing=await client.query<Row>("SELECT * FROM buildverse_supplier_onboarding_applications WHERE application_id=$1",[input.applicationId]);
+        if(!existing.rows[0])throw new Error("Supplier application review target was not found");
+        await client.query("COMMIT");return{application:fromRow(existing.rows[0]) as SupplierOnboardingReviewResult["application"],replayed:true};
+      }
+      const selected=await client.query<Row>("SELECT * FROM buildverse_supplier_onboarding_applications WHERE application_id=$1 FOR UPDATE",[input.applicationId]);
+      const app=selected.rows[0];if(!app)throw new Error("Supplier application review target was not found");
+      if(String(app.applicant_user_id)===input.reviewerUserId)throw new Error("Supplier applicant cannot review their own application");
+      if(!["submitted","under_review"].includes(String(app.status)))throw new Error("Supplier application review conflict: application is no longer reviewable");
+      let supplierId:string|null=null;
+      if(input.decision==="approve"){
+        supplierId=input.supplierId;
+        await client.query(`INSERT INTO buildverse_market_suppliers(id,legal_name,display_name,country_code,website,verification_status,registration_number) VALUES($1,$2,$2,$3,$4,'pending',$5)`,[supplierId,app.legal_name,app.country_code,app.website,app.registration_number]);
+        await client.query(`INSERT INTO buildverse_supplier_organization_memberships(supplier_id,user_id,role,status,granted_by) VALUES($1,$2,'owner','active',$3)`,[supplierId,app.applicant_user_id,input.reviewerUserId]);
+      }
+      const status=input.decision==="approve"?"approved":"rejected";
+      const updated=await client.query<Row>(`UPDATE buildverse_supplier_onboarding_applications SET status=$2,supplier_id=$3,reviewed_at=$4,reviewed_by=$5,review_reason=$6 WHERE application_id=$1 RETURNING *`,[input.applicationId,status,supplierId,input.reviewedAt,input.reviewerUserId,input.reason.trim()]);
+      const action=input.decision==="approve"?"application.approved":"application.rejected";
+      await client.query(`INSERT INTO buildverse_supplier_onboarding_audit_events(application_id,actor_user_id,action,details,idempotency_key,payload_sha256) VALUES($1,$2,$3,$4::jsonb,$5,$6)`,[input.applicationId,input.reviewerUserId,action,JSON.stringify({decision:input.decision,reason:input.reason.trim(),supplierId,supplierVerificationStatus:supplierId?"pending":null,initialMembershipRole:supplierId?"owner":null}),input.idempotencyKey,input.payloadSha256]);
+      await client.query("COMMIT");return{application:fromRow(updated.rows[0]) as SupplierOnboardingReviewResult["application"],replayed:false};
+    }catch(error){try{await client.query("ROLLBACK");}catch{/* preserve original */}if(error&&typeof error==="object"&&"code" in error&&error.code==="23505")throw new Error("Supplier application review conflict: legal identity or ownership already exists");throw error;}
+    finally{client.release();}
+  }
+
   async listOwn(applicantUserId: string): Promise<SupplierOnboardingApplication[]> {
     if (!applicantUserId.trim()) throw new Error("Applicant identity is required");
     const client = await this.pool.connect();
     try {
       const result = await client.query<Row>(
         `SELECT application_id,legal_name,registration_number,country_code,website,contact_email,
-                status,submitted_at,reviewed_at,review_reason
+                status,submitted_at,reviewed_at,review_reason,supplier_id
            FROM buildverse_supplier_onboarding_applications
           WHERE applicant_user_id=$1
           ORDER BY submitted_at DESC,application_id DESC`,

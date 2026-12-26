@@ -26,6 +26,7 @@ export interface MarketRequestHandlerOptions {
   authenticator: BimSessionAuthenticator;
   market: ConstructionMarketRepository;
   supplierOnboarding?: BuildverseApiRouteHandler;
+  supplierOnboardingReview?: BuildverseApiRouteHandler;
 }
 
 /** Authenticated HTTP boundary for the single shared BUILDVERSE construction market. */
@@ -35,6 +36,11 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
     const path = url.pathname;
     if (path !== "/api/v1/market" && !path.startsWith("/api/v1/market/")) {
       return json({ code: "MARKET_ROUTE_NOT_FOUND" }, 404);
+    }
+
+    if (path.startsWith("/api/v1/market/supplier-onboarding/applications/") && path.endsWith("/review")) {
+      if (options.supplierOnboardingReview) return options.supplierOnboardingReview(request);
+      return json({ code: "SUPPLIER_REVIEW_NOT_CONFIGURED" },503);
     }
 
     if (path === "/api/v1/market/supplier-onboarding/applications") {

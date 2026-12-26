@@ -20,6 +20,7 @@ export interface SupplierOnboardingApplication {
   submittedAt: string;
   reviewedAt: string | null;
   reviewReason: string | null;
+  supplierId?: string | null;
 }
 export interface SupplierOnboardingSubmissionResult {
   application: SupplierOnboardingApplication;
@@ -28,4 +29,12 @@ export interface SupplierOnboardingSubmissionResult {
 export interface SupplierOnboardingRepository {
   submit(input: SupplierOnboardingApplicationInput): Promise<SupplierOnboardingSubmissionResult>;
   listOwn(applicantUserId: string): Promise<SupplierOnboardingApplication[]>;
+  review(input: SupplierOnboardingReviewInput): Promise<SupplierOnboardingReviewResult>;
+}
+export interface SupplierOnboardingReviewInput {
+  applicationId: string; reviewerUserId: string; decision: "approve" | "reject";
+  reason: string; idempotencyKey: string; payloadSha256: string; supplierId: string; reviewedAt: string;
+}
+export interface SupplierOnboardingReviewResult {
+  application: SupplierOnboardingApplication & { supplierId: string | null }; replayed: boolean;
 }

@@ -54,6 +54,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261226_024_supplier_onboarding_integrity_hardening.sql",
     "20261226_025_supplier_onboarding_submission_audit.sql",
     "20261226_026_unify_supplier_membership_authority.sql",
+    "20261226_027_supplier_onboarding_trusted_review.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -107,9 +108,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261226_024_supplier_onboarding_integrity_hardening",
       "20261226_025_supplier_onboarding_submission_audit",
       "20261226_026_unify_supplier_membership_authority",
+      "20261226_027_supplier_onboarding_trusted_review",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(25);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(26);
   });
 
 
@@ -154,6 +156,24 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_supplier_onboarding_audit_events WHERE application_id=$1",[input.applicationId]);
       await pool!.query("DELETE FROM buildverse_supplier_onboarding_applications WHERE application_id=$1",[input.applicationId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2)",[userId,otherUserId]);
+    }
+  });
+
+  it("atomically approves supplier applications, grants the applicant owner membership and preserves pending verification",async()=>{
+    const suffix=randomUUID(),applicant="supplier-review-applicant-"+suffix,reviewer="supplier-reviewer-"+suffix,applicationId="supplier-review-application-"+suffix,registrationNumber="REG-"+suffix,reason="Legal documents reviewed by authorized onboarding staff.",repository=new PostgresSupplierOnboardingRepository(pool!);
+    try{
+      for(const [id,email] of [[applicant,suffix+"@applicant.test"],[reviewer,suffix+"@reviewer.test"]] as const)await pool!.query("INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active')",[id,email,"a".repeat(64)]);
+      await repository.submit({applicationId,applicantUserId:applicant,idempotencyKey:"submit-"+suffix,legalName:"Reviewed Supplier GmbH",registrationNumber,countryCode:"DE",website:"https://supplier.example",contactEmail:"contact@supplier.example",submittedAt:new Date().toISOString()});
+      const payloadSha256=createHash("sha256").update(JSON.stringify({applicationId,decision:"approve",reason})).digest("hex"),input={applicationId,reviewerUserId:reviewer,decision:"approve" as const,reason,idempotencyKey:"approve-"+suffix,payloadSha256,supplierId:"supplier-"+suffix,reviewedAt:new Date().toISOString()};
+      const approved=await repository.review(input);expect(approved.replayed).toBe(false);expect(approved.application).toMatchObject({status:"approved",supplierId:input.supplierId,reviewReason:reason});
+      const supplier=await pool!.query<{verification_status:string;registration_number:string}>("SELECT verification_status,registration_number FROM buildverse_market_suppliers WHERE id=$1",[input.supplierId]);expect(supplier.rows[0]).toEqual({verification_status:"pending",registration_number:registrationNumber});
+      const membership=await pool!.query<{role:string;granted_by:string;status:string}>("SELECT role,granted_by,status FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1 AND user_id=$2",[input.supplierId,applicant]);expect(membership.rows[0]).toEqual({role:"owner",granted_by:reviewer,status:"active"});
+      expect((await repository.review(input)).replayed).toBe(true);
+      const changed="Changed evidence";await expect(repository.review({...input,reason:changed,payloadSha256:createHash("sha256").update(JSON.stringify({applicationId,decision:"approve",reason:changed})).digest("hex")})).rejects.toThrow(/idempotency key was reused with a different payload/i);
+      await expect(repository.review({...input,idempotencyKey:"second-"+suffix})).rejects.toThrow(/no longer reviewable/i);
+      const audit=await pool!.query<{action:string;actor_user_id:string}>("SELECT action,actor_user_id FROM buildverse_supplier_onboarding_audit_events WHERE application_id=$1 ORDER BY event_id",[applicationId]);expect(audit.rows.map(x=>x.action)).toEqual(["application.submitted","application.approved"]);expect(audit.rows[1].actor_user_id).toBe(reviewer);
+    }finally{
+      await pool!.query("DELETE FROM buildverse_supplier_onboarding_audit_events WHERE application_id=$1",[applicationId]);await pool!.query("DELETE FROM buildverse_supplier_onboarding_applications WHERE application_id=$1",[applicationId]);await pool!.query("DELETE FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1",["supplier-"+suffix]);await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",["supplier-"+suffix]);await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2)",[applicant,reviewer]);
     }
   });
 
