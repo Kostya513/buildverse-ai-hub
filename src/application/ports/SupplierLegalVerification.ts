@@ -24,6 +24,9 @@ export interface SupplierLegalVerificationAuthorizer {
 }
 export interface SupplierLegalVerificationRepository {
   getIdentity(supplierId: string): Promise<SupplierLegalIdentity | null>;
+  findByIdempotency(input: {
+    actorUserId: string; supplierId: string; idempotencyKey: string; payloadSha256: string;
+  }): Promise<{ verificationId: string; result: SupplierLegalVerificationResult["result"] } | null>;
   record(input: SupplierLegalVerificationResult & {
     supplierId: string; expectedIdentity: SupplierLegalIdentity;
     actorUserId: string; verificationId: string; idempotencyKey: string; payloadSha256: string;

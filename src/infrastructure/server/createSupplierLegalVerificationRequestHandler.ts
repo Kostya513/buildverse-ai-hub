@@ -22,14 +22,18 @@ export const createSupplierLegalVerificationRequestHandler=(options:{
   if(!actor?.actorUserId?.trim())return json({code:"SUPPLIER_LEGAL_VERIFICATION_FORBIDDEN"},403);
   const key=request.headers.get("idempotency-key")?.trim()??"";
   if(!key||key.length>128)return json({code:"IDEMPOTENCY_KEY_REQUIRED"},400);
-  const supplierId=decodeURIComponent(match[1]);
+  let supplierId:string;
+  try { supplierId=decodeURIComponent(match[1]); } catch { return json({code:"INVALID_SUPPLIER_ID"},400); }
   try{
    const identity=await options.repository.getIdentity(supplierId);
    if(!identity)return json({code:"SUPPLIER_NOT_FOUND"},404);
+   // Fingerprint the requested operation, not the provider's time-varying response.
+   const payloadSha256=createHash("sha256").update(JSON.stringify({supplierId,identity})).digest("hex");
+   const replay=await options.repository.findByIdempotency({actorUserId:actor.actorUserId,supplierId,idempotencyKey:key,payloadSha256});
+   if(replay)return json({supplierId,...replay,replayed:true},200);
    const result=await options.provider.verify(identity);
    if(!validResult(result))return json({code:"SUPPLIER_LEGAL_VERIFIER_INVALID_RESPONSE"},502);
-   if(result.checkedAt && Date.parse(result.checkedAt)>Date.now()+300000)return json({code:"SUPPLIER_LEGAL_VERIFIER_INVALID_RESPONSE"},502);
-   const payloadSha256=createHash("sha256").update(JSON.stringify({supplierId,identity,result})).digest("hex");
+   if(Date.parse(result.checkedAt)>Date.now()+300000)return json({code:"SUPPLIER_LEGAL_VERIFIER_INVALID_RESPONSE"},502);
    const saved=await options.repository.record({...result,supplierId,expectedIdentity:identity,actorUserId:actor.actorUserId,
     verificationId:createId(),idempotencyKey:key,payloadSha256});
    return json({supplierId,...saved},saved.replayed?200:201);

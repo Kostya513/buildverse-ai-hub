@@ -17,6 +17,31 @@ export class PostgresSupplierLegalVerificationRepository implements SupplierLega
       return result.rows[0] ? identityFromRow(result.rows[0]) : null;
     } finally { client.release(); }
   }
+  async findByIdempotency(input: {
+    actorUserId: string; supplierId: string; idempotencyKey: string; payloadSha256: string;
+  }): Promise<{ verificationId: string; result: SupplierLegalVerificationResult["result"] } | null> {
+    const client = await this.pool.connect();
+    try {
+      const replay = await client.query<Row>(
+        `SELECT a.verification_id,a.details,v.result
+           FROM buildverse_supplier_legal_verification_audit_events a
+           JOIN buildverse_supplier_legal_verifications v ON v.verification_id=a.verification_id
+          WHERE a.actor_user_id=$1 AND a.idempotency_key=$2
+          LIMIT 1`,
+        [input.actorUserId,input.idempotencyKey],
+      );
+      if (!replay.rows[0]) return null;
+      const details = replay.rows[0].details as Record<string, unknown>;
+      if (String(details.payloadSha256 ?? "") !== input.payloadSha256 ||
+          String(details.supplierId ?? "") !== input.supplierId) {
+        throw new Error("Supplier legal verification idempotency conflict");
+      }
+      return {
+        verificationId: String(replay.rows[0].verification_id),
+        result: String(replay.rows[0].result) as SupplierLegalVerificationResult["result"],
+      };
+    } finally { client.release(); }
+  }
   async record(input: SupplierLegalVerificationResult & {
     supplierId: string; expectedIdentity: SupplierLegalIdentity; actorUserId: string;
     verificationId: string; idempotencyKey: string; payloadSha256: string;
