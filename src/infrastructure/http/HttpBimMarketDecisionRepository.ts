@@ -114,6 +114,17 @@ export class HttpBimMarketDecisionRepository {
     return result.orders;
   }
 
+  async listPurchaseOrderDispatches(projectId: string) {
+    const params = new URLSearchParams({ projectId });
+    const result = await this.request<{ dispatches: Array<{
+      dispatchId: string; purchaseOrderId: string; supplierId: string; routeId: string;
+      channel: "supplier_portal" | "email_gateway" | "edi";
+      state: "queued" | "processing" | "delivery_unknown" | "delivered" | "permanent_failed";
+      requestedAt: string;
+    }> }>(`/purchase-orders/dispatches?${params}`);
+    return result.dispatches;
+  }
+
   async listPurchaseOrderDeliveryRoutes(projectId: string, purchaseOrderId: string): Promise<PurchaseOrderDeliveryRouteOption[]> {
     const params = new URLSearchParams({ projectId });
     const result = await this.request<{ routes: PurchaseOrderDeliveryRouteOption[] }>(

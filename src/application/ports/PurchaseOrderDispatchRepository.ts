@@ -23,4 +23,5 @@ export interface PurchaseOrderDispatchRecord extends PurchaseOrderDispatchComman
 /** Durable outbox for an approved purchase order; enqueue is not supplier acceptance. */
 export interface PurchaseOrderDispatchRepository {
   enqueue(command: PurchaseOrderDispatchCommand): Promise<PurchaseOrderDispatchRecord>;
+  listForProject(input: { ownerId: string; projectId: string; actorId: string }): Promise<PurchaseOrderDispatchRecord[]>;
 }

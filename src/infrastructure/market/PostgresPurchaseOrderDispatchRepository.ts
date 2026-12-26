@@ -175,4 +175,27 @@ export class PostgresPurchaseOrderDispatchRepository implements PurchaseOrderDis
       client.release();
     }
   }
+
+  async listForProject(input: { ownerId: string; projectId: string; actorId: string }): Promise<PurchaseOrderDispatchRecord[]> {
+    const client = await this.pool.connect();
+    try {
+      const access = await client.query<{ role: string }>(
+        `SELECT m.role FROM buildverse_project_memberships m
+          JOIN buildverse_projects p ON p.id=m.project_id AND p.owner_id=$2
+          JOIN buildverse_account_credentials a ON a.user_id=m.user_id AND a.status='active'
+         WHERE m.project_id=$1 AND m.user_id=$3 AND m.model_id IS NULL
+           AND m.revoked_at IS NULL AND m.role IN ('owner','admin','editor','viewer')
+         LIMIT 1`,
+        [input.projectId,input.ownerId,input.actorId],
+      );
+      if (!access.rows[0]) throw new Error("Forbidden: active project membership required");
+      const result = await client.query<Row>(
+        `SELECT * FROM buildverse_purchase_order_dispatch_outbox
+          WHERE owner_id=$1 AND project_id=$2
+          ORDER BY requested_at DESC,dispatch_id ASC`,
+        [input.ownerId,input.projectId],
+      );
+      return result.rows.map(recordFrom);
+    } finally { client.release(); }
+  }
 }

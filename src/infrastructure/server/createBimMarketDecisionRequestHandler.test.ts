@@ -46,7 +46,10 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
     getById: vi.fn(async () => null),
   };
   const purchaseOrders = { listForProject: vi.fn(async () => [{ id: "po-1", status: "approved_pending_dispatch" }]), approveFromQuote: vi.fn(async (value: unknown) => ({ id: "po-1", ...(value as object), status: "approved_pending_dispatch" })) };
-  const purchaseOrderDispatches = { enqueue: vi.fn(async (value: unknown) => ({ dispatchId: "po-dispatch-1", ...(value as object), state: "queued" })) };
+  const purchaseOrderDispatches = {
+    enqueue: vi.fn(async (value: unknown) => ({ dispatchId: "po-dispatch-1", ...(value as object), state: "queued" })),
+    listForProject: vi.fn(async () => []),
+  };
   const dispatchResolution = { submitApproval: vi.fn(async (value: unknown) => ({ status: "pending_second_approval", ...(value as object), resultingState: "delivery_unknown" })) };
   const handler = createBimMarketDecisionRequestHandler({
     authenticator, pool: pool as never, market: market as never,
@@ -357,6 +360,35 @@ describe("Purchase order approval API", () => {
     await expect(response.json()).resolves.toMatchObject({
       dispatched: false, order: { status: "approved_pending_dispatch" },
     });
+  });
+});
+
+describe("Purchase order dispatch listing API", () => {
+  it("lists persisted dispatch states using the server-derived project owner", async () => {
+    const h = harness();
+    h.purchaseOrderDispatches.listForProject.mockResolvedValue([{
+      dispatchId: "dispatch-1", purchaseOrderId: "po-1", supplierId: "supplier-1",
+      routeId: "route-1", channel: "supplier_portal", state: "queued", requestedAt: "2026-12-26T10:00:00.000Z",
+    } as never]);
+    const response = await h.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/dispatches?projectId=p1&ownerId=attacker",
+    ));
+    expect(response.status).toBe(200);
+    expect(h.purchaseOrderDispatches.listForProject).toHaveBeenCalledWith({
+      ownerId: "project-owner", projectId: "p1", actorId: "session-owner",
+    });
+    await expect(response.json()).resolves.toMatchObject({
+      dispatches: [{ dispatchId: "dispatch-1", purchaseOrderId: "po-1", state: "queued" }],
+    });
+  });
+
+  it("rejects anonymous dispatch status reads", async () => {
+    const h = harness(false);
+    const response = await h.handler(new Request(
+      "https://buildverse.test/api/v1/market/purchase-orders/dispatches?projectId=p1",
+    ));
+    expect(response.status).toBe(401);
+    expect(h.purchaseOrderDispatches.listForProject).not.toHaveBeenCalled();
   });
 });
 

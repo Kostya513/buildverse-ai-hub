@@ -177,6 +177,18 @@ describe("HttpBimMarketDecisionRepository", () => {
       expect.objectContaining({ credentials: "include", cache: "no-store" }));
   });
 
+  it("lists persisted purchase order dispatch states", async () => {
+    const dispatches = [{ dispatchId: "dispatch-1", purchaseOrderId: "po-1", supplierId: "supplier-1",
+      routeId: "route-1", channel: "supplier_portal", state: "queued", requestedAt: "2026-12-26T10:00:00.000Z" }];
+    const fetcher = vi.fn().mockResolvedValue(response({ dispatches }));
+    const repository = new HttpBimMarketDecisionRepository({ fetcher });
+    await expect(repository.listPurchaseOrderDispatches("project-1")).resolves.toEqual(dispatches);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/market/purchase-orders/dispatches?projectId=project-1",
+      expect.objectContaining({ credentials: "include", cache: "no-store" }),
+    );
+  });
+
   it("lists verified delivery routes for a saved purchase order", async () => {
     const routes = [{ routeId: "route-1", channel: "supplier_portal", verifiedAt: "2026-12-20T00:00:00.000Z", validUntil: null }];
     const fetcher = vi.fn().mockResolvedValue(response({ routes }));
