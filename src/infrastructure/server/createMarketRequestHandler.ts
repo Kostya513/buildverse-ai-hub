@@ -39,7 +39,7 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
       return json({ code: "MARKET_ROUTE_NOT_FOUND" }, 404);
     }
 
-    const legalVerificationMatch = path.match(/^\\/api\\/v1\\/market\\/suppliers\\/[^/]+\\/legal-verification$/);
+    const legalVerificationMatch = path.match(/^\/api\/v1\/market\/suppliers\/[^/]+\/legal-verification$/);
     if (legalVerificationMatch) {
       if (options.supplierLegalVerification) return options.supplierLegalVerification(request);
       return json({ code: "SUPPLIER_LEGAL_VERIFICATION_NOT_CONFIGURED" }, 503);
