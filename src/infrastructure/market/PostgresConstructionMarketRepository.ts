@@ -88,7 +88,7 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
     try { await c.query("BEGIN");
       const permission=await c.query<{supplier_id:string}>(`SELECT o.supplier_id FROM buildverse_market_offers o JOIN buildverse_supplier_organization_memberships m ON m.supplier_id=o.supplier_id
         WHERE o.id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin') AND m.status='active' AND o.publication_status='published' AND o.revoked_at IS NULL FOR UPDATE OF o,m`,[offerId,actorUserId]);
-      if(!permission.rows[0])throw new Error("Forbidden: active supplier owner or manager membership required");
+      if(!permission.rows[0])throw new Error("Forbidden: active supplier owner or admin membership required");
       const updated=await c.query(`UPDATE buildverse_market_offers SET revoked_at=now(),revocation_reason=$2,publication_status='withdrawn',updated_at=now() WHERE id=$1 AND revoked_at IS NULL AND publication_status='published'`,[offerId,reason.trim()]);
       if(updated.rowCount!==1)throw new Error("Market offer revocation conflict");
       await c.query(`INSERT INTO buildverse_market_supplier_audit_events(supplier_id,offer_id,actor_user_id,action,details) VALUES($1,$2,$3,'market.offer.revoked',$4::jsonb)`,[permission.rows[0].supplier_id,offerId,actorUserId,JSON.stringify({reason:reason.trim()})]);
