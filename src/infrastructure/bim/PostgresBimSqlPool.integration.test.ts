@@ -51,6 +51,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261226_022_supplier_route_provider_identity.sql",
     "20261226_023_supplier_onboarding_and_route_identity_evidence.sql",
     "20261226_024_supplier_onboarding_integrity_hardening.sql",
+    "20261226_025_supplier_onboarding_submission_audit.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),

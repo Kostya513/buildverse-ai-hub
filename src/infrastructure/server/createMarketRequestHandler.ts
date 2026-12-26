@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ConstructionMarketRepository } from "@/application/ports/ConstructionMarketRepository";
 import { assertValidBimMaterialRequirement, type BimMaterialRequirement } from "@/domain/market/ConstructionMarket";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
+import type { BuildverseApiRouteHandler } from "./createBuildverseApiRequestHandler";
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {
   status,
@@ -24,6 +25,7 @@ const requirementSchema = z.object({
 export interface MarketRequestHandlerOptions {
   authenticator: BimSessionAuthenticator;
   market: ConstructionMarketRepository;
+  supplierOnboarding?: BuildverseApiRouteHandler;
 }
 
 /** Authenticated HTTP boundary for the single shared BUILDVERSE construction market. */
@@ -33,6 +35,11 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
     const path = url.pathname;
     if (path !== "/api/v1/market" && !path.startsWith("/api/v1/market/")) {
       return json({ code: "MARKET_ROUTE_NOT_FOUND" }, 404);
+    }
+
+    if (path === "/api/v1/market/supplier-onboarding/applications") {
+      if (options.supplierOnboarding) return options.supplierOnboarding(request);
+      return json({ code: "SUPPLIER_ONBOARDING_NOT_CONFIGURED" },503);
     }
 
     const write = request.method !== "GET";
