@@ -17,6 +17,7 @@ import { PostgresProcurementDispatchResolutionRepository } from "@/infrastructur
 import { PostgresSupplierQuoteRepository } from "@/infrastructure/market/PostgresSupplierQuoteRepository";
 import { PostgresPurchaseOrderRepository } from "@/infrastructure/market/PostgresPurchaseOrderRepository";
 import { PostgresPurchaseOrderDispatchRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchRepository";
+import { PostgresPurchaseOrderDispatchWorkerRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchWorkerRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -1295,7 +1296,60 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_type='purchase_order_dispatch'",
         [projectId],
       );
-      expect(dispatchAudit.rows.map(row => row.action)).toEqual(["market.purchase_order.dispatch_queued"]);
+      const purchaseOrderWorker = new PostgresPurchaseOrderDispatchWorkerRepository(pool!);
+      const workerNow = new Date(Date.parse(dispatchCommand.requestedAt) + 1000).toISOString();
+      const workerLeaseExpiry = new Date(Date.parse(workerNow) + 60_000).toISOString();
+      const claimedOrderDispatch = await purchaseOrderWorker.claimDue({
+        now: workerNow, leaseToken: `po-worker-lease-${suffix}`, leaseExpiresAt: workerLeaseExpiry,
+      });
+      expect(claimedOrderDispatch).toMatchObject({
+        dispatchId: dispatchCommand.dispatchId, state: "processing", attempt: 1,
+        routeSnapshot: { active: true, channel: "supplier_portal" },
+      });
+      await expect(purchaseOrderWorker.renewLease({
+        dispatchId: dispatchCommand.dispatchId, leaseToken: `po-worker-lease-${suffix}`,
+        now: new Date(Date.parse(workerNow) + 1000).toISOString(),
+        leaseExpiresAt: new Date(Date.parse(workerNow) + 120_000).toISOString(),
+      })).resolves.toBe(true);
+      await expect(purchaseOrderWorker.renewLease({
+        dispatchId: dispatchCommand.dispatchId, leaseToken: "stale-worker-token",
+        now: new Date(Date.parse(workerNow) + 2000).toISOString(),
+        leaseExpiresAt: new Date(Date.parse(workerNow) + 180_000).toISOString(),
+      })).resolves.toBe(false);
+      const deliveredOrderDispatch = await purchaseOrderWorker.markDelivered({
+        dispatchId: dispatchCommand.dispatchId, leaseToken: `po-worker-lease-${suffix}`,
+        receipt: {
+          providerMessageId: `po-provider-message-${suffix}`,
+          acceptedAt: new Date(Date.parse(workerNow) + 2500).toISOString(),
+          channel: "supplier_portal",
+        },
+        processedAt: new Date(Date.parse(workerNow) + 3000).toISOString(),
+      });
+      expect(deliveredOrderDispatch).toMatchObject({ state: "delivered", providerMessageId: `po-provider-message-${suffix}` });
+      await pool!.query(
+        `UPDATE buildverse_purchase_order_dispatch_outbox
+            SET state='processing',provider_message_id=NULL,delivered_at=NULL,
+                lease_token=$2,lease_expires_at=$3
+          WHERE dispatch_id=$1`,
+        [dispatchCommand.dispatchId,`expired-po-worker-lease-${suffix}`,new Date(Date.parse(workerNow)-1000).toISOString()],
+      );
+      await expect(purchaseOrderWorker.claimDue({
+        now: new Date(Date.parse(workerNow)+5000).toISOString(),
+        leaseToken: `replacement-po-worker-${suffix}`,
+        leaseExpiresAt: new Date(Date.parse(workerNow)+65000).toISOString(),
+      })).resolves.toBeNull();
+      const quarantinedOrderDispatch = await pool!.query<{state:string;last_error_code:string}>(
+        "SELECT state,last_error_code FROM buildverse_purchase_order_dispatch_outbox WHERE dispatch_id=$1",
+        [dispatchCommand.dispatchId],
+      );
+      expect(quarantinedOrderDispatch.rows[0]).toMatchObject({
+        state:"delivery_unknown",last_error_code:"WORKER_LEASE_EXPIRED",
+      });
+      const restoredDispatches = await orderDispatches.listForProject({ ownerId, projectId, actorId: ownerId });
+      expect(restoredDispatches).toMatchObject([{ dispatchId: dispatchCommand.dispatchId, state: "delivery_unknown" }]);
+      expect(dispatchAudit.rows.map(row => row.action)).toEqual(expect.arrayContaining([
+        "market.purchase_order.dispatch_queued","market.purchase_order.message_delivered",
+      ]));
       const listedOrders = await orders.listForProject({ ownerId, projectId, actorId: ownerId });
       expect(listedOrders).toMatchObject([{
         id: order.id, rfqId, quoteId: quote.id, supplierId,
