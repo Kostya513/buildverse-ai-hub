@@ -3,7 +3,8 @@ import type {SupplierLegalVerificationRepository,SupplierLegalVerificationResult
 import {createSupplierLegalVerificationRequestHandler} from "./createSupplierLegalVerificationRequestHandler";
 const url="https://buildverse.test/api/v1/market/suppliers/supplier-1/legal-verification";
 const identity={supplierId:"supplier-1",countryCode:"DE",legalName:"Example GmbH",registrationNumber:"HRB-123"};
-const result:SupplierLegalVerificationResult={sourceSystem:"registry-adapter",sourceRecordReference:"record-123",verificationMethod:"registry-record-match",result:"verified",evidenceReference:"evidence://registry/record-123",evidenceSha256:"a".repeat(64),verifiedBySystem:"registry-adapter-v1",checkedAt:"2026-12-27T10:00:00.000Z",validUntil:"2027-01-27T10:00:00.000Z"};
+const verificationTime=Date.now()-60_000;
+const result:SupplierLegalVerificationResult={sourceSystem:"registry-adapter",sourceRecordReference:"record-123",verificationMethod:"registry-record-match",result:"verified",evidenceReference:"evidence://registry/record-123",evidenceSha256:"a".repeat(64),verifiedBySystem:"registry-adapter-v1",checkedAt:new Date(verificationTime).toISOString(),validUntil:new Date(verificationTime+30*24*60*60*1000).toISOString()};
 const request=()=>new Request(url,{method:"POST",headers:{"idempotency-key":"verify-1"}});
 describe("supplier legal verification API",()=>{
  it("fails closed when privileged authorization is absent",async()=>{const repository={getIdentity:vi.fn(),record:vi.fn()} as unknown as SupplierLegalVerificationRepository;const h=createSupplierLegalVerificationRequestHandler({authorizer:{authorize:vi.fn(async()=>null)},provider:{verify:vi.fn(async()=>result)},repository});expect((await h(request())).status).toBe(403);expect(repository.record).not.toHaveBeenCalled();});
