@@ -86,10 +86,7 @@ export class ResolvedPurchaseOrderDeliveryProvider implements PurchaseOrderDeliv
       providerConfigRef: route.providerConfigRef,
       signal: input.signal,
     }), input.signal);
-    if (credentialResult.aborted) {
-      return { outcome: "unknown", errorCode: "DELIVERY_ABORTED" };
-    }
-    if (input.signal?.aborted) {
+    if (!("value" in credentialResult) || input.signal?.aborted) {
       return { outcome: "unknown", errorCode: "DELIVERY_ABORTED" };
     }
     const resolved = credentialResult.value;
@@ -109,10 +106,7 @@ export class ResolvedPurchaseOrderDeliveryProvider implements PurchaseOrderDeliv
       credentials: resolved,
       signal: input.signal,
     }), input.signal);
-    if (transportResult.aborted) {
-      return { outcome: "unknown", errorCode: "DELIVERY_ABORTED" };
-    }
-    if (input.signal?.aborted) {
+    if (!("value" in transportResult) || input.signal?.aborted) {
       return { outcome: "unknown", errorCode: "DELIVERY_ABORTED" };
     }
     const result = transportResult.value;
