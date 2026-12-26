@@ -66,6 +66,19 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
 const sha256 = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
 
+const cleanupLegallyVerifiedSupplier = async (supplierId: string): Promise<void> => {
+  await pool!.query(
+    `UPDATE buildverse_market_suppliers
+        SET verification_status='pending',legal_verification_id=NULL,
+            legal_verification_result=NULL,legal_verification_source=NULL,
+            legal_verification_checked_at=NULL,legal_verification_valid_until=NULL
+      WHERE id=$1`,
+    [supplierId],
+  );
+  await pool!.query("DELETE FROM buildverse_supplier_legal_verifications WHERE supplier_id=$1",[supplierId]);
+  await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
+};
+
 const insertLegallyVerifiedSupplier = async (input: {
   supplierId: string; legalName: string; displayName: string; countryCode: string;
   registrationNumber: string; evidenceReference: string; verifiedAt: string;
@@ -156,8 +169,9 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const suffix=randomUUID(),supplierId="legal-evidence-supplier-"+suffix;
     try {
       await pool!.query(
-        `INSERT INTO buildverse_market_suppliers(id,legal_name,display_name,country_code,verification_status)
-         VALUES($1,'Evidence Supplier GmbH','Evidence Supplier','DE','pending')`,[supplierId],
+        `INSERT INTO buildverse_market_suppliers
+          (id,legal_name,display_name,country_code,verification_status,verification_evidence_reference,verified_at)
+         VALUES($1,'Evidence Supplier GmbH','Evidence Supplier','DE','pending','evidence://record/123',now())`,[supplierId],
       );
       await expect(pool!.query(
         "UPDATE buildverse_market_suppliers SET verification_status='verified' WHERE id=$1",[supplierId],
@@ -185,8 +199,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       expect(saved.rows[0]).toEqual({verification_status:"verified",legal_verification_id:verificationId});
     } finally {
-      await pool!.query("DELETE FROM buildverse_supplier_legal_verifications WHERE supplier_id=$1",[supplierId]);
-      await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
+      await cleanupLegallyVerifiedSupplier(supplierId);
     }
   });
 
@@ -1131,7 +1144,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id = ANY($1::text[])", [[dispatchId, retryDispatchId, `dispatch-rollback-${suffix}`]]);
       await pool!.query("DELETE FROM buildverse_procurement_requests WHERE id = ANY($1::text[])", [[rfqId, retryRfqId, `rfq-rollback-${suffix}`]]);
       await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE id=$1", [routeId]);
-      await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1", [supplierId]);
+      await cleanupLegallyVerifiedSupplier(supplierId);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1", [projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1", [projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])", [[ownerId, outsiderId]]);
@@ -1299,8 +1312,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       await pool!.query("DELETE FROM buildverse_supplier_route_identity_verifications WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE supplier_id=$1",[supplierId]);
-      await pool!.query("DELETE FROM buildverse_supplier_legal_verifications WHERE supplier_id=$1",[supplierId]);
-      await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
+      await cleanupLegallyVerifiedSupplier(supplierId);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = ANY($1::text[])",[[ownerId,adminId]]);
@@ -1596,8 +1608,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       await pool!.query("DELETE FROM buildverse_supplier_route_identity_verifications WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE supplier_id=$1",[supplierId]);
-      await pool!.query("DELETE FROM buildverse_supplier_legal_verifications WHERE supplier_id=$1",[supplierId]);
-      await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
+      await cleanupLegallyVerifiedSupplier(supplierId);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id=$1",[ownerId]);
