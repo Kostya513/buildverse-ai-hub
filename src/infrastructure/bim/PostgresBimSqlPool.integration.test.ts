@@ -1259,6 +1259,14 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         ownerId, projectId, requestedBy: ownerId, requestedAt: new Date(base + 4000).toISOString(),
         purchaseOrderId: order.id, routeId: orderRouteId,
       };
+      const listedDispatches = await orderDispatches.listForProject({ ownerId, projectId, actorId: ownerId });
+      expect(listedDispatches).toMatchObject([{
+        dispatchId: dispatchCommand.dispatchId, purchaseOrderId: order.id,
+        routeId: orderRouteId, state: "queued",
+      }]);
+      await expect(orderDispatches.listForProject({
+        ownerId, projectId, actorId: `unauthorized-${suffix}`,
+      })).rejects.toThrow("Forbidden: active project membership required");
       const queuedDispatch = await orderDispatches.enqueue(dispatchCommand);
       expect(queuedDispatch).toMatchObject({
         dispatchId: dispatchCommand.dispatchId, purchaseOrderId: order.id,

@@ -11,6 +11,16 @@ export interface PurchaseOrderDeliveryRouteOption {
   validUntil: string | null;
 }
 
+export interface PurchaseOrderDispatchSummary {
+  dispatchId: string;
+  purchaseOrderId: string;
+  supplierId: string;
+  routeId: string;
+  channel: VerifiedSupplierDeliveryRoute["channel"];
+  state: "queued" | "processing" | "delivery_unknown" | "delivered" | "permanent_failed";
+  requestedAt: string;
+}
+
 export class BimMarketDecisionApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);

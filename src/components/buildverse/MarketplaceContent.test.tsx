@@ -22,6 +22,9 @@ vi.mock("@/infrastructure/http/HttpBimMarketDecisionRepository", () => ({
     listSupplierQuotes = mocks.listSupplierQuotes;
     listPurchaseOrders = mocks.listPurchaseOrders;
     approveSupplierQuote = mocks.approveSupplierQuote;
+    listPurchaseOrderDispatches = mocks.listPurchaseOrderDispatches;
+    listPurchaseOrderDeliveryRoutes = mocks.listPurchaseOrderDeliveryRoutes;
+    dispatchPurchaseOrder = mocks.dispatchPurchaseOrder;
   },
   BimMarketDecisionApiError: class extends Error { status = 409; },
 }));
@@ -36,7 +39,7 @@ vi.mock("@/infrastructure/http/HttpConstructionMarketRepository", () => ({
   MarketApiError: class extends Error { status = 401; },
 }));
 describe("MarketplaceContent", () => {
-  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listProcurementRequests.mockReset(); mocks.listSupplierQuotes.mockReset(); mocks.listPurchaseOrders.mockReset(); mocks.approveSupplierQuote.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.listProcurementRequests.mockResolvedValue([]); mocks.listSupplierQuotes.mockResolvedValue([]); mocks.listPurchaseOrders.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
+  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listProcurementRequests.mockReset(); mocks.listSupplierQuotes.mockReset(); mocks.listPurchaseOrders.mockReset(); mocks.approveSupplierQuote.mockReset(); mocks.listPurchaseOrderDispatches.mockReset(); mocks.listPurchaseOrderDeliveryRoutes.mockReset(); mocks.dispatchPurchaseOrder.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.listProcurementRequests.mockResolvedValue([]); mocks.listSupplierQuotes.mockResolvedValue([]); mocks.listPurchaseOrders.mockResolvedValue([]); mocks.listPurchaseOrderDispatches.mockResolvedValue([]); mocks.listPurchaseOrderDeliveryRoutes.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
   it("loads project BIM requirements and allows an authorized user to approve a draft", async () => {
     const draft = { id: "r-1", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
       elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", productCategory: "concrete", specification: { strength: "C30" },
@@ -207,6 +210,50 @@ describe("MarketplaceContent", () => {
     })));
     expect(await screen.findByText("Внутренний заказ согласован. Отправка поставщику не выполнялась.")).toBeInTheDocument();
     expect(await screen.findByText("Заказ po-saved · RFQ rfq-order")).toBeInTheDocument();
+  });
+
+  it("loads verified supplier routes and queues an approved order without claiming supplier acceptance", async () => {
+    const order = { id: "po-dispatch-ui", ownerId: "user-1", projectId: "project-1", rfqId: "rfq-ui",
+      quoteId: "quote-ui", supplierId: "supplier-ui", currency: "EUR", status: "approved_pending_dispatch",
+      approvedAt: "2026-12-26T09:00:00.000Z", approvedBy: "user-1",
+      approvalRationale: "Проверены коммерческие условия и налоговые риски.",
+      rfqSnapshot: {}, quoteSnapshot: {}, assessmentSnapshot: {} };
+    const route = { routeId: "route-verified", channel: "supplier_portal",
+      verifiedAt: "2026-12-26T08:00:00.000Z", validUntil: null };
+    const queued = { dispatchId: "dispatch-ui", purchaseOrderId: order.id, supplierId: order.supplierId,
+      routeId: route.routeId, channel: route.channel, state: "queued", requestedAt: "2026-12-26T10:00:00.000Z" };
+    mocks.listPurchaseOrders.mockResolvedValue([order]);
+    mocks.listPurchaseOrderDeliveryRoutes.mockResolvedValue([route]);
+    mocks.dispatchPurchaseOrder.mockResolvedValue({ dispatchId: queued.dispatchId, state: "queued" });
+    mocks.listPurchaseOrderDispatches.mockResolvedValueOnce([]).mockResolvedValueOnce([queued]);
+    render(<MarketplaceContent />);
+    expect(await screen.findByText(`Заказ ${order.id} · RFQ ${order.rfqId}`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Показать проверенные маршруты" }));
+    expect(await screen.findByRole("option", { name: /supplier_portal/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(`Маршрут поставщика для заказа ${order.id}`), {
+      target: { value: route.routeId },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Поставить заказ в очередь" }));
+    await waitFor(() => expect(mocks.dispatchPurchaseOrder).toHaveBeenCalledWith({
+      projectId: "project-1", purchaseOrderId: order.id, routeId: route.routeId, idempotencyKey: order.id,
+    }));
+    expect(await screen.findByText("В очереди на отправку")).toBeInTheDocument();
+  });
+
+  it("restores queued purchase order dispatch status when reopening a project", async () => {
+    const order = { id: "po-restore", ownerId: "user-1", projectId: "project-1", rfqId: "rfq-restore",
+      quoteId: "quote-restore", supplierId: "supplier-restore", currency: "EUR", status: "approved_pending_dispatch",
+      approvedAt: "2026-12-26T09:00:00.000Z", approvedBy: "user-1",
+      approvalRationale: "Проверены коммерческие условия и налоговые риски.",
+      rfqSnapshot: {}, quoteSnapshot: {}, assessmentSnapshot: {} };
+    mocks.listPurchaseOrders.mockResolvedValue([order]);
+    mocks.listPurchaseOrderDispatches.mockResolvedValue([{
+      dispatchId: "dispatch-restore", purchaseOrderId: order.id, supplierId: order.supplierId,
+      routeId: "route-restore", channel: "edi", state: "queued", requestedAt: "2026-12-26T10:00:00.000Z",
+    }]);
+    render(<MarketplaceContent />);
+    expect(await screen.findByText("В очереди на отправку")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Показать проверенные маршруты" })).not.toBeInTheDocument();
   });
 
   it("shows a server error without replacing it with sample products", async () => {

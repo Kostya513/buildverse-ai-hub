@@ -10,7 +10,7 @@ import { matchMarketOffer } from "@/domain/market/MarketMatching";
 import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import type { BimProductAssignmentAuditEvent } from "@/application/ports/BimProductAssignmentReviewRepository";
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
-import { HttpBimMarketDecisionRepository, BimMarketDecisionApiError } from "@/infrastructure/http/HttpBimMarketDecisionRepository";
+import { HttpBimMarketDecisionRepository, BimMarketDecisionApiError, type PurchaseOrderDeliveryRouteOption, type PurchaseOrderDispatchSummary } from "@/infrastructure/http/HttpBimMarketDecisionRepository";
 import type { SupplierQuoteAssessmentRecord } from "@/application/ports/SupplierQuoteRepository";
 import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
 
@@ -74,6 +74,13 @@ const MarketplaceContent = () => {
   const [approvalRationales, setApprovalRationales] = useState<Record<string, string>>({});
   const [approvalErrors, setApprovalErrors] = useState<Record<string, string>>({});
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
+  const [purchaseOrderDispatches, setPurchaseOrderDispatches] = useState<PurchaseOrderDispatchSummary[]>([]);
+  const [deliveryRoutesByOrder, setDeliveryRoutesByOrder] = useState<Record<string, PurchaseOrderDeliveryRouteOption[]>>({});
+  const [selectedDeliveryRouteByOrder, setSelectedDeliveryRouteByOrder] = useState<Record<string, string>>({});
+  const [deliveryRouteLoading, setDeliveryRouteLoading] = useState<string | null>(null);
+  const [deliveryRouteErrors, setDeliveryRouteErrors] = useState<Record<string, string>>({});
+  const [dispatchBusy, setDispatchBusy] = useState<string | null>(null);
+  const [dispatchErrors, setDispatchErrors] = useState<Record<string, string>>({});
   const repository = new HttpConstructionMarketRepository({ csrfTokenProvider: getCurrentCsrfToken });
   const decisions = new HttpBimMarketDecisionRepository({ csrfTokenProvider: getCurrentCsrfToken });
   useEffect(() => {
@@ -111,6 +118,9 @@ const MarketplaceContent = () => {
       setRfqDrafts([]);
       setSupplierQuotesByRfq({});
       setPurchaseOrders([]);
+      setPurchaseOrderDispatches([]);
+      setDeliveryRoutesByOrder({});
+      setSelectedDeliveryRouteByOrder({});
       setPurchaseOrderError(null);
       setRfqError(null);
       setRfqLoading(false);
@@ -122,6 +132,9 @@ const MarketplaceContent = () => {
     void decisions.listPurchaseOrders(activeProjectId)
       .then((orders) => { if (current) setPurchaseOrders(orders); })
       .catch(() => { if (current) setPurchaseOrderError("Не удалось восстановить согласованные заказы проекта."); });
+    void decisions.listPurchaseOrderDispatches(activeProjectId)
+      .then((dispatches) => { if (current) setPurchaseOrderDispatches(dispatches); })
+      .catch(() => { if (current) setPurchaseOrderError("Не удалось восстановить статусы отправки заказов проекта."); });
     void decisions.listProcurementRequests(activeProjectId)
       .then(async (drafts) => {
         if (!current) return;
@@ -230,6 +243,51 @@ const MarketplaceContent = () => {
     } finally { setApprovalBusy(null); }
   };
 
+  const loadPurchaseOrderDeliveryRoutes = async (order: PurchaseOrder) => {
+    if (!activeProjectId || deliveryRouteLoading) return;
+    setDeliveryRouteLoading(order.id);
+    setDeliveryRouteErrors((state) => ({ ...state, [order.id]: "" }));
+    try {
+      const routes = await decisions.listPurchaseOrderDeliveryRoutes(activeProjectId, order.id);
+      setDeliveryRoutesByOrder((state) => ({ ...state, [order.id]: routes }));
+      setSelectedDeliveryRouteByOrder((state) => ({ ...state, [order.id]: "" }));
+      if (routes.length === 0) setDeliveryRouteErrors((state) => ({
+        ...state, [order.id]: "Для поставщика нет действующих проверенных маршрутов. Отправка недоступна.",
+      }));
+    } catch (cause) {
+      setDeliveryRouteErrors((state) => ({ ...state, [order.id]:
+        cause instanceof BimMarketDecisionApiError && cause.status === 403
+          ? "У вас нет доступа к маршрутам этого проекта."
+          : "Не удалось получить проверенные маршруты поставщика." }));
+    } finally { setDeliveryRouteLoading(null); }
+  };
+
+  const dispatchPurchaseOrder = async (order: PurchaseOrder) => {
+    if (!activeProjectId || dispatchBusy) return;
+    const routeId = selectedDeliveryRouteByOrder[order.id];
+    if (!routeId) {
+      setDispatchErrors((state) => ({ ...state, [order.id]: "Выберите проверенный маршрут поставщика." }));
+      return;
+    }
+    setDispatchBusy(order.id);
+    setDispatchErrors((state) => ({ ...state, [order.id]: "" }));
+    try {
+      await decisions.dispatchPurchaseOrder({
+        projectId: activeProjectId, purchaseOrderId: order.id, routeId,
+        idempotencyKey: order.id,
+      });
+      const dispatches = await decisions.listPurchaseOrderDispatches(activeProjectId);
+      setPurchaseOrderDispatches(dispatches);
+    } catch (cause) {
+      setDispatchErrors((state) => ({ ...state, [order.id]:
+        cause instanceof BimMarketDecisionApiError && cause.status === 403
+          ? "Недостаточно прав для постановки заказа в очередь."
+          : cause instanceof BimMarketDecisionApiError && cause.status === 409
+            ? "Заказ или маршрут изменился. Обновите состояние проекта перед повторной попыткой."
+            : "Не удалось поставить заказ в очередь. Проверьте маршрут и доступность API." }));
+    } finally { setDispatchBusy(null); }
+  };
+
   const createRfqDraft = async (assignment: BimProductAssignment) => {
     if (!activeProjectId || !region.trim() || rfqBusy) return;
     const key = assignment.id;
@@ -301,13 +359,60 @@ const MarketplaceContent = () => {
         <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold text-foreground">Согласованные заказы проекта</h3><span className="text-xs text-muted-foreground">{purchaseOrders.length}</span></div>
         <p className="text-xs text-muted-foreground">Это внутренние утверждения заказов. Они ещё не отправлены поставщикам и не означают принятие заказа, оплату или поставку.</p>
         {purchaseOrderError && <p role="alert" className="text-xs text-red-300">{purchaseOrderError}</p>}
-        {purchaseOrders.map((order) => <article key={order.id} className="rounded-lg border border-white/10 p-3 text-xs space-y-1">
-          <p className="font-semibold text-foreground">Заказ {order.id} · RFQ {order.rfqId}</p>
-          <p className="text-muted-foreground">Поставщик: {order.supplierId} · {order.currency} · статус: {order.status}</p>
-          <p className="text-muted-foreground">Согласован: {new Date(order.approvedAt).toLocaleString()} · пользователь: {order.approvedBy}</p>
-          <p className="text-muted-foreground">Обоснование: {order.approvalRationale}</p>
-          <p className="text-amber-300">Ожидает отдельной отправки поставщику.</p>
-        </article>)}
+        {purchaseOrders.map((order) => {
+          const dispatch = purchaseOrderDispatches.find((item) => item.purchaseOrderId === order.id);
+          const routes = deliveryRoutesByOrder[order.id];
+          const dispatchLabel: Record<PurchaseOrderDispatchSummary["state"], string> = {
+            queued: "В очереди на отправку",
+            processing: "Выполняется передача через канал поставщика",
+            delivery_unknown: "Результат передачи не подтверждён — повторная отправка заблокирована",
+            delivered: "Передача сообщения подтверждена транспортным каналом; принятие заказа поставщиком не подтверждено",
+            permanent_failed: "Постоянная ошибка отправки — требуется разбор",
+          };
+          return <article key={order.id} className="rounded-lg border border-white/10 p-3 text-xs space-y-2">
+            <p className="font-semibold text-foreground">Заказ {order.id} · RFQ {order.rfqId}</p>
+            <p className="text-muted-foreground">Поставщик: {order.supplierId} · {order.currency} · статус: {order.status}</p>
+            <p className="text-muted-foreground">Согласован: {new Date(order.approvedAt).toLocaleString()} · пользователь: {order.approvedBy}</p>
+            <p className="text-muted-foreground">Обоснование: {order.approvalRationale}</p>
+            {dispatch ? (
+              <div className="space-y-1">
+                <p className={dispatch.state === "delivery_unknown" || dispatch.state === "permanent_failed" ? "text-amber-300" : "text-emerald-300"}>
+                  {dispatchLabel[dispatch.state]}
+                </p>
+                <p className="text-muted-foreground">Канал: {dispatch.channel} · маршрут: {dispatch.routeId} · создано: {new Date(dispatch.requestedAt).toLocaleString()}</p>
+              </div>
+            ) : (
+              <div className="space-y-2 border-t border-white/10 pt-2">
+                <p className="text-amber-300">Внутренне согласован. Поставщику ещё не отправлен.</p>
+                <Button type="button" size="sm" variant="outline" disabled={deliveryRouteLoading !== null}
+                  onClick={() => void loadPurchaseOrderDeliveryRoutes(order)}>
+                  {deliveryRouteLoading === order.id ? "Загружаем маршруты…" : "Показать проверенные маршруты"}
+                </Button>
+                {routes && routes.length > 0 && (
+                  <div className="space-y-1">
+                    <label className="block text-muted-foreground" htmlFor={`purchase-order-route-${order.id}`}>Маршрут поставщика</label>
+                    <select id={`purchase-order-route-${order.id}`} aria-label={`Маршрут поставщика для заказа ${order.id}`}
+                      className="w-full rounded-md border border-white/10 bg-background px-3 py-2 text-foreground"
+                      value={selectedDeliveryRouteByOrder[order.id] ?? ""}
+                      onChange={(event) => setSelectedDeliveryRouteByOrder((state) => ({ ...state, [order.id]: event.target.value }))}>
+                      <option value="">Выберите проверенный маршрут</option>
+                      {routes.map((route) => <option key={route.routeId} value={route.routeId}>
+                        {route.channel} · проверен {new Date(route.verifiedAt).toLocaleString()}
+                        {route.validUntil ? ` · действует до ${new Date(route.validUntil).toLocaleString()}` : ""}
+                      </option>)}
+                    </select>
+                    <Button type="button" size="sm" disabled={!selectedDeliveryRouteByOrder[order.id] || dispatchBusy !== null}
+                      onClick={() => void dispatchPurchaseOrder(order)}>
+                      {dispatchBusy === order.id ? "Ставим в очередь…" : "Поставить заказ в очередь"}
+                    </Button>
+                  </div>
+                )}
+                {deliveryRouteErrors[order.id] && <p role="alert" className="text-amber-300">{deliveryRouteErrors[order.id]}</p>}
+                {dispatchErrors[order.id] && <p role="alert" className="text-red-300">{dispatchErrors[order.id]}</p>}
+              </div>
+            )}
+          </article>;
+        })}
         {purchaseOrders.length === 0 && !purchaseOrderError && <p className="text-xs text-muted-foreground">Сохранённых согласованных заказов пока нет.</p>}
       </section>
       
