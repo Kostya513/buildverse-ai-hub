@@ -22,7 +22,12 @@ export interface SupplierLegalVerificationAuthorizer {
   /** Must authenticate privileged staff and enforce CSRF/origin controls. */
   authorize(request: Request): Promise<{ actorUserId: string } | null>;
 }
+export interface SupplierLegalVerificationRevocationAuthorizer {
+  /** Must authenticate privileged staff and enforce CSRF/origin controls. */
+  authorize(request: Request): Promise<{ actorUserId: string } | null>;
+}
 export interface SupplierLegalVerificationRepository {
+  revoke(input: { supplierId: string; verificationId: string; actorUserId: string; reason: string; idempotencyKey: string; payloadSha256: string; revokedAt: string }): Promise<{ verificationId: string; revoked: true; replayed: boolean }>;
   getIdentity(supplierId: string): Promise<SupplierLegalIdentity | null>;
   findByIdempotency(input: {
     actorUserId: string; supplierId: string; idempotencyKey: string; payloadSha256: string;

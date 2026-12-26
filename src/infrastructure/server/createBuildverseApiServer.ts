@@ -12,9 +12,10 @@ import { PostgresSupplierOnboardingRepository } from "../market/PostgresSupplier
 import { createSupplierOnboardingRequestHandler } from "./createSupplierOnboardingRequestHandler";
 import { createSupplierOnboardingReviewRequestHandler } from "./createSupplierOnboardingReviewRequestHandler";
 import type { SupplierOnboardingReviewerAuthorizer } from "./SupplierOnboardingReviewerAuthorizer";
-import type { SupplierLegalVerificationAuthorizer, SupplierLegalVerificationProvider } from "@/application/ports/SupplierLegalVerification";
+import type { SupplierLegalVerificationAuthorizer, SupplierLegalVerificationProvider, SupplierLegalVerificationRevocationAuthorizer } from "@/application/ports/SupplierLegalVerification";
 import { PostgresSupplierLegalVerificationRepository } from "../market/PostgresSupplierLegalVerificationRepository";
 import { createSupplierLegalVerificationRequestHandler } from "./createSupplierLegalVerificationRequestHandler";
+import { createSupplierLegalVerificationRevocationRequestHandler } from "./createSupplierLegalVerificationRevocationRequestHandler";
 import { createProjectRequestHandler } from "./createProjectRequestHandler";
 import { createMarketRequestHandler } from "./createMarketRequestHandler";
 import { createBimMarketDecisionRequestHandler } from "./createBimMarketDecisionRequestHandler";
@@ -39,6 +40,7 @@ export interface CreateBuildverseApiServerOptions {
   supplierOnboardingReviewer?: SupplierOnboardingReviewerAuthorizer;
   supplierLegalVerificationAuthorizer?: SupplierLegalVerificationAuthorizer;
   supplierLegalVerificationProvider?: SupplierLegalVerificationProvider;
+  supplierLegalVerificationRevocationAuthorizer?: SupplierLegalVerificationRevocationAuthorizer;
 }
 const sha256Hex = async (value: string): Promise<string> => {
   if (!globalThis.crypto?.subtle) throw new Error("Web Crypto SHA-256 is required by the BUILDVERSE API runtime");
@@ -73,9 +75,10 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const supplierLegalVerification = new PostgresSupplierLegalVerificationRepository(options.pool);
   const legalVerificationConfigured = Boolean(options.supplierLegalVerificationAuthorizer && options.supplierLegalVerificationProvider);
   const supplierLegalVerificationHandler = legalVerificationConfigured ? createSupplierLegalVerificationRequestHandler({ authorizer: options.supplierLegalVerificationAuthorizer!, provider: options.supplierLegalVerificationProvider!, repository: supplierLegalVerification }) : undefined;
+  const supplierLegalVerificationRevocationHandler = options.supplierLegalVerificationRevocationAuthorizer ? createSupplierLegalVerificationRevocationRequestHandler({ authorizer: options.supplierLegalVerificationRevocationAuthorizer, repository: supplierLegalVerification, now: options.now }) : undefined;
   const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
-  const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market, supplierOnboarding: createSupplierOnboardingRequestHandler({ authenticator: bimAuthenticator, repository: supplierOnboarding, now: options.now }), supplierOnboardingReview: options.supplierOnboardingReviewer ? createSupplierOnboardingReviewRequestHandler({ authorizer: options.supplierOnboardingReviewer, repository: supplierOnboarding, now: options.now }) : undefined, supplierLegalVerification: supplierLegalVerificationHandler });
+  const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market, supplierOnboarding: createSupplierOnboardingRequestHandler({ authenticator: bimAuthenticator, repository: supplierOnboarding, now: options.now }), supplierOnboardingReview: options.supplierOnboardingReviewer ? createSupplierOnboardingReviewRequestHandler({ authorizer: options.supplierOnboardingReviewer, repository: supplierOnboarding, now: options.now }) : undefined, supplierLegalVerification: supplierLegalVerificationHandler, supplierLegalVerificationRevocation: supplierLegalVerificationRevocationHandler });
   const stroymaxHandler = createStroyMaxRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, market, provider: options.stroymaxProvider ?? null, now: options.now });
   const marketDecisionsHandler = createBimMarketDecisionRequestHandler({
     authenticator: bimAuthenticator, pool: options.pool, market,

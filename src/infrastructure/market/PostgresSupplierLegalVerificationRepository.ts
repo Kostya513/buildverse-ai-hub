@@ -42,6 +42,39 @@ export class PostgresSupplierLegalVerificationRepository implements SupplierLega
       };
     } finally { client.release(); }
   }
+  async revoke(input: { supplierId: string; verificationId: string; actorUserId: string; reason: string; idempotencyKey: string; payloadSha256: string; revokedAt: string }): Promise<{ verificationId: string; revoked: true; replayed: boolean }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const replay = await client.query<Row>(
+        `SELECT verification_id,supplier_id,details FROM buildverse_supplier_legal_verification_audit_events WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
+        [input.actorUserId,input.idempotencyKey],
+      );
+      if (replay.rows[0]) {
+        const details = replay.rows[0].details as Record<string, unknown>;
+        if (String(replay.rows[0].supplier_id)!==input.supplierId || String(replay.rows[0].verification_id)!==input.verificationId || String(details.payloadSha256??"")!==input.payloadSha256) throw new Error("Supplier legal verification revocation idempotency conflict");
+        await client.query("COMMIT");
+        return {verificationId:input.verificationId,revoked:true,replayed:true};
+      }
+      const supplier=await client.query<Row>("SELECT id,legal_verification_id FROM buildverse_market_suppliers WHERE id=$1 FOR UPDATE",[input.supplierId]);
+      if(!supplier.rows[0])throw new Error("Supplier not found");
+      const evidence=await client.query<Row>("SELECT supplier_id,result,revoked_at FROM buildverse_supplier_legal_verifications WHERE verification_id=$1 FOR UPDATE",[input.verificationId]);
+      if(!evidence.rows[0]||String(evidence.rows[0].supplier_id)!==input.supplierId)throw new Error("Supplier legal verification evidence not found");
+      if(String(evidence.rows[0].result)!=="verified")throw new Error("Only verified supplier legal evidence can be revoked");
+      if(evidence.rows[0].revoked_at)throw new Error("Supplier legal verification already revoked");
+      if(String(supplier.rows[0].legal_verification_id??"")===input.verificationId) {
+        await client.query(`UPDATE buildverse_market_suppliers SET verification_status='pending',legal_verification_id=NULL,legal_verification_result=NULL,legal_verification_source=NULL,legal_verification_checked_at=NULL,legal_verification_valid_until=NULL,updated_at=now() WHERE id=$1`,[input.supplierId]);
+      }
+      await client.query("UPDATE buildverse_supplier_legal_verifications SET revoked_at=$2 WHERE verification_id=$1 AND revoked_at IS NULL",[input.verificationId,input.revokedAt]);
+      await client.query(`INSERT INTO buildverse_supplier_legal_verification_audit_events (supplier_id,verification_id,actor_user_id,action,details,idempotency_key,payload_sha256) VALUES($1,$2,$3,'supplier.legal_verification_revoked',$4::jsonb,$5,$6)`,[input.supplierId,input.verificationId,input.actorUserId,JSON.stringify({reason:input.reason,revokedAt:input.revokedAt,payloadSha256:input.payloadSha256}),input.idempotencyKey,input.payloadSha256]);
+      await client.query("COMMIT");
+      return {verificationId:input.verificationId,revoked:true,replayed:false};
+    } catch(error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+      if(error&&typeof error==="object"&&"code" in error&&error.code==="23505")throw new Error("Supplier legal verification revocation conflict");
+      throw error;
+    } finally { client.release(); }
+  }
   async record(input: SupplierLegalVerificationResult & {
     supplierId: string; expectedIdentity: SupplierLegalIdentity; actorUserId: string;
     verificationId: string; idempotencyKey: string; payloadSha256: string;
