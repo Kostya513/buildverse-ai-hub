@@ -54,10 +54,27 @@ export const processPurchaseOrderDispatchJob = async (
   });
   if (!job) return null;
   const nowMs = Date.parse(input.now);
-  if (!job.routeSnapshot.active || job.routeSnapshot.supplierId !== job.supplierId ||
+  const orderSnapshot = job.orderSnapshot;
+  if (!orderSnapshot ||
+      orderSnapshot.id !== job.purchaseOrderId ||
+      orderSnapshot.ownerId !== job.ownerId ||
+      orderSnapshot.projectId !== job.projectId ||
+      orderSnapshot.supplierId !== job.supplierId ||
+      orderSnapshot.status !== "approved_pending_dispatch") {
+    return dependencies.jobs.markPermanentFailed({
+      dispatchId: job.dispatchId, leaseToken: input.leaseToken,
+      errorCode: "PURCHASE_ORDER_DISPATCH_SNAPSHOT_MISMATCH", failedAt: input.now,
+    });
+  }
+  const routeVerifiedAt = Date.parse(job.routeSnapshot.verifiedAt);
+  const routeValidUntil = job.routeSnapshot.validUntil === null ? null : Date.parse(job.routeSnapshot.validUntil);
+  if (!job.routeSnapshot.active ||
+      job.routeSnapshot.supplierId !== job.supplierId ||
       job.routeSnapshot.routeId !== job.routeId ||
-      Date.parse(job.routeSnapshot.verifiedAt) > nowMs ||
-      (job.routeSnapshot.validUntil !== null && Date.parse(job.routeSnapshot.validUntil) <= nowMs)) {
+      job.routeSnapshot.channel !== job.channel ||
+      !job.routeSnapshot.providerConfigRef.trim() ||
+      !Number.isFinite(routeVerifiedAt) || routeVerifiedAt > nowMs ||
+      (routeValidUntil !== null && (!Number.isFinite(routeValidUntil) || routeValidUntil <= nowMs))) {
     return dependencies.jobs.markPermanentFailed({
       dispatchId: job.dispatchId, leaseToken: input.leaseToken,
       errorCode: "SUPPLIER_ROUTE_INACTIVE_BEFORE_SEND", failedAt: input.now,

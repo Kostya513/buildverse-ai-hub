@@ -58,6 +58,45 @@ describe("processPurchaseOrderDispatchJob",()=>{
     expect(result?.state).toBe("delivery_unknown");
     expect(jobs.markDeliveryUnknown).toHaveBeenCalledWith(expect.objectContaining({errorCode:"INVALID_PROVIDER_RESPONSE"}));
   });
+  it("rejects an order snapshot that does not match the outbox tenant, project, order or supplier",async()=>{
+    const mismatches=[
+      {...job.orderSnapshot,id:"other-po"},
+      {...job.orderSnapshot,ownerId:"other-owner"},
+      {...job.orderSnapshot,projectId:"other-project"},
+      {...job.orderSnapshot,supplierId:"other-supplier"},
+      {...job.orderSnapshot,status:"draft" as const},
+    ];
+    for(const orderSnapshot of mismatches){
+      const jobs=repository();
+      jobs.claimDue.mockResolvedValue({...job,orderSnapshot});
+      const deliver=vi.fn();
+      const result=await processPurchaseOrderDispatchJob(input,{jobs,providers:[{channel:"supplier_portal",deliver}]});
+      expect(result?.state).toBe("permanent_failed");
+      expect(jobs.markPermanentFailed).toHaveBeenCalledWith(expect.objectContaining({
+        errorCode:"PURCHASE_ORDER_DISPATCH_SNAPSHOT_MISMATCH",
+      }));
+      expect(deliver).not.toHaveBeenCalled();
+    }
+  });
+  it("rejects malformed or mismatched verified route snapshots before provider invocation",async()=>{
+    const malformedRoutes=[
+      {...job.routeSnapshot,channel:"edi" as const},
+      {...job.routeSnapshot,verifiedAt:"not-a-date"},
+      {...job.routeSnapshot,validUntil:"not-a-date"},
+      {...job.routeSnapshot,providerConfigRef:""},
+    ];
+    for(const routeSnapshot of malformedRoutes){
+      const jobs=repository();
+      jobs.claimDue.mockResolvedValue({...job,routeSnapshot});
+      const deliver=vi.fn();
+      const result=await processPurchaseOrderDispatchJob(input,{jobs,providers:[{channel:"supplier_portal",deliver}]});
+      expect(result?.state).toBe("permanent_failed");
+      expect(jobs.markPermanentFailed).toHaveBeenCalledWith(expect.objectContaining({
+        errorCode:"SUPPLIER_ROUTE_INACTIVE_BEFORE_SEND",
+      }));
+      expect(deliver).not.toHaveBeenCalled();
+    }
+  });
   it("never sends when the verified route is no longer active",async()=>{
     const jobs=repository();
     jobs.claimDue.mockResolvedValue({...job,routeSnapshot:{...job.routeSnapshot,active:false}});
