@@ -59,6 +59,30 @@ The initial order state is `approved_pending_dispatch`. It is not a supplier-con
 The shared market handler is mounted in the central API composition and uses the same PostgreSQL pool and authenticated session service as the BIM API. The browser HTTP adapter is implemented. Existing marketplace UI integration and end-to-end browser acceptance are the next stage; external supplier onboarding, live provider connections, payments, shipping and commercial operations are not yet claimed as complete.
 
 
-## Separate purchase-order dispatch outbox (schema foundation)
+## Purchase-order dispatch API and durable worker
 
-Migration `20261226_020_purchase_order_dispatch_outbox.sql` introduces a dedicated durable outbox for approved purchase orders. It is intentionally separate from the RFQ dispatch outbox: an RFQ asks for a quote, while a purchase order is a commercial commitment requiring its own authorization and lifecycle. The table binds each dispatch to one immutable approved purchase-order snapshot, a verified supplier route snapshot, project scope and an idempotency key. It supports queued/processing/delivered/permanent-failed states and a `delivery_unknown` quarantine state; ambiguous outcomes are never automatically resent. The schema alone does not enqueue, send or confirm orders. A trusted order-dispatch API, worker/provider protocol, supplier acceptance and reconciliation must be implemented and tested before production use.
+Migration `20261226_020_purchase_order_dispatch_outbox.sql` introduces a dedicated durable outbox for approved purchase orders, separate from the RFQ dispatch outbox. The outbox binds a dispatch to one immutable approved-order snapshot, a verified supplier-route snapshot, project scope, channel and project-scoped idempotency key. It supports `queued`, `processing`, `delivery_unknown`, `delivered` and `permanent_failed`. An ambiguous provider outcome is quarantined and is never automatically resent.
+
+Authenticated API routes:
+- `GET /api/v1/market/purchase-orders/dispatches?projectId={id}` lists project-scoped dispatch states.
+- `GET /api/v1/market/purchase-orders/{purchaseOrderId}/delivery-routes?projectId={id}` lists currently active verified delivery routes for the order's supplier.
+- `POST /api/v1/market/purchase-orders/{purchaseOrderId}/dispatch?projectId={id}` enqueues the approved order. It requires a JSON `routeId`, an authenticated write session, CSRF protection and an `Idempotency-Key` header. The response is `202` with `sent:false` and `supplierAccepted:false`: enqueue is not transmission or supplier acceptance.
+
+The dedicated purchase-order worker uses its own PostgreSQL outbox repository, lease/CAS transitions and lease renewal. It is a separate process from the public API and the RFQ worker. Production startup requires `NODE_ENV=production`, PostgreSQL TLS and an absolute `BUILDVERSE_PURCHASE_ORDER_DISPATCH_PROVIDER_MODULE` path to a trusted deployment-owned provider module. The provider module must register exactly one adapter for each supported channel: `supplier_portal`, `email_gateway` and `edi`. The process does not start automatically with the API server.
+
+### Provider adapter contract and evidence
+
+The shared `ResolvedPurchaseOrderDeliveryProvider` is a security boundary, not a supplier integration. It:
+- resolves opaque credentials server-side, scoped to owner, project, supplier, route, channel and provider configuration reference;
+- fails closed when credentials or route/snapshot validation are missing or inconsistent;
+- passes the immutable approved order snapshot and stable dispatch idempotency key to the trusted channel transport;
+- validates the transport result shape and receipt channel/timestamp/message identifier;
+- returns an unknown outcome on cancellation or malformed/ambiguous provider response, leaving the durable worker to quarantine it.
+
+A channel-specific deployment adapter remains responsible for authenticating the remote endpoint and verifying the returned receipt against the provider's actual protocol (for example signed webhook/API response, authenticated EDI acknowledgement or supplier-portal transaction reference). A non-empty message ID or syntactically valid timestamp alone is not proof of authenticity. A transport must not return `accepted` until it has verified provider-origin evidence. Provider-specific idempotency must be documented and tested; the BUILDVERSE idempotency key does not force an external supplier to deduplicate.
+
+### What is and is not operational
+
+The API enqueue/list routes, durable outbox, worker lifecycle and generic provider boundary are implemented and covered by repository tests and CI. The worker's production provider module is deployment-supplied. No real supplier portal, email gateway or EDI adapter is currently claimed as connected. No route enqueue means the order was sent; no dispatch receipt means the supplier accepted the order; and supplier acceptance is not payment, shipment or delivery. Unknown outcomes require controlled reconciliation and must not be blindly retried.
+
+CI must build both isolated workers independently: `npm run build:worker` for RFQ dispatch and `npm run build:purchase-order-worker` for purchase-order dispatch. Production readiness also requires real provider contract tests, supplier onboarding, key/secret rotation, monitoring/alerting, backup/restore drills, legal terms and end-to-end acceptance in a controlled supplier environment.

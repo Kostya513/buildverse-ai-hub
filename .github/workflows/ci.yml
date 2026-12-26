@@ -94,3 +94,6 @@ jobs:
 
       - name: Production dispatch worker build
         run: npm run build:worker
+
+      - name: Production purchase-order dispatch worker build
+        run: npm run build:purchase-order-worker
