@@ -66,6 +66,40 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
 const sha256 = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
 
+const insertLegallyVerifiedSupplier = async (input: {
+  supplierId: string; legalName: string; displayName: string; countryCode: string;
+  registrationNumber: string; evidenceReference: string; verifiedAt: string;
+}): Promise<void> => {
+  const verificationId = `legal-verification-${input.supplierId}`;
+  const checkedAt = new Date(input.verifiedAt);
+  const validUntil = new Date(checkedAt.getTime() + 86_400_000);
+  await pool!.query(
+    `INSERT INTO buildverse_market_suppliers
+      (id,legal_name,display_name,country_code,verification_status,verification_evidence_reference,verified_at)
+     VALUES($1,$2,$3,$4,'pending',$5,$6)`,
+    [input.supplierId,input.legalName,input.displayName,input.countryCode,input.evidenceReference,input.verifiedAt],
+  );
+  await pool!.query(
+    `INSERT INTO buildverse_supplier_legal_verifications
+      (verification_id,supplier_id,country_code,legal_name_checked,registration_number_checked,
+       source_system,source_record_reference,verification_method,result,evidence_reference,
+       evidence_sha256,verified_by_system,checked_at,valid_until)
+     VALUES($1,$2,$3,$4,$5,'integration-authoritative-registry',$6,'integration-registry-record','verified',
+       $7,$8,'integration-test-verifier',$9,$10)`,
+    [verificationId,input.supplierId,input.countryCode,input.legalName,input.registrationNumber,
+      `registry-record:${input.registrationNumber}`,input.evidenceReference,
+      sha256(new TextEncoder().encode(input.evidenceReference)),checkedAt,validUntil],
+  );
+  await pool!.query(
+    `UPDATE buildverse_market_suppliers
+        SET verification_status='verified',legal_verification_id=$2,
+            legal_verification_result='verified',legal_verification_source='integration-authoritative-registry',
+            legal_verification_checked_at=$3,legal_verification_valid_until=$4
+      WHERE id=$1`,
+    [input.supplierId,verificationId,checkedAt,validUntil],
+  );
+};
+
 describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () => {
   beforeAll(async () => {
     const url = new URL(connectionString!);
@@ -151,6 +185,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       expect(saved.rows[0]).toEqual({verification_status:"verified",legal_verification_id:verificationId});
     } finally {
+      await pool!.query("DELETE FROM buildverse_supplier_legal_verifications WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
     }
   });
@@ -940,8 +975,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await new PostgresProjectRepository(pool!, () => projectId).create({
         ownerId, name: "Procurement dispatch integration", type: "private_house",
       });
-      await pool!.query("INSERT INTO buildverse_market_suppliers (id,legal_name,display_name,country_code,verification_status,verification_evidence_reference,verified_at) VALUES ($1,$2,$3,'DE','verified',$4,$5)",
-        [supplierId, `Dispatch Supplier ${suffix}`, "Dispatch Supplier", `integration-evidence:${suffix}`, now]);
+      await insertLegallyVerifiedSupplier({
+        supplierId, legalName: `Dispatch Supplier ${suffix}`, displayName: "Dispatch Supplier",
+        countryCode: "DE", registrationNumber: `HRB-DISPATCH-${suffix}`,
+        evidenceReference: `integration-evidence:${suffix}`, verifiedAt: now,
+      });
       await pool!.query(`INSERT INTO buildverse_supplier_delivery_routes
         (id,supplier_id,channel,verified_at,valid_until,active,route_json)
         VALUES ($1,$2,'supplier_portal',$3,$4,TRUE,$5::jsonb)`,
@@ -1143,12 +1181,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         ownerId, name: "Two-person RFQ resolution integration", type: "private_house",
       });
       await memberships.grant({ actorUserId: ownerId, targetUserId: adminId, projectId, role: "admin" });
-      await pool!.query(
-        `INSERT INTO buildverse_market_suppliers
-          (id,legal_name,display_name,country_code,verification_status,verification_evidence_reference,verified_at)
-         VALUES ($1,$2,$3,'DE','verified',$4,$5)`,
-        [supplierId,`Resolution Supplier ${suffix}`,"Resolution Supplier",`integration-evidence:${suffix}`,now],
-      );
+      await insertLegallyVerifiedSupplier({
+        supplierId, legalName: `Resolution Supplier ${suffix}`, displayName: "Resolution Supplier",
+        countryCode: "DE", registrationNumber: `HRB-RESOLUTION-${suffix}`,
+        evidenceReference: `integration-evidence:${suffix}`, verifiedAt: now,
+      });
       await insertDispatch(dispatchId,rfqId);
       await insertDispatch(rollbackDispatchId,rollbackRfqId);
 
@@ -1262,6 +1299,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       await pool!.query("DELETE FROM buildverse_supplier_route_identity_verifications WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_supplier_legal_verifications WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
@@ -1306,12 +1344,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await new PostgresProjectRepository(pool!,()=>projectId).create({
         ownerId,name:"Supplier quote intake integration",type:"private_house",
       });
-      await pool!.query(
-        `INSERT INTO buildverse_market_suppliers
-          (id,legal_name,display_name,country_code,verification_status,verification_evidence_reference,verified_at)
-         VALUES($1,$2,$3,'DE','verified',$4,$5)`,
-        [supplierId,`Quote Supplier ${suffix}`,"Quote Supplier",`quote-evidence:${suffix}`,createdAt],
-      );
+      await insertLegallyVerifiedSupplier({
+        supplierId, legalName: `Quote Supplier ${suffix}`, displayName: "Quote Supplier",
+        countryCode: "DE", registrationNumber: `HRB-QUOTE-${suffix}`,
+        evidenceReference: `quote-evidence:${suffix}`, verifiedAt: createdAt,
+      });
       await pool!.query(
         `INSERT INTO buildverse_procurement_requests
           (id,owner_id,project_id,supplier_id,status,created_at,created_by,request_json)
@@ -1559,6 +1596,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       await pool!.query("DELETE FROM buildverse_supplier_route_identity_verifications WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_supplier_legal_verifications WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
