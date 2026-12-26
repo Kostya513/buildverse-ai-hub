@@ -405,6 +405,14 @@ describe("Purchase order delivery route API", () => {
     expect(h.purchaseOrders.listForProject).toHaveBeenCalledWith({
       ownerId: "project-owner", projectId: "p1", actorId: "session-owner",
     });
+    const routeQuery = h.pool.connect.mock.results[1]?.value;
+    expect(routeQuery).toBeDefined();
+    const sql = h.pool.connect.mock.results[1]?.value;
+    expect(sql).toBeDefined();
+    expect(h.pool.connect).toHaveBeenCalledTimes(2);
+    const routeClient = await h.pool.connect.mock.results[1].value;
+    expect(routeClient.query.mock.calls[0][0]).toContain("provider_identity IS NOT NULL");
+    expect(routeClient.query.mock.calls[0][0]).toContain("length(trim(provider_identity)) > 0");
   });
 
   it("rejects anonymous reads and orders outside the project", async () => {

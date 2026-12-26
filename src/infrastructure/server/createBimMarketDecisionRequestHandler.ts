@@ -274,6 +274,7 @@ export const createBimMarketDecisionRequestHandler = (options: BimMarketDecision
                FROM buildverse_supplier_delivery_routes
               WHERE supplier_id=$1 AND active=TRUE AND verified_at <= $2
                 AND (valid_until IS NULL OR valid_until > $2)
+                AND provider_identity IS NOT NULL AND length(trim(provider_identity)) > 0
               ORDER BY verified_at DESC,id`,
             [order.supplierId, now],
           );
