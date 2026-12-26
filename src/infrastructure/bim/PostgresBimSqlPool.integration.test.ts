@@ -208,12 +208,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
 
   it("atomically revokes legal verification, clears supplier status, audits and prevents reuse", async () => {
     const suffix=randomUUID(),supplierId="legal-revoke-supplier-"+suffix,actorUserId="legal-revoke-actor-"+suffix;
-    const verificationId="legal-revoke-evidence-"+suffix,repository=new PostgresSupplierLegalVerificationRepository(pool!);
+    const verificationId="legal-verification-"+supplierId,repository=new PostgresSupplierLegalVerificationRepository(pool!);
     try {
       await pool!.query("INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active')",[actorUserId,suffix+"@legal-revoke.test","a".repeat(64)]);
       await insertLegallyVerifiedSupplier({supplierId,legalName:"Revocation Supplier GmbH",displayName:"Revocation Supplier",countryCode:"DE",registrationNumber:"REG-"+suffix,evidenceReference:"evidence://revocation/"+suffix,verifiedAt:new Date().toISOString()});
-      await pool!.query("UPDATE buildverse_supplier_legal_verifications SET verification_id=$2 WHERE supplier_id=$1",[supplierId,verificationId]);
-      await pool!.query("UPDATE buildverse_market_suppliers SET legal_verification_id=$2 WHERE id=$1",[supplierId,verificationId]);
       const payloadSha256=createHash("sha256").update(JSON.stringify({supplierId,verificationId,reason:"Registry correction"})).digest("hex");
       const input={supplierId,verificationId,actorUserId,reason:"Registry correction",idempotencyKey:"revoke-"+suffix,payloadSha256,revokedAt:new Date(Date.now()+1000).toISOString()};
       const revoked=await repository.revoke(input);
