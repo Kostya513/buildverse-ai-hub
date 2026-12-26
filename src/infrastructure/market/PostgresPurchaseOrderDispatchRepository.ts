@@ -139,11 +139,26 @@ export class PostgresPurchaseOrderDispatchRepository implements PurchaseOrderDis
       }
       const order = orderFrom(orderRow);
       const routeResult = await client.query<Row>(
-        `SELECT id,supplier_id,channel,verified_at,valid_until,active,route_json,provider_identity
-           FROM buildverse_supplier_delivery_routes
-          WHERE id=$1 AND supplier_id=$2 AND active=TRUE AND provider_identity IS NOT NULL AND verified_at <= $3
-            AND (valid_until IS NULL OR valid_until > $3)
-          FOR SHARE`,
+        `SELECT r.id,r.supplier_id,r.channel,r.verified_at,r.valid_until,r.active,r.route_json,r.provider_identity
+           FROM buildverse_supplier_delivery_routes r
+           JOIN buildverse_market_suppliers s ON s.id=r.supplier_id
+          WHERE r.id=$1 AND r.supplier_id=$2 AND r.active=TRUE
+            AND r.provider_identity IS NOT NULL AND r.verified_at <= $3
+            AND (r.valid_until IS NULL OR r.valid_until > $3)
+            AND s.verification_status='verified'
+            AND s.legal_verification_result='verified'
+            AND s.legal_verification_id IS NOT NULL
+            AND s.legal_verification_valid_until > $3
+            AND EXISTS (
+              SELECT 1 FROM buildverse_supplier_legal_verifications v
+               WHERE v.verification_id=s.legal_verification_id
+                 AND v.supplier_id=s.id AND v.result='verified'
+                 AND v.revoked_at IS NULL AND v.valid_until > $3
+                 AND v.source_system=s.legal_verification_source
+                 AND v.checked_at=s.legal_verification_checked_at
+                 AND v.valid_until=s.legal_verification_valid_until
+            )
+          FOR SHARE OF r,s`,
         [command.routeId,order.supplierId,command.requestedAt],
       );
       if (!routeResult.rows[0]) throw new Error("Verified active supplier delivery route not found for this purchase order");

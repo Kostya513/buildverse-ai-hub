@@ -66,9 +66,20 @@ export class PostgresPurchaseOrderDispatchWorkerRepository implements PurchaseOr
            SELECT o.dispatch_id,
              EXISTS (
                SELECT 1 FROM buildverse_supplier_delivery_routes r
+                JOIN buildverse_market_suppliers s ON s.id=r.supplier_id
                 WHERE r.id=o.route_id AND r.supplier_id=o.supplier_id AND r.channel=o.channel
-                  AND r.active=TRUE AND r.provider_identity IS NOT NULL AND length(trim(r.provider_identity))>0 AND r.verified_at <= $1
-                  AND (r.valid_until IS NULL OR r.valid_until > $1)
+                  AND r.active=TRUE AND r.provider_identity IS NOT NULL AND length(trim(r.provider_identity))>0
+                  AND r.verified_at <= $1 AND (r.valid_until IS NULL OR r.valid_until > $1)
+                  AND s.verification_status='verified' AND s.legal_verification_result='verified'
+                  AND s.legal_verification_id IS NOT NULL AND s.legal_verification_valid_until > $1
+                  AND EXISTS (
+                    SELECT 1 FROM buildverse_supplier_legal_verifications v
+                     WHERE v.verification_id=s.legal_verification_id AND v.supplier_id=s.id
+                       AND v.result='verified' AND v.revoked_at IS NULL AND v.valid_until > $1
+                       AND v.source_system=s.legal_verification_source
+                       AND v.checked_at=s.legal_verification_checked_at
+                       AND v.valid_until=s.legal_verification_valid_until
+                  )
              ) AS route_current
             FROM buildverse_purchase_order_dispatch_outbox o
            WHERE o.state='queued' AND o.available_at <= $1
