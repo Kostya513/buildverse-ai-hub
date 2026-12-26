@@ -17,7 +17,7 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
   const projectScopeQuery = vi.fn(async (sql: string) => {
     if (sql.includes("SELECT owner_id FROM buildverse_projects")) return { rows: [{ owner_id: "project-owner" }], rowCount: 1 };
     if (sql.includes("FROM buildverse_supplier_delivery_routes")) return { rows: [
-      { id: "route-1", channel: "supplier_portal", verified_at: new Date("2026-12-20T00:00:00.000Z"), valid_until: null },
+      { id: "route-1", channel: "supplier_portal", provider_identity: "supplier.example", verified_at: new Date("2026-12-20T00:00:00.000Z"), valid_until: null },
     ], rowCount: 1 };
     return { rows: [{ role: "editor" }], rowCount: 1 };
   });
@@ -58,7 +58,7 @@ const harness = (authenticated = true, assignmentRecord: unknown = null) => {
     deliveryRoutes: deliveryRoutes as never, dispatches: dispatches as never,
     dispatchResolution: dispatchResolution as never, supplierQuotes: supplierQuotes as never, purchaseOrders: purchaseOrders as never, purchaseOrderDispatches: purchaseOrderDispatches as never,
   });
-  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, authenticator, deliveryRoutes, dispatches, dispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches };
+  return { handler, assignments, reviews, procurementRequests, market, catalogue, pool, projectScopeQuery, authenticator, deliveryRoutes, dispatches, dispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches };
 };
 
 describe("BIM market decision API", () => {
@@ -405,14 +405,8 @@ describe("Purchase order delivery route API", () => {
     expect(h.purchaseOrders.listForProject).toHaveBeenCalledWith({
       ownerId: "project-owner", projectId: "p1", actorId: "session-owner",
     });
-    const routeQuery = h.pool.connect.mock.results[1]?.value;
-    expect(routeQuery).toBeDefined();
-    const sql = h.pool.connect.mock.results[1]?.value;
-    expect(sql).toBeDefined();
-    expect(h.pool.connect).toHaveBeenCalledTimes(2);
-    const routeClient = await h.pool.connect.mock.results[1].value;
-    expect(routeClient.query.mock.calls[0][0]).toContain("provider_identity IS NOT NULL");
-    expect(routeClient.query.mock.calls[0][0]).toContain("length(trim(provider_identity)) > 0");
+    expect(h.projectScopeQuery.mock.calls[1][0]).toContain("provider_identity IS NOT NULL");
+    expect(h.projectScopeQuery.mock.calls[1][0]).toContain("length(trim(provider_identity)) > 0");
   });
 
   it("rejects anonymous reads and orders outside the project", async () => {
