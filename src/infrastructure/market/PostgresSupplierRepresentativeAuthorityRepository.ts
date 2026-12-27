@@ -189,6 +189,18 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
   }
 
 
+  async findProposalByIdempotency(input: { proposerUserId: string; idempotencyKey: string; payloadSha256: string }): Promise<{ requestId: string; status: "pending" | "approved" | "rejected" | "consumed" | "expired" } | null> {
+    const result = await this.pool.query<Row>(
+      `SELECT request_id,status,payload_sha256 FROM buildverse_supplier_representative_authority_approvals
+        WHERE proposer_user_id=$1 AND proposal_idempotency_key=$2`,
+      [input.proposerUserId,input.idempotencyKey],
+    );
+    const row=result.rows[0];
+    if(!row)return null;
+    if(String(row.payload_sha256).trim()!==input.payloadSha256)throw new Error("Authority approval idempotency conflict");
+    return {requestId:String(row.request_id),status:String(row.status) as "pending"|"approved"|"rejected"|"consumed"|"expired"};
+  }
+
   async proposeHighImpact(input: {
     requestId:string; evidence:SupplierRepresentativeAuthorityEvidence; proposerUserId:string;
     idempotencyKey:string; payloadSha256:string; now:string; expiresAt:string;

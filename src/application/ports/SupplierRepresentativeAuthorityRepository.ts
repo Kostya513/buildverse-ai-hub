@@ -46,6 +46,7 @@ export interface SupplierRepresentativeAuthorityRepository {
 
 
 export interface SupplierRepresentativeAuthorityApprovalRepository {
+  findProposalByIdempotency(input: { proposerUserId: string; idempotencyKey: string; payloadSha256: string }): Promise<{ requestId: string; status: "pending" | "approved" | "rejected" | "consumed" | "expired" } | null>;
   proposeHighImpact(input: {
     requestId: string; evidence: SupplierRepresentativeAuthorityEvidence;
     proposerUserId: string; idempotencyKey: string; payloadSha256: string;
@@ -55,4 +56,10 @@ export interface SupplierRepresentativeAuthorityApprovalRepository {
     requestId: string; approverUserId: string; decision: "approve" | "reject";
     reason: string; idempotencyKey: string; payloadSha256: string; now: string;
   }): Promise<{ requestId: string; status: "approved" | "rejected"; replayed: boolean }>;
+}
+
+
+/** Read-only trusted boundary; verifies the exact person, supplier and mandate scope. */
+export interface SupplierRepresentativeAuthorityProposalProvider {
+  verify(input: { authorityId: string; supplierId: string; representativeUserId: string; scope: SupplierRepresentativeAuthorityScope; signal?: AbortSignal }): Promise<Omit<SupplierRepresentativeAuthorityEvidence, "authorityId" | "supplierId" | "representativeUserId" | "scope">>;
 }
