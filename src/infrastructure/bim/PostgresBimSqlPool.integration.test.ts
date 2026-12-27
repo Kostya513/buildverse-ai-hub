@@ -1943,6 +1943,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         reason:"Self approval must be denied",idempotencyKey:`self-approve-${suffix}`,
         payloadSha256:sha256(new TextEncoder().encode("self-approve")),now:now.toISOString(),
       })).rejects.toThrow("cannot be self-approved");
+      await expect(repository.decideHighImpact({
+        requestId:highImpactRequestId,approverUserId:userId,decision:"approve",
+        reason:"The represented person must not approve their own mandate",idempotencyKey:`subject-self-approve-${suffix}`,
+        payloadSha256:sha256(new TextEncoder().encode("subject-self-approve")),now:now.toISOString(),
+      })).rejects.toThrow("subject cannot approve their own mandate");
       const decisionDigest=sha256(new TextEncoder().encode("independent-approval"));
       expect(await repository.decideHighImpact({
         requestId:highImpactRequestId,approverUserId:actorId,decision:"approve",

@@ -277,13 +277,15 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
         return {requestId:input.requestId,status:input.decision==="approve"?"approved":"rejected",replayed:true};
       }
       const request=await client.query<Row>(
-        `SELECT request_id,supplier_id,proposer_user_id,status,expires_at
+        `SELECT request_id,supplier_id,proposer_user_id,status,expires_at,
+                  evidence_json->>'representativeUserId' AS representative_user_id
            FROM buildverse_supplier_representative_authority_approvals WHERE request_id=$1 FOR UPDATE`,
         [input.requestId],
       );
       const row=request.rows[0];
       if(!row)throw new Error("Authority approval request not found");
       if(String(row.proposer_user_id)===input.approverUserId)throw new Error("Second-person authority approval cannot be self-approved");
+      if(String(row.representative_user_id)===input.approverUserId)throw new Error("Authority subject cannot approve their own mandate");
       if(String(row.status)!=="pending" || new Date(String(row.expires_at))<=now)throw new Error("Authority approval request is no longer pending");
       const actor=await client.query<Row>(
         "SELECT user_id FROM buildverse_account_credentials WHERE user_id=$1 AND status='active' FOR UPDATE",
