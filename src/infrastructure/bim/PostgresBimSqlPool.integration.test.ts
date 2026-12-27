@@ -68,6 +68,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261228_035_supplier_catalogue_entries.sql",
     "20261228_036_supplier_catalogue_audit.sql",
     "20261228_037_supplier_catalogue_update_audit.sql",
+    "20261228_038_supplier_catalogue_publish_audit.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -179,9 +180,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261228_035_supplier_catalogue_entries",
       "20261228_036_supplier_catalogue_audit",
       "20261228_037_supplier_catalogue_update_audit",
+      "20261228_038_supplier_catalogue_publish_audit",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(36);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(37);
   });
 
 
@@ -2119,11 +2121,14 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await expect(repository.updateDraft(updateInput)).resolves.toMatchObject({
         replayed:true,entry:{entryId:first.entry.entryId,supplierSku:updateInput.supplierSku,catalogueStatus:"draft"},
       });
+      const publishInput={supplierId,entryId:first.entry.entryId,actorUserId:userId,idempotencyKey:"catalogue-publish-"+suffix,payloadSha256:sha256(new TextEncoder().encode("catalogue-publish-payload")),now:now.toISOString()};
+      const [publishA,publishB]=await Promise.all([repository.publishDraft(publishInput),repository.publishDraft(publishInput)]);
+      expect([publishA.replayed,publishB.replayed].sort()).toEqual([false,true]);
+      expect(publishA.entry.catalogueStatus).toBe("published");
+      await expect(repository.publishDraft(publishInput)).resolves.toMatchObject({replayed:true,entry:{entryId:first.entry.entryId,catalogueStatus:"published"}});
       const listed=await repository.listEntries(supplierId,userId);
       expect(listed).toHaveLength(1);
-      expect(listed[0]).toMatchObject({
-        entryId:first.entry.entryId,supplierId,productId,supplierSku:updateInput.supplierSku,catalogueStatus:"draft",
-      });
+      expect(listed[0]).toMatchObject({entryId:first.entry.entryId,supplierId,productId,supplierSku:updateInput.supplierSku,catalogueStatus:"published"});
       const audit=await pool!.query<{action:string;count:string}>(
         "SELECT action,count(*)::text AS count FROM buildverse_supplier_catalogue_audit_events WHERE supplier_id=$1 GROUP BY action ORDER BY action",
         [supplierId],
@@ -2131,6 +2136,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(audit.rows).toEqual([
         {action:"supplier.catalogue_entry.created",count:"1"},
         {action:"supplier.catalogue_entry.updated",count:"1"},
+        {action:"supplier.catalogue_entry.published",count:"1"},
       ]);
 
       await pool!.query(
@@ -2138,6 +2144,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         [identityId,new Date().toISOString()],
       );
       await expect(repository.listEntries(supplierId,userId)).rejects.toThrow("current supplier identity");
+      await expect(repository.publishDraft({...publishInput,idempotencyKey:"publish-after-revocation-"+suffix,payloadSha256:sha256(new TextEncoder().encode("publish-after-revocation"))})).rejects.toThrow("current supplier identity");
       await expect(repository.updateDraft({
         ...updateInput,idempotencyKey:"edit-after-revocation-"+suffix,
         payloadSha256:sha256(new TextEncoder().encode("edit-after-revocation")),

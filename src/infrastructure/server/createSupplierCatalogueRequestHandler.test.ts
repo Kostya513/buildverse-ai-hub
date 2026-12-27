@@ -13,6 +13,7 @@ const harness=(authenticated=true)=>{
     listEntries:vi.fn(async()=>[entry]),
     createDraft:vi.fn(async()=>({entry,replayed:false})),
     updateDraft:vi.fn(async()=>({entry:{...entry,supplierSku:"SKU-UPDATED"},replayed:false})),
+    publishDraft:vi.fn(async()=>({entry:{...entry,catalogueStatus:"published"},replayed:false})),
   } as unknown as SupplierCatalogueRepository;
   const authenticator={authenticate:vi.fn(async(_request:Request,mode:"read"|"write")=>
     authenticated?{ownerId:"session-user"}:null)};
@@ -98,6 +99,17 @@ describe("supplier catalogue HTTP API",()=>{
     expect(h.repository.updateDraft).not.toHaveBeenCalled();
   });
 
+  it("publishes a draft with authenticated session identity and idempotency",async()=>{
+    const h=harness();
+    const response=await h.handler(new Request(url+"/entry-1/publish",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"publish-1"},body:"{}"}));
+    expect(response.status).toBe(200);
+    expect(h.repository.publishDraft).toHaveBeenCalledWith(expect.objectContaining({supplierId:"supplier-1",entryId:"entry-1",actorUserId:"session-user",idempotencyKey:"publish-1",payloadSha256:expect.stringMatching(/^[a-f0-9]{64}$/)}));
+  });
+  it("rejects extra fields on publication request",async()=>{
+    const h=harness();
+    const response=await h.handler(new Request(url+"/entry-1/publish",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"publish-2"},body:JSON.stringify({actorUserId:"attacker"})}));
+    expect(response.status).toBe(400);expect(h.repository.publishDraft).not.toHaveBeenCalled();
+  });
   it("rejects unknown routes and unsupported methods",async()=>{
     const h=harness();
     expect((await h.handler(new Request("https://buildverse.test/api/v1/market/suppliers/supplier-1/catalogue"))).status).toBe(404);
