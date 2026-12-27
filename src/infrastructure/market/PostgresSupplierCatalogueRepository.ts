@@ -21,12 +21,33 @@ export class PostgresSupplierCatalogueRepository implements SupplierCatalogueRep
     if (!supplierId.trim() || !actorUserId.trim()) throw new Error("Supplier and actor are required");
     const client = await this.pool.connect();
     try {
+      await client.query("BEGIN");
       const access = await client.query(
-        `SELECT 1 FROM buildverse_supplier_organization_memberships
-          WHERE supplier_id=$1 AND user_id=$2 AND status='active'`,
+        `SELECT s.id FROM buildverse_market_suppliers s
+          JOIN buildverse_supplier_organization_memberships m
+            ON m.supplier_id=s.id AND m.user_id=$2 AND m.status='active'
+           AND m.role IN ('owner','admin','operator')
+          JOIN buildverse_supplier_representative_authorities a
+            ON a.supplier_id=s.id AND a.representative_user_id=m.user_id
+           AND a.result='verified' AND a.revoked_at IS NULL
+           AND a.authority_scope IN ('catalogue_manage','organization_admin')
+           AND a.effective_at <= now() AND a.valid_until > now() AND a.checked_at <= now()
+          JOIN buildverse_supplier_representative_identity_verifications i
+            ON i.verification_id=a.identity_verification_id AND i.user_id=a.representative_user_id
+           AND i.result='verified' AND i.revoked_at IS NULL AND i.checked_at <= now() AND i.valid_until > now()
+          JOIN buildverse_supplier_legal_verifications l
+            ON l.verification_id=a.supplier_legal_verification_id AND l.supplier_id=s.id
+           AND l.result='verified' AND l.revoked_at IS NULL AND l.checked_at <= now() AND l.valid_until > now()
+          WHERE s.id=$1 AND s.verification_status='verified'
+            AND s.legal_verification_id=l.verification_id
+            AND s.legal_verification_result='verified'
+            AND s.legal_verification_source=l.source_system
+            AND s.legal_verification_checked_at=l.checked_at
+            AND s.legal_verification_valid_until=l.valid_until
+          FOR SHARE OF s,m,a,i,l`,
         [supplierId, actorUserId],
       );
-      if (!access.rows[0]) throw new Error("Forbidden: active supplier membership is required");
+      if (!access.rows[0]) throw new Error("Forbidden: current supplier identity, legal verification, membership and catalogue authority are required");
       const result = await client.query<Row>(
         `SELECT entry_id,supplier_id,product_id,supplier_sku,catalogue_status,created_by,
                 created_at,updated_at,published_at,withdrawn_at
@@ -34,7 +55,11 @@ export class PostgresSupplierCatalogueRepository implements SupplierCatalogueRep
           WHERE supplier_id=$1 ORDER BY updated_at DESC,entry_id`,
         [supplierId],
       );
+      await client.query("COMMIT");
       return result.rows.map(mapEntry);
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+      throw error;
     } finally { client.release(); }
   }
 
