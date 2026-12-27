@@ -31,7 +31,8 @@ export interface SupplierRepresentativeAuthorityRepository {
     idempotencyKey: string;
     payloadSha256: string;
     now: string;
-  }): Promise<{ authorityId: string; replayed: boolean }>;
+    approvalRequestId?: string;
+  }): Promise<{ authorityId: string; replayed: boolean }>
   revoke(input: {
     supplierId: string;
     authorityId: string;
@@ -41,4 +42,17 @@ export interface SupplierRepresentativeAuthorityRepository {
     payloadSha256: string;
     revokedAt: string;
   }): Promise<{ authorityId: string; revoked: true; replayed: boolean }>;
+}
+
+
+export interface SupplierRepresentativeAuthorityApprovalRepository {
+  proposeHighImpact(input: {
+    requestId: string; evidence: SupplierRepresentativeAuthorityEvidence;
+    proposerUserId: string; idempotencyKey: string; payloadSha256: string;
+    now: string; expiresAt: string;
+  }): Promise<{ requestId: string; status: "pending" | "approved" | "rejected" | "consumed" | "expired"; replayed: boolean }>;
+  decideHighImpact(input: {
+    requestId: string; approverUserId: string; decision: "approve" | "reject";
+    reason: string; idempotencyKey: string; payloadSha256: string; now: string;
+  }): Promise<{ requestId: string; status: "approved" | "rejected"; replayed: boolean }>;
 }

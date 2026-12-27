@@ -1,6 +1,7 @@
 import type {
   SupplierRepresentativeAuthorityEvidence,
   SupplierRepresentativeAuthorityRepository,
+  SupplierRepresentativeAuthorityApprovalRepository,
 } from "@/application/ports/SupplierRepresentativeAuthorityRepository";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 
@@ -19,11 +20,11 @@ const validDate = (value: string, label: string): Date => {
  * must be injected by the server; this repository rechecks all source evidence
  * under row locks and never trusts client-supplied identity or legal status.
  */
-export class PostgresSupplierRepresentativeAuthorityRepository implements SupplierRepresentativeAuthorityRepository {
+export class PostgresSupplierRepresentativeAuthorityRepository implements SupplierRepresentativeAuthorityRepository, SupplierRepresentativeAuthorityApprovalRepository {
   constructor(private readonly pool: BimSqlPool) {}
 
   async record(input: SupplierRepresentativeAuthorityEvidence & {
-    actorUserId: string; idempotencyKey: string; payloadSha256: string; now: string;
+    actorUserId: string; idempotencyKey: string; payloadSha256: string; now: string; approvalRequestId?: string;
   }): Promise<{ authorityId: string; replayed: boolean }> {
     for (const [value,label] of [
       [input.authorityId,"Authority id"],[input.supplierId,"Supplier id"],
@@ -38,7 +39,8 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
        !/^[a-f0-9]{64}$/.test(input.evidenceSha256) || input.result!=="verified") {
       throw new Error("Supplier representative authority evidence is invalid");
     }
-    if(input.scope==="organization_admin" || input.scope==="purchase_order_acceptance" || input.scope==="banking_payment_admin") {
+    const highImpact=input.scope==="organization_admin" || input.scope==="purchase_order_acceptance" || input.scope==="banking_payment_admin";
+    if(highImpact && !input.approvalRequestId) {
       throw new Error("High-impact supplier authority requires an independent second-person approval workflow");
     }
     const now=validDate(input.now,"Current time");
@@ -69,6 +71,30 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
         }
         await client.query("COMMIT");
         return {authorityId:input.authorityId,replayed:true};
+      }
+      if(highImpact) {
+        const expectedEvidence={...input} as Record<string,unknown>;
+        delete expectedEvidence.actorUserId;
+        delete expectedEvidence.idempotencyKey;
+        delete expectedEvidence.payloadSha256;
+        delete expectedEvidence.now;
+        delete expectedEvidence.approvalRequestId;
+        const approval=await client.query<Row>(
+          `SELECT request_id,supplier_id,authority_id,proposer_user_id,approver_user_id,status,
+                  payload_sha256,expires_at
+             FROM buildverse_supplier_representative_authority_approvals
+            WHERE request_id=$1 AND evidence_json=$2::jsonb AND payload_sha256=$3 FOR UPDATE`,
+          [input.approvalRequestId,JSON.stringify(expectedEvidence),input.payloadSha256],
+        );
+        const approved=approval.rows[0];
+        if(!approved || String(approved.status)!=="approved" ||
+           String(approved.supplier_id)!==input.supplierId ||
+           String(approved.authority_id)!==input.authorityId ||
+           String(approved.proposer_user_id)===input.actorUserId ||
+           String(approved.approver_user_id)!==input.actorUserId ||
+           new Date(String(approved.expires_at))<=now) {
+          throw new Error("Independent second-person authority approval is missing, expired, or mismatched");
+        }
       }
       const supplier=await client.query<Row>(
         `SELECT id,verification_status,legal_verification_id,legal_verification_result,
@@ -143,6 +169,14 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
            sourceSystem:input.sourceSystem,checkedAt:input.checkedAt,effectiveAt:input.effectiveAt,
            validUntil:input.validUntil}),input.idempotencyKey,input.payloadSha256],
       );
+      if(highImpact) {
+        await client.query(
+          `UPDATE buildverse_supplier_representative_authority_approvals
+              SET status='consumed',consumed_at=$2
+            WHERE request_id=$1 AND status='approved'`,
+          [input.approvalRequestId,now.toISOString()],
+        );
+      }
       await client.query("COMMIT");
       return {authorityId:input.authorityId,replayed:false};
     }catch(error){
@@ -152,6 +186,132 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
       }
       throw error;
     }finally{client.release();}
+  }
+
+
+  async proposeHighImpact(input: {
+    requestId:string; evidence:SupplierRepresentativeAuthorityEvidence; proposerUserId:string;
+    idempotencyKey:string; payloadSha256:string; now:string; expiresAt:string;
+  }):Promise<{requestId:string;status:"pending"|"approved"|"rejected"|"consumed"|"expired";replayed:boolean}> {
+    const highImpact=input.evidence.scope==="organization_admin" ||
+      input.evidence.scope==="purchase_order_acceptance" || input.evidence.scope==="banking_payment_admin";
+    if(!highImpact)throw new Error("Two-person approval is reserved for high-impact supplier authority");
+    for(const [value,label] of [[input.requestId,"Request id"],[input.proposerUserId,"Proposer"],
+      [input.idempotencyKey,"Idempotency key"]] as const)required(value,label);
+    if(input.idempotencyKey.length>128 || !/^[a-f0-9]{64}$/.test(input.payloadSha256))throw new Error("Authority approval input is invalid");
+    const now=validDate(input.now,"Current time"), expiresAt=validDate(input.expiresAt,"Approval expiry");
+    if(expiresAt<=now)throw new Error("Authority approval expiry must be in the future");
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[
+        "supplier-authority-approval:"+input.proposerUserId+":"+input.idempotencyKey,
+      ]);
+      const replay=await client.query<Row>(
+        `SELECT request_id,payload_sha256,status FROM buildverse_supplier_representative_authority_approvals
+          WHERE proposer_user_id=$1 AND proposal_idempotency_key=$2 FOR UPDATE`,
+        [input.proposerUserId,input.idempotencyKey],
+      );
+      if(replay.rows[0]) {
+        if(String(replay.rows[0].request_id)!==input.requestId ||
+           String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256 ||
+           !["pending","approved","rejected","consumed","expired"].includes(String(replay.rows[0].status)))throw new Error("Authority approval idempotency conflict");
+        await client.query("COMMIT");
+        return {requestId:input.requestId,status:String(replay.rows[0].status) as "pending"|"approved"|"rejected"|"consumed"|"expired",replayed:true};
+      }
+      const actor=await client.query<Row>(
+        "SELECT user_id FROM buildverse_account_credentials WHERE user_id=$1 AND status='active' FOR UPDATE",
+        [input.proposerUserId],
+      );
+      if(!actor.rows[0])throw new Error("Active authority proposer account is required");
+      await client.query(
+        `INSERT INTO buildverse_supplier_representative_authority_approvals
+          (request_id,supplier_id,authority_id,proposer_user_id,status,evidence_json,payload_sha256,
+           proposal_idempotency_key,created_at,expires_at)
+         VALUES($1,$2,$3,$4,'pending',$5::jsonb,$6,$7,$8,$9)`,
+        [input.requestId,input.evidence.supplierId,input.evidence.authorityId,input.proposerUserId,
+         JSON.stringify(input.evidence),input.payloadSha256,input.idempotencyKey,now.toISOString(),expiresAt.toISOString()],
+      );
+      await client.query(
+        `INSERT INTO buildverse_supplier_representative_authority_approval_audit_events
+          (request_id,supplier_id,actor_user_id,action,details,idempotency_key,payload_sha256)
+         VALUES($1,$2,$3,'approval.proposed',$4::jsonb,$5,$6)`,
+        [input.requestId,input.evidence.supplierId,input.proposerUserId,
+         JSON.stringify({authorityId:input.evidence.authorityId,scope:input.evidence.scope,expiresAt:expiresAt.toISOString()}),
+         input.idempotencyKey,input.payloadSha256],
+      );
+      await client.query("COMMIT");
+      return {requestId:input.requestId,status:"pending",replayed:false};
+    } catch(error) {
+      try{await client.query("ROLLBACK");}catch{/* preserve original */}
+      if(error&&typeof error==="object"&&"code" in error&&error.code==="23505")throw new Error("Authority approval request conflict");
+      throw error;
+    } finally {client.release();}
+  }
+
+  async decideHighImpact(input:{
+    requestId:string;approverUserId:string;decision:"approve"|"reject";reason:string;
+    idempotencyKey:string;payloadSha256:string;now:string;
+  }):Promise<{requestId:string;status:"approved"|"rejected";replayed:boolean}> {
+    for(const [value,label] of [[input.requestId,"Request id"],[input.approverUserId,"Approver"],
+      [input.reason,"Decision reason"],[input.idempotencyKey,"Idempotency key"]] as const)required(value,label);
+    if(input.idempotencyKey.length>128 || !/^[a-f0-9]{64}$/.test(input.payloadSha256))throw new Error("Authority decision input is invalid");
+    const now=validDate(input.now,"Decision time");
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[
+        "supplier-authority-decision:"+input.approverUserId+":"+input.idempotencyKey,
+      ]);
+      const replay=await client.query<Row>(
+        `SELECT request_id,action,payload_sha256 FROM buildverse_supplier_representative_authority_approval_audit_events
+          WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
+        [input.approverUserId,input.idempotencyKey],
+      );
+      if(replay.rows[0]) {
+        const action=input.decision==="approve"?"approval.approved":"approval.rejected";
+        if(String(replay.rows[0].request_id)!==input.requestId ||
+           String(replay.rows[0].action)!==action ||
+           String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Authority decision idempotency conflict");
+        await client.query("COMMIT");
+        return {requestId:input.requestId,status:input.decision==="approve"?"approved":"rejected",replayed:true};
+      }
+      const request=await client.query<Row>(
+        `SELECT request_id,supplier_id,proposer_user_id,status,expires_at
+           FROM buildverse_supplier_representative_authority_approvals WHERE request_id=$1 FOR UPDATE`,
+        [input.requestId],
+      );
+      const row=request.rows[0];
+      if(!row)throw new Error("Authority approval request not found");
+      if(String(row.proposer_user_id)===input.approverUserId)throw new Error("Second-person authority approval cannot be self-approved");
+      if(String(row.status)!=="pending" || new Date(String(row.expires_at))<=now)throw new Error("Authority approval request is no longer pending");
+      const actor=await client.query<Row>(
+        "SELECT user_id FROM buildverse_account_credentials WHERE user_id=$1 AND status='active' FOR UPDATE",
+        [input.approverUserId],
+      );
+      if(!actor.rows[0])throw new Error("Active independent approver account is required");
+      const status=input.decision==="approve"?"approved":"rejected";
+      await client.query(
+        `UPDATE buildverse_supplier_representative_authority_approvals
+            SET status=$2,approver_user_id=$3,decided_at=$4,decision_reason=$5
+          WHERE request_id=$1 AND status='pending'`,
+        [input.requestId,status,input.approverUserId,now.toISOString(),input.reason.trim()],
+      );
+      await client.query(
+        `INSERT INTO buildverse_supplier_representative_authority_approval_audit_events
+          (request_id,supplier_id,actor_user_id,action,details,idempotency_key,payload_sha256)
+         VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)`,
+        [input.requestId,String(row.supplier_id),input.approverUserId,
+         input.decision==="approve"?"approval.approved":"approval.rejected",
+         JSON.stringify({reason:input.reason.trim(),decidedAt:now.toISOString()}),input.idempotencyKey,input.payloadSha256],
+      );
+      await client.query("COMMIT");
+      return {requestId:input.requestId,status,replayed:false};
+    } catch(error) {
+      try{await client.query("ROLLBACK");}catch{/* preserve original */}
+      if(error&&typeof error==="object"&&"code" in error&&error.code==="23505")throw new Error("Authority decision conflict");
+      throw error;
+    } finally {client.release();}
   }
 
   async revoke(input:{supplierId:string;authorityId:string;actorUserId:string;reason:string;

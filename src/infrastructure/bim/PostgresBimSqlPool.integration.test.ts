@@ -62,6 +62,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261227_030_supplier_membership_pending_verification.sql",
     "20261227_031_supplier_representative_identity_and_authority.sql",
     "20261227_032_supplier_representative_authority_validity_index.sql",
+    "20261227_033_supplier_representative_authority_two_person_approval.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -168,9 +169,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261227_030_supplier_membership_pending_verification",
       "20261227_031_supplier_representative_identity_and_authority",
       "20261227_032_supplier_representative_authority_validity_index",
+      "20261227_033_supplier_representative_authority_two_person_approval",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(31);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(32);
   });
 
 
@@ -1868,6 +1870,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const authorityId=`authority-repo-${suffix}`;
     const identityId=`identity-repo-${suffix}`;
     const actorId=`authority-reviewer-${suffix}`;
+    const proposerId=`authority-proposer-${suffix}`;
     const now=new Date();
     const checkedAt=new Date(now.getTime()-60_000);
     const validUntil=new Date(now.getTime()+86_400_000);
@@ -1878,8 +1881,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     try {
       await pool!.query(
         `INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status)
-         VALUES($1,$2,$3,'active'),($4,$5,$3,'active')`,
-        [userId,`${suffix}@representative.test`,"p".repeat(64),actorId,`${suffix}@reviewer.test`],
+         VALUES($1,$2,$3,'active'),($4,$5,$3,'active'),($6,$7,$3,'active')`,
+        [userId,`${suffix}@representative.test`,"p".repeat(64),actorId,`${suffix}@reviewer.test`,proposerId,`${suffix}@proposer.test`],
       );
       await insertLegallyVerifiedSupplier({
         supplierId,legalName:"Representative Authority GmbH",displayName:"Representative Authority",
@@ -1912,6 +1915,54 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       })).rejects.toThrow("independent second-person approval workflow");
       expect(await repository.record(recordInput)).toEqual({authorityId,replayed:false});
       expect(await repository.record(recordInput)).toEqual({authorityId,replayed:true});
+      const highImpactAuthorityId=`high-impact-authority-${suffix}`;
+      const highImpactRequestId=`high-impact-request-${suffix}`;
+      const highImpactDigest=sha256(new TextEncoder().encode("high-impact-authority-payload"));
+      const highImpactEvidence={
+        authorityId:highImpactAuthorityId,supplierId,representativeUserId:userId,
+        identityVerificationId:identityId,supplierLegalVerificationId:`legal-verification-${supplierId}`,
+        scope:"organization_admin" as const,sourceSystem:"integration-mandate-provider",
+        sourceRecordReference:`mandate-admin:${suffix}`,instrumentType:"notarial-power-of-attorney",
+        evidenceReference:`evidence://mandate-admin/${suffix}`,evidenceSha256:evidenceHash,
+        verificationMethod:"registry-and-mandate-review",result:"verified" as const,
+        verifiedBySystem:"integration-authority-verifier",checkedAt:checkedAt.toISOString(),
+        effectiveAt:now.toISOString(),validUntil:validUntil.toISOString(),
+      };
+      expect(await repository.proposeHighImpact({
+        requestId:highImpactRequestId,evidence:highImpactEvidence,proposerUserId:proposerId,
+        idempotencyKey:`proposal-${suffix}`,payloadSha256:highImpactDigest,
+        now:now.toISOString(),expiresAt:validUntil.toISOString(),
+      })).toEqual({requestId:highImpactRequestId,status:"pending",replayed:false});
+      expect(await repository.proposeHighImpact({
+        requestId:highImpactRequestId,evidence:highImpactEvidence,proposerUserId:proposerId,
+        idempotencyKey:`proposal-${suffix}`,payloadSha256:highImpactDigest,
+        now:now.toISOString(),expiresAt:validUntil.toISOString(),
+      })).toEqual({requestId:highImpactRequestId,status:"pending",replayed:true});
+      await expect(repository.decideHighImpact({
+        requestId:highImpactRequestId,approverUserId:proposerId,decision:"approve",
+        reason:"Self approval must be denied",idempotencyKey:`self-approve-${suffix}`,
+        payloadSha256:sha256(new TextEncoder().encode("self-approve")),now:now.toISOString(),
+      })).rejects.toThrow("cannot be self-approved");
+      const decisionDigest=sha256(new TextEncoder().encode("independent-approval"));
+      expect(await repository.decideHighImpact({
+        requestId:highImpactRequestId,approverUserId:actorId,decision:"approve",
+        reason:"Independent review completed",idempotencyKey:`approve-${suffix}`,
+        payloadSha256:decisionDigest,now:now.toISOString(),
+      })).toEqual({requestId:highImpactRequestId,status:"approved",replayed:false});
+      expect(await repository.proposeHighImpact({
+        requestId:highImpactRequestId,evidence:highImpactEvidence,proposerUserId:proposerId,
+        idempotencyKey:`proposal-${suffix}`,payloadSha256:highImpactDigest,
+        now:now.toISOString(),expiresAt:validUntil.toISOString(),
+      })).toEqual({requestId:highImpactRequestId,status:"approved",replayed:true});
+      expect(await repository.record({
+        ...highImpactEvidence,actorUserId:actorId,idempotencyKey:`high-impact-record-${suffix}`,
+        payloadSha256:highImpactDigest,now:now.toISOString(),approvalRequestId:highImpactRequestId,
+      })).toEqual({authorityId:highImpactAuthorityId,replayed:false});
+      const consumedApproval=await pool!.query<{status:string}>(
+        "SELECT status FROM buildverse_supplier_representative_authority_approvals WHERE request_id=$1",
+        [highImpactRequestId],
+      );
+      expect(consumedApproval.rows[0]?.status).toBe("consumed");
       const authority=await pool!.query<{authority_scope:string;revoked_at:Date|null}>(
         "SELECT authority_scope,revoked_at FROM buildverse_supplier_representative_authorities WHERE authority_id=$1",
         [authorityId],
@@ -1933,11 +1984,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       expect(audit.rows.map(row=>row.action).sort()).toEqual(["authority.recorded","authority.revoked"]);
     } finally {
+      await pool!.query("DELETE FROM buildverse_supplier_representative_authority_approval_audit_events WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_supplier_representative_authority_approvals WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_representative_authority_audit_events WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_representative_authorities WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_representative_identity_verifications WHERE user_id=$1",[userId]);
       await cleanupLegallyVerifiedSupplier(supplierId);
-      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2)",[userId,actorId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2,$3)",[userId,actorId,proposerId]);
     }
   });
 
