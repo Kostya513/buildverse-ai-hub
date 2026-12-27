@@ -171,6 +171,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261227_031_supplier_representative_identity_and_authority",
       "20261227_032_supplier_representative_authority_validity_index",
       "20261227_033_supplier_representative_authority_two_person_approval",
+      "20261227_034_supplier_authority_approval_subject_binding",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
     await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(33);
