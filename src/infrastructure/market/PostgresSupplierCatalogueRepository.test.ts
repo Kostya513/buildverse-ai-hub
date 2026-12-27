@@ -53,6 +53,25 @@ describe("PostgresSupplierCatalogueRepository",()=>{
     expect(query.mock.calls.some(([sql])=>String(sql)==="ROLLBACK")).toBe(true);
   });
 
+  it("requires current representative, legal and catalogue authority to read supplier listings",async()=>{
+    const statements:string[]=[];
+    const query=vi.fn(async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes("FROM buildverse_market_suppliers"))return {rows:[],rowCount:0};
+      return {rows:[],rowCount:0};
+    });
+    const {pool}=makePool(query);
+    await expect(new PostgresSupplierCatalogueRepository(pool).listEntries("supplier-1","actor-1"))
+      .rejects.toThrow("current supplier identity, legal verification, membership and catalogue authority");
+    const permissionSql=statements.find(sql=>sql.includes("FROM buildverse_market_suppliers"));
+    expect(permissionSql).toContain("a.authority_scope IN ('catalogue_manage','organization_admin')");
+    expect(permissionSql).toContain("i.valid_until > now()");
+    expect(permissionSql).toContain("l.valid_until > now()");
+    expect(permissionSql).toContain("FOR SHARE OF s,m,a,i,l");
+    expect(statements).toContain("ROLLBACK");
+    expect(statements.some(sql=>sql.includes("FROM buildverse_supplier_catalogue_entries"))).toBe(false);
+  });
+
   it("rejects a product that is not already published in the canonical catalogue",async()=>{
     const query=vi.fn(async(sql:string)=>sql.includes("FROM buildverse_supplier_catalogue_audit_events")
       ?{rows:[],rowCount:0}:sql.includes("FROM buildverse_market_suppliers")?{rows:[{id:"supplier-1"}],rowCount:1}:{rows:[],rowCount:0});
