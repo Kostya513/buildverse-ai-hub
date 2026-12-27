@@ -52,23 +52,6 @@ export class PostgresSupplierCatalogueRepository implements SupplierCatalogueRep
     const client=await this.pool.connect();
     try {
       await client.query("BEGIN");
-      const replay=await client.query<Row>(
-        `SELECT entry_id,action,payload_sha256 FROM buildverse_supplier_catalogue_audit_events
-          WHERE supplier_id=$1 AND actor_user_id=$2 AND idempotency_key=$3 FOR UPDATE`,
-        [input.supplierId,input.actorUserId,input.idempotencyKey],
-      );
-      if(replay.rows[0]) {
-        if(String(replay.rows[0].action)!=="supplier.catalogue_entry.created" ||
-          String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256) throw new Error("Supplier catalogue idempotency conflict");
-        const saved=await client.query<Row>(
-          `SELECT entry_id,supplier_id,product_id,supplier_sku,catalogue_status,created_by,created_at,updated_at,published_at,withdrawn_at
-             FROM buildverse_supplier_catalogue_entries WHERE entry_id=$1`,
-          [String(replay.rows[0].entry_id)],
-        );
-        if(!saved.rows[0]) throw new Error("Supplier catalogue idempotency record has no listing");
-        await client.query("COMMIT");
-        return {entry:mapEntry(saved.rows[0]),replayed:true};
-      }
       const permission=await client.query(
         `SELECT s.id FROM buildverse_market_suppliers s
           JOIN buildverse_supplier_organization_memberships m
@@ -95,6 +78,23 @@ export class PostgresSupplierCatalogueRepository implements SupplierCatalogueRep
         [input.supplierId,input.actorUserId,now],
       );
       if(!permission.rows[0]) throw new Error("Forbidden: current supplier identity, legal verification, membership and catalogue authority are required");
+      const replay=await client.query<Row>(
+        `SELECT entry_id,action,payload_sha256 FROM buildverse_supplier_catalogue_audit_events
+          WHERE supplier_id=$1 AND actor_user_id=$2 AND idempotency_key=$3 FOR UPDATE`,
+        [input.supplierId,input.actorUserId,input.idempotencyKey],
+      );
+      if(replay.rows[0]) {
+        if(String(replay.rows[0].action)!=="supplier.catalogue_entry.created" ||
+          String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256) throw new Error("Supplier catalogue idempotency conflict");
+        const saved=await client.query<Row>(
+          `SELECT entry_id,supplier_id,product_id,supplier_sku,catalogue_status,created_by,created_at,updated_at,published_at,withdrawn_at
+             FROM buildverse_supplier_catalogue_entries WHERE entry_id=$1`,
+          [String(replay.rows[0].entry_id)],
+        );
+        if(!saved.rows[0]) throw new Error("Supplier catalogue idempotency record has no listing");
+        await client.query("COMMIT");
+        return {entry:mapEntry(saved.rows[0]),replayed:true};
+      }
       const product=await client.query(
         "SELECT id FROM buildverse_market_products WHERE id=$1 AND publication_status='published' FOR SHARE",
         [input.productId],
