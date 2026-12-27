@@ -17,4 +17,8 @@ export interface SupplierCatalogueRepository {
     supplierId: string; productId: string; supplierSku: string | null; actorUserId: string;
     idempotencyKey: string; payloadSha256: string; now: string;
   }): Promise<{ entry: SupplierCatalogueEntry; replayed: boolean }>;
+  updateDraft(input: {
+    supplierId: string; entryId: string; supplierSku: string | null; actorUserId: string;
+    idempotencyKey: string; payloadSha256: string; now: string;
+  }): Promise<{ entry: SupplierCatalogueEntry; replayed: boolean }>;
 }

@@ -72,6 +72,31 @@ describe("PostgresSupplierCatalogueRepository",()=>{
     expect(statements.some(sql=>sql.includes("FROM buildverse_supplier_catalogue_entries"))).toBe(false);
   });
 
+  it("updates only a draft listing under current supplier authority and records immutable audit",async()=>{
+    const statements:string[]=[];
+    const query=vi.fn(async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes("FROM buildverse_market_suppliers"))return {rows:[{id:"supplier-1"}],rowCount:1};
+      if(sql.includes("FROM buildverse_supplier_catalogue_audit_events"))return {rows:[],rowCount:0};
+      if(sql.includes("UPDATE buildverse_supplier_catalogue_entries"))return {rows:[{
+        entry_id:"entry-1",supplier_id:"supplier-1",product_id:"product-1",supplier_sku:"SKU-2",
+        catalogue_status:"draft",created_by:"actor-1",created_at:"2026-12-28T10:00:00.000Z",
+        updated_at:"2026-12-28T11:00:00.000Z",published_at:null,withdrawn_at:null,
+      }],rowCount:1};
+      return {rows:[],rowCount:1};
+    });
+    const {pool}=makePool(query);
+    const result=await new PostgresSupplierCatalogueRepository(pool).updateDraft({
+      supplierId:"supplier-1",entryId:"entry-1",supplierSku:"SKU-2",actorUserId:"actor-1",
+      idempotencyKey:"edit-1",payloadSha256:"b".repeat(64),now:"2026-12-28T11:00:00.000Z",
+    });
+    expect(result.entry.supplierSku).toBe("SKU-2");
+    expect(result.entry.catalogueStatus).toBe("draft");
+    expect(statements.some(sql=>sql.includes("catalogue_status='draft'"))).toBe(true);
+    expect(statements.some(sql=>sql.includes("supplier.catalogue_entry.updated"))).toBe(true);
+    expect(statements.at(-1)).toBe("COMMIT");
+  });
+
   it("rejects a product that is not already published in the canonical catalogue",async()=>{
     const query=vi.fn(async(sql:string)=>sql.includes("FROM buildverse_supplier_catalogue_audit_events")
       ?{rows:[],rowCount:0}:sql.includes("FROM buildverse_market_suppliers")?{rows:[{id:"supplier-1"}],rowCount:1}:{rows:[],rowCount:0});

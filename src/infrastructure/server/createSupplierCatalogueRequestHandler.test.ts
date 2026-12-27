@@ -12,6 +12,7 @@ const harness=(authenticated=true)=>{
   const repository={
     listEntries:vi.fn(async()=>[entry]),
     createDraft:vi.fn(async()=>({entry,replayed:false})),
+    updateDraft:vi.fn(async()=>({entry:{...entry,supplierSku:"SKU-UPDATED"},replayed:false})),
   } as unknown as SupplierCatalogueRepository;
   const authenticator={authenticate:vi.fn(async(_request:Request,mode:"read"|"write")=>
     authenticated?{ownerId:"session-user"}:null)};
@@ -77,6 +78,24 @@ describe("supplier catalogue HTTP API",()=>{
     const denied=await h.handler(new Request(url,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"key-2"},body:JSON.stringify({productId:"product-1"})}));
     expect(denied.status).toBe(403);
     await expect(denied.json()).resolves.toEqual({code:"FORBIDDEN"});
+  });
+
+  it("updates only the supplier SKU of a draft using session identity and an idempotency key",async()=>{
+    const h=harness();
+    const response=await h.handler(new Request(url+"/entry-1",{method:"PATCH",headers:{"content-type":"application/json","idempotency-key":"edit-1"},body:JSON.stringify({supplierSku:"SKU-UPDATED"})}));
+    expect(response.status).toBe(200);
+    expect(h.repository.updateDraft).toHaveBeenCalledWith(expect.objectContaining({
+      supplierId:"supplier-1",entryId:"entry-1",supplierSku:"SKU-UPDATED",actorUserId:"session-user",
+      idempotencyKey:"edit-1",payloadSha256:expect.stringMatching(/^[a-f0-9]{64}$/),
+      now:"2026-12-28T10:00:00.000Z",
+    }));
+  });
+
+  it("rejects client-supplied identity and unsupported draft edits",async()=>{
+    const h=harness();
+    const response=await h.handler(new Request(url+"/entry-1",{method:"PATCH",headers:{"content-type":"application/json","idempotency-key":"edit-2"},body:JSON.stringify({supplierSku:"SKU-2",actorUserId:"attacker"})}));
+    expect(response.status).toBe(400);
+    expect(h.repository.updateDraft).not.toHaveBeenCalled();
   });
 
   it("rejects unknown routes and unsupported methods",async()=>{
