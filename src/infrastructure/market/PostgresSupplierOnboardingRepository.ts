@@ -110,7 +110,7 @@ export class PostgresSupplierOnboardingRepository implements SupplierOnboardingR
       if(input.decision==="approve"){
         supplierId=input.supplierId;
         await client.query(`INSERT INTO buildverse_market_suppliers(id,legal_name,display_name,country_code,website,verification_status,registration_number) VALUES($1,$2,$2,$3,$4,'pending',$5)`,[supplierId,app.legal_name,app.country_code,app.website,app.registration_number]);
-        await client.query(`INSERT INTO buildverse_supplier_organization_memberships(supplier_id,user_id,role,status,granted_by) VALUES($1,$2,'owner','active',$3)`,[supplierId,app.applicant_user_id,input.reviewerUserId]);
+        await client.query(`INSERT INTO buildverse_supplier_organization_memberships(supplier_id,user_id,role,status,granted_by) VALUES($1,$2,'owner','pending_verification',$3)`,[supplierId,app.applicant_user_id,input.reviewerUserId]);
       }
       const status=input.decision==="approve"?"approved":"rejected";
       const updated=await client.query<Row>(`UPDATE buildverse_supplier_onboarding_applications SET status=$2,supplier_id=$3,reviewed_at=$4,reviewed_by=$5,review_reason=$6 WHERE application_id=$1 RETURNING *`,[input.applicationId,status,supplierId,input.reviewedAt,input.reviewerUserId,input.reason.trim()]);
