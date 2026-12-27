@@ -278,7 +278,8 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
       }
       const request=await client.query<Row>(
         `SELECT request_id,supplier_id,proposer_user_id,status,expires_at,
-                  evidence_json->>'representativeUserId' AS representative_user_id
+                  COALESCE(evidence_json->>'representativeUserId',
+                           evidence_json->>'representative_user_id') AS representative_user_id
            FROM buildverse_supplier_representative_authority_approvals WHERE request_id=$1 FOR UPDATE`,
         [input.requestId],
       );
