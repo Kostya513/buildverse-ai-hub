@@ -47,12 +47,12 @@ export class PostgresSupplierLegalVerificationRepository implements SupplierLega
     try {
       await client.query("BEGIN");
       const replay = await client.query<Row>(
-        `SELECT verification_id,supplier_id,details FROM buildverse_supplier_legal_verification_audit_events WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
+        `SELECT verification_id,supplier_id,payload_sha256 FROM buildverse_supplier_legal_verification_audit_events WHERE actor_user_id=$1 AND idempotency_key=$2 AND action='supplier.legal_verification_revoked' FOR UPDATE`,
         [input.actorUserId,input.idempotencyKey],
       );
       if (replay.rows[0]) {
         const details = replay.rows[0].details as Record<string, unknown>;
-        if (String(replay.rows[0].supplier_id)!==input.supplierId || String(replay.rows[0].verification_id)!==input.verificationId || String(details.payloadSha256??"")!==input.payloadSha256) throw new Error("Supplier legal verification revocation idempotency conflict");
+        if (String(replay.rows[0].supplier_id)!==input.supplierId || String(replay.rows[0].verification_id)!==input.verificationId || String(replay.rows[0].payload_sha256??"").trim()!==input.payloadSha256) throw new Error("Supplier legal verification revocation idempotency conflict");
         await client.query("COMMIT");
         return {verificationId:input.verificationId,revoked:true,replayed:true};
       }
@@ -83,12 +83,12 @@ export class PostgresSupplierLegalVerificationRepository implements SupplierLega
     try {
       await client.query("BEGIN");
       const replay = await client.query<Row>(
-        "SELECT verification_id,details FROM buildverse_supplier_legal_verification_audit_events WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE",
+        "SELECT verification_id,supplier_id,payload_sha256 FROM buildverse_supplier_legal_verification_audit_events WHERE actor_user_id=$1 AND idempotency_key=$2 AND action='supplier.legal_verification_recorded' FOR UPDATE",
         [input.actorUserId,input.idempotencyKey],
       );
       if (replay.rows[0]) {
         const details = replay.rows[0].details as Record<string, unknown>;
-        if (String(details.payloadSha256 ?? "") !== input.payloadSha256 || String(details.supplierId ?? "") !== input.supplierId) {
+        if (String(replay.rows[0].supplier_id ?? "") !== input.supplierId || String(replay.rows[0].payload_sha256 ?? "").trim() !== input.payloadSha256) {
           throw new Error("Supplier legal verification idempotency conflict");
         }
         const existing = await client.query<Row>(
