@@ -1904,6 +1904,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         [identityId,userId,`identity-record:${suffix}`,`evidence://identity/${suffix}`,
           evidenceHash,checkedAt,validUntil],
       );
+      await pool!.query(
+        `INSERT INTO buildverse_supplier_organization_memberships(supplier_id,user_id,role,status,granted_by)
+         VALUES($1,$2,'owner','pending_verification',$3)`,
+        [supplierId,userId,actorId],
+      );
       const recordInput={
         authorityId,supplierId,representativeUserId:userId,identityVerificationId:identityId,
         supplierLegalVerificationId:`legal-verification-${supplierId}`,scope:"catalogue_manage" as const,
@@ -1986,6 +1991,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         ...highImpactEvidence,actorUserId:decisionWinner,idempotencyKey:`high-impact-record-${suffix}`,
         payloadSha256:highImpactDigest,now:now.toISOString(),approvalRequestId:highImpactRequestId,
       })).toEqual({authorityId:highImpactAuthorityId,replayed:false});
+      const activatedMembership=await pool!.query<{status:string}>(
+        "SELECT status FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1 AND user_id=$2",
+        [supplierId,userId],
+      );
+      expect(activatedMembership.rows[0]?.status).toBe("active");
       const consumedApproval=await pool!.query<{status:string}>(
         "SELECT status FROM buildverse_supplier_representative_authority_approvals WHERE request_id=$1",
         [highImpactRequestId],

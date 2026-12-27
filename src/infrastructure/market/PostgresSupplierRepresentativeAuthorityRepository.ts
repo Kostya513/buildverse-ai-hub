@@ -160,6 +160,18 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
          input.evidenceSha256,input.verificationMethod,input.verifiedBySystem,checkedAt.toISOString(),
          effectiveAt.toISOString(),validUntil.toISOString()],
       );
+      if(input.scope==="organization_admin") {
+        const activated=await client.query(
+          `UPDATE buildverse_supplier_organization_memberships
+              SET status='active'
+            WHERE supplier_id=$1 AND user_id=$2 AND role IN ('owner','admin')
+              AND status='pending_verification'`,
+          [input.supplierId,input.representativeUserId],
+        );
+        if(activated.rowCount!==1) {
+          throw new Error("Organization administration authority requires one pending owner or admin membership to activate");
+        }
+      }
       await client.query(
         `INSERT INTO buildverse_supplier_representative_authority_audit_events
           (supplier_id,authority_id,actor_user_id,action,details,idempotency_key,payload_sha256)
