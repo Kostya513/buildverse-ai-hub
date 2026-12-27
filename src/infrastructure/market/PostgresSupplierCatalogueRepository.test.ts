@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from "vitest";
+import type { BimSqlClient, BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import { PostgresSupplierCatalogueRepository } from "./PostgresSupplierCatalogueRepository";
+
+const makePool=(query:(sql:string,values?:readonly unknown[])=>Promise<{rows:unknown[];rowCount:number|null}>)=>{
+  const client={query,release:vi.fn()} as unknown as BimSqlClient;
+  return {pool:{connect:async()=>client} as BimSqlPool,client};
+};
+
+describe("PostgresSupplierCatalogueRepository",()=>{
+  it("creates a private supplier listing only with current legal, identity and catalogue authority",async()=>{
+    const calls:string[]=[];
+    const query=vi.fn(async(sql:string)=>{
+      calls.push(sql);
+      if(sql.includes("FROM buildverse_supplier_catalogue_audit_events"))return {rows:[],rowCount:0};
+      if(sql.includes("SELECT s.id FROM buildverse_market_suppliers"))return {rows:[{id:"supplier-1"}],rowCount:1};
+      if(sql.includes("SELECT id FROM buildverse_market_products"))return {rows:[{id:"product-1"}],rowCount:1};
+      if(sql.includes("INSERT INTO buildverse_supplier_catalogue_entries"))return {rows:[{
+        entry_id:"entry-1",supplier_id:"supplier-1",product_id:"product-1",supplier_sku:"SKU-1",
+        catalogue_status:"draft",created_by:"actor-1",created_at:"2026-12-28T10:00:00.000Z",
+        updated_at:"2026-12-28T10:00:00.000Z",published_at:null,withdrawn_at:null,
+      }],rowCount:1};
+      return {rows:[],rowCount:1};
+    });
+    const {pool,client}=makePool(query);
+    const result=await new PostgresSupplierCatalogueRepository(pool).createDraft({
+      supplierId:"supplier-1",productId:"product-1",supplierSku:"SKU-1",actorUserId:"actor-1",
+      idempotencyKey:"request-1",payloadSha256:"a".repeat(64),now:"2026-12-28T10:00:00.000Z",
+    });
+    expect(result.replayed).toBe(false);
+    expect(result.entry.catalogueStatus).toBe("draft");
+    const permissionSql=calls.find(sql=>sql.includes("FROM buildverse_market_suppliers"));
+    expect(permissionSql).toContain("a.authority_scope IN ('catalogue_manage','organization_admin')");
+    expect(permissionSql).toContain("i.valid_until > $3");
+    expect(permissionSql).toContain("l.valid_until > $3");
+    expect(permissionSql).toContain("s.legal_verification_id=l.verification_id");
+    expect(calls.some(sql=>sql.includes("publication_status='published'"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("supplier.catalogue_entry.created"))).toBe(true);
+    expect(calls.at(-1)).toBe("COMMIT");
+    expect(client.release).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed when the representative has no current catalogue authority",async()=>{
+    const query=vi.fn(async(sql:string)=>sql.includes("FROM buildverse_supplier_catalogue_audit_events")
+      ?{rows:[],rowCount:0}:sql.includes("FROM buildverse_market_suppliers")?{rows:[],rowCount:0}:{rows:[],rowCount:0});
+    const {pool}=makePool(query);
+    await expect(new PostgresSupplierCatalogueRepository(pool).createDraft({
+      supplierId:"supplier-1",productId:"product-1",supplierSku:null,actorUserId:"actor-1",
+      idempotencyKey:"request-1",payloadSha256:"a".repeat(64),now:"2026-12-28T10:00:00.000Z",
+    })).rejects.toThrow("Forbidden");
+    expect(query.mock.calls.some(([sql])=>String(sql).includes("INSERT INTO buildverse_supplier_catalogue_entries"))).toBe(false);
+    expect(query.mock.calls.some(([sql])=>String(sql)==="ROLLBACK")).toBe(true);
+  });
+
+  it("rejects a product that is not already published in the canonical catalogue",async()=>{
+    const query=vi.fn(async(sql:string)=>sql.includes("FROM buildverse_supplier_catalogue_audit_events")
+      ?{rows:[],rowCount:0}:sql.includes("FROM buildverse_market_suppliers")?{rows:[{id:"supplier-1"}],rowCount:1}:{rows:[],rowCount:0});
+    const {pool}=makePool(query);
+    await expect(new PostgresSupplierCatalogueRepository(pool).createDraft({
+      supplierId:"supplier-1",productId:"unpublished",supplierSku:null,actorUserId:"actor-1",
+      idempotencyKey:"request-1",payloadSha256:"a".repeat(64),now:"2026-12-28T10:00:00.000Z",
+    })).rejects.toThrow("Published canonical product not found");
+  });
+});

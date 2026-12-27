@@ -32,6 +32,7 @@ export interface MarketRequestHandlerOptions {
   supplierLegalVerificationRevocation?: BuildverseApiRouteHandler;
   supplierRepresentativeAuthorityDecision?: BuildverseApiRouteHandler;
   supplierRepresentativeAuthorityProposal?: BuildverseApiRouteHandler;
+  supplierCatalogue?: BuildverseApiRouteHandler;
 }
 
 /** Authenticated HTTP boundary for the single shared BUILDVERSE construction market. */
@@ -42,6 +43,9 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
     if (path !== "/api/v1/market" && !path.startsWith("/api/v1/market/")) {
       return json({ code: "MARKET_ROUTE_NOT_FOUND" }, 404);
     }
+
+    const supplierCatalogueMatch=path.match(/^\/api\/v1\/market\/suppliers\/[^/]+\/catalogue-entries$/);
+    if(supplierCatalogueMatch){if(options.supplierCatalogue)return options.supplierCatalogue(request);return json({code:"SUPPLIER_CATALOGUE_NOT_CONFIGURED"},503);}
 
     if(path==="/api/v1/market/supplier-authority-proposals") {
       if(options.supplierRepresentativeAuthorityProposal)return options.supplierRepresentativeAuthorityProposal(request);

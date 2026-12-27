@@ -1,0 +1,125 @@
+import { randomUUID } from "node:crypto";
+import type { SupplierCatalogueEntry, SupplierCatalogueRepository } from "@/application/ports/SupplierCatalogueRepository";
+import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+
+type Row = Record<string, unknown>;
+const mapEntry = (r: Row): SupplierCatalogueEntry => ({
+  entryId: String(r.entry_id), supplierId: String(r.supplier_id), productId: String(r.product_id),
+  supplierSku: r.supplier_sku == null ? null : String(r.supplier_sku),
+  catalogueStatus: r.catalogue_status as SupplierCatalogueEntry["catalogueStatus"],
+  createdBy: String(r.created_by), createdAt: new Date(String(r.created_at)).toISOString(),
+  updatedAt: new Date(String(r.updated_at)).toISOString(),
+  publishedAt: r.published_at == null ? null : new Date(String(r.published_at)).toISOString(),
+  withdrawnAt: r.withdrawn_at == null ? null : new Date(String(r.withdrawn_at)).toISOString(),
+});
+
+/** PostgreSQL repository for supplier-owned listings in the single shared BUILDVERSE catalogue. */
+export class PostgresSupplierCatalogueRepository implements SupplierCatalogueRepository {
+  constructor(private readonly pool: BimSqlPool) {}
+
+  async listEntries(supplierId: string, actorUserId: string): Promise<SupplierCatalogueEntry[]> {
+    if (!supplierId.trim() || !actorUserId.trim()) throw new Error("Supplier and actor are required");
+    const client = await this.pool.connect();
+    try {
+      const access = await client.query(
+        `SELECT 1 FROM buildverse_supplier_organization_memberships
+          WHERE supplier_id=$1 AND user_id=$2 AND status='active'`,
+        [supplierId, actorUserId],
+      );
+      if (!access.rows[0]) throw new Error("Forbidden: active supplier membership is required");
+      const result = await client.query<Row>(
+        `SELECT entry_id,supplier_id,product_id,supplier_sku,catalogue_status,created_by,
+                created_at,updated_at,published_at,withdrawn_at
+           FROM buildverse_supplier_catalogue_entries
+          WHERE supplier_id=$1 ORDER BY updated_at DESC,entry_id`,
+        [supplierId],
+      );
+      return result.rows.map(mapEntry);
+    } finally { client.release(); }
+  }
+
+  async createDraft(input: {
+    supplierId:string; productId:string; supplierSku:string|null; actorUserId:string;
+    idempotencyKey:string; payloadSha256:string; now:string;
+  }): Promise<{entry:SupplierCatalogueEntry;replayed:boolean}> {
+    for (const [value,label] of [[input.supplierId,"Supplier id"],[input.productId,"Product id"],[input.actorUserId,"Actor"],[input.idempotencyKey,"Idempotency key"]] as const) {
+      if (!value.trim()) throw new Error(`${label} is required`);
+    }
+    if (input.idempotencyKey.length>128 || !/^[a-f0-9]{64}$/.test(input.payloadSha256)) throw new Error("Supplier catalogue idempotency metadata is invalid");
+    if (input.supplierSku !== null && (!input.supplierSku.trim() || input.supplierSku.trim().length>160)) throw new Error("Supplier SKU must contain 1 to 160 characters");
+    const now=new Date(input.now);
+    if (!Number.isFinite(now.getTime())) throw new Error("Catalogue operation timestamp is invalid");
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const replay=await client.query<Row>(
+        `SELECT entry_id,action,payload_sha256 FROM buildverse_supplier_catalogue_audit_events
+          WHERE supplier_id=$1 AND actor_user_id=$2 AND idempotency_key=$3 FOR UPDATE`,
+        [input.supplierId,input.actorUserId,input.idempotencyKey],
+      );
+      if(replay.rows[0]) {
+        if(String(replay.rows[0].action)!=="supplier.catalogue_entry.created" ||
+          String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256) throw new Error("Supplier catalogue idempotency conflict");
+        const saved=await client.query<Row>(
+          `SELECT entry_id,supplier_id,product_id,supplier_sku,catalogue_status,created_by,created_at,updated_at,published_at,withdrawn_at
+             FROM buildverse_supplier_catalogue_entries WHERE entry_id=$1`,
+          [String(replay.rows[0].entry_id)],
+        );
+        if(!saved.rows[0]) throw new Error("Supplier catalogue idempotency record has no listing");
+        await client.query("COMMIT");
+        return {entry:mapEntry(saved.rows[0]),replayed:true};
+      }
+      const permission=await client.query(
+        `SELECT s.id FROM buildverse_market_suppliers s
+          JOIN buildverse_supplier_organization_memberships m
+            ON m.supplier_id=s.id AND m.user_id=$2 AND m.status='active'
+           AND m.role IN ('owner','admin','operator')
+          JOIN buildverse_supplier_representative_authorities a
+            ON a.supplier_id=s.id AND a.representative_user_id=m.user_id
+           AND a.result='verified' AND a.revoked_at IS NULL
+           AND a.authority_scope IN ('catalogue_manage','organization_admin')
+           AND a.effective_at <= $3 AND a.valid_until > $3 AND a.checked_at <= $3
+          JOIN buildverse_supplier_representative_identity_verifications i
+            ON i.verification_id=a.identity_verification_id AND i.user_id=a.representative_user_id
+           AND i.result='verified' AND i.revoked_at IS NULL AND i.checked_at <= $3 AND i.valid_until > $3
+          JOIN buildverse_supplier_legal_verifications l
+            ON l.verification_id=a.supplier_legal_verification_id AND l.supplier_id=s.id
+           AND l.result='verified' AND l.revoked_at IS NULL AND l.checked_at <= $3 AND l.valid_until > $3
+          WHERE s.id=$1 AND s.verification_status='verified'
+            AND s.legal_verification_id=l.verification_id
+            AND s.legal_verification_result='verified'
+            AND s.legal_verification_source=l.source_system
+            AND s.legal_verification_checked_at=l.checked_at
+            AND s.legal_verification_valid_until=l.valid_until
+          FOR SHARE OF s,m,a,i,l`,
+        [input.supplierId,input.actorUserId,now],
+      );
+      if(!permission.rows[0]) throw new Error("Forbidden: current supplier identity, legal verification, membership and catalogue authority are required");
+      const product=await client.query(
+        "SELECT id FROM buildverse_market_products WHERE id=$1 AND publication_status='published' FOR SHARE",
+        [input.productId],
+      );
+      if(!product.rows[0]) throw new Error("Published canonical product not found");
+      const entryId=randomUUID();
+      const inserted=await client.query<Row>(
+        `INSERT INTO buildverse_supplier_catalogue_entries
+          (entry_id,supplier_id,product_id,supplier_sku,catalogue_status,created_by,created_at,updated_at)
+         VALUES($1,$2,$3,$4,'draft',$5,$6,$6)
+         RETURNING entry_id,supplier_id,product_id,supplier_sku,catalogue_status,created_by,created_at,updated_at,published_at,withdrawn_at`,
+        [entryId,input.supplierId,input.productId,input.supplierSku?.trim()||null,input.actorUserId,now],
+      );
+      await client.query(
+        `INSERT INTO buildverse_supplier_catalogue_audit_events
+          (supplier_id,entry_id,actor_user_id,action,details,idempotency_key,payload_sha256,occurred_at)
+         VALUES($1,$2,$3,'supplier.catalogue_entry.created',$4::jsonb,$5,$6,$7)`,
+        [input.supplierId,entryId,input.actorUserId,JSON.stringify({productId:input.productId,supplierSku:input.supplierSku?.trim()||null}),input.idempotencyKey,input.payloadSha256,now],
+      );
+      await client.query("COMMIT");
+      return {entry:mapEntry(inserted.rows[0]),replayed:false};
+    } catch(error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+      if(error && typeof error==="object" && "code" in error && error.code==="23505") throw new Error("Supplier catalogue listing already exists or SKU is already in use");
+      throw error;
+    } finally { client.release(); }
+  }
+}

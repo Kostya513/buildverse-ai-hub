@@ -15,6 +15,8 @@ import type { SupplierOnboardingReviewerAuthorizer } from "./SupplierOnboardingR
 import type { SupplierLegalVerificationAuthorizer, SupplierLegalVerificationProvider, SupplierLegalVerificationRevocationAuthorizer } from "@/application/ports/SupplierLegalVerification";
 import { PostgresSupplierLegalVerificationRepository } from "../market/PostgresSupplierLegalVerificationRepository";
 import { PostgresSupplierRepresentativeAuthorityRepository } from "../market/PostgresSupplierRepresentativeAuthorityRepository";
+import { PostgresSupplierCatalogueRepository } from "../market/PostgresSupplierCatalogueRepository";
+import { createSupplierCatalogueRequestHandler } from "./createSupplierCatalogueRequestHandler";
 import { createSupplierRepresentativeAuthorityDecisionRequestHandler } from "./createSupplierRepresentativeAuthorityDecisionRequestHandler";
 import { createSupplierRepresentativeAuthorityProposalRequestHandler } from "./createSupplierRepresentativeAuthorityProposalRequestHandler";
 import type { SupplierRepresentativeAuthorityProposalProvider } from "@/application/ports/SupplierRepresentativeAuthorityRepository";
@@ -81,6 +83,8 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const supplierOnboarding = new PostgresSupplierOnboardingRepository(options.pool);
   const supplierLegalVerification = new PostgresSupplierLegalVerificationRepository(options.pool);
   const supplierRepresentativeAuthority = new PostgresSupplierRepresentativeAuthorityRepository(options.pool);
+  const supplierCatalogue = new PostgresSupplierCatalogueRepository(options.pool);
+  const supplierCatalogueHandler = createSupplierCatalogueRequestHandler({ authenticator: bimAuthenticator, repository: supplierCatalogue, now: options.now });
   const supplierRepresentativeAuthorityDecisionHandler = options.supplierRepresentativeAuthorityReviewer ? createSupplierRepresentativeAuthorityDecisionRequestHandler({ authorizer: options.supplierRepresentativeAuthorityReviewer, repository: supplierRepresentativeAuthority, now: options.now }) : undefined;
   const supplierRepresentativeAuthorityProposalHandler = options.supplierRepresentativeAuthorityProvider ? createSupplierRepresentativeAuthorityProposalRequestHandler({ authenticator: bimAuthenticator, provider: options.supplierRepresentativeAuthorityProvider, repository: supplierRepresentativeAuthority, now: options.now }) : undefined;
   const legalVerificationConfigured = Boolean(options.supplierLegalVerificationAuthorizer && options.supplierLegalVerificationProvider);
@@ -88,7 +92,7 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const supplierLegalVerificationRevocationHandler = options.supplierLegalVerificationRevocationAuthorizer ? createSupplierLegalVerificationRevocationRequestHandler({ authorizer: options.supplierLegalVerificationRevocationAuthorizer, repository: supplierLegalVerification, now: options.now }) : undefined;
   const projectHandler = createProjectRequestHandler({ authenticator: bimAuthenticator, projects });
   const membershipHandler = createBimProjectMembershipRequestHandler({ authenticator: bimAuthenticator, memberships });
-  const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market, supplierOnboarding: createSupplierOnboardingRequestHandler({ authenticator: bimAuthenticator, repository: supplierOnboarding, now: options.now }), supplierOnboardingReview: options.supplierOnboardingReviewer ? createSupplierOnboardingReviewRequestHandler({ authorizer: options.supplierOnboardingReviewer, repository: supplierOnboarding, now: options.now }) : undefined, supplierLegalVerification: supplierLegalVerificationHandler, supplierLegalVerificationRevocation: supplierLegalVerificationRevocationHandler, supplierRepresentativeAuthorityDecision: supplierRepresentativeAuthorityDecisionHandler, supplierRepresentativeAuthorityProposal: supplierRepresentativeAuthorityProposalHandler });
+  const marketHandler = createMarketRequestHandler({ authenticator: bimAuthenticator, market, supplierOnboarding: createSupplierOnboardingRequestHandler({ authenticator: bimAuthenticator, repository: supplierOnboarding, now: options.now }), supplierOnboardingReview: options.supplierOnboardingReviewer ? createSupplierOnboardingReviewRequestHandler({ authorizer: options.supplierOnboardingReviewer, repository: supplierOnboarding, now: options.now }) : undefined, supplierLegalVerification: supplierLegalVerificationHandler, supplierLegalVerificationRevocation: supplierLegalVerificationRevocationHandler, supplierRepresentativeAuthorityDecision: supplierRepresentativeAuthorityDecisionHandler, supplierRepresentativeAuthorityProposal: supplierRepresentativeAuthorityProposalHandler, supplierCatalogue: supplierCatalogueHandler });
   const stroymaxHandler = createStroyMaxRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, market, provider: options.stroymaxProvider ?? null, now: options.now });
   const marketDecisionsHandler = createBimMarketDecisionRequestHandler({
     authenticator: bimAuthenticator, pool: options.pool, market,
@@ -99,6 +103,6 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   return {
     handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, stroymax: stroymaxHandler }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
-    bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches, supplierOnboarding, supplierLegalVerification, supplierRepresentativeAuthority,
+    bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches, supplierOnboarding, supplierCatalogue, supplierLegalVerification, supplierRepresentativeAuthority,
   };
 };
