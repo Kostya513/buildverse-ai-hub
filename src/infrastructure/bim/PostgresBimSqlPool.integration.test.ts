@@ -2027,6 +2027,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_supplier_representative_authority_audit_events WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_representative_authorities WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_representative_identity_verifications WHERE user_id=$1",[userId]);
+      await pool!.query("DELETE FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1",[supplierId]);
       await cleanupLegallyVerifiedSupplier(supplierId);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2,$3,$4)",[userId,actorId,proposerId,secondReviewerId]);
     }
