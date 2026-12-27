@@ -29,6 +29,7 @@ describe("PostgresSupplierCatalogueRepository",()=>{
     });
     expect(result.replayed).toBe(false);
     expect(result.entry.catalogueStatus).toBe("draft");
+    expect(calls.some(sql=>sql.includes("pg_advisory_xact_lock"))).toBe(true);
     const permissionSql=calls.find(sql=>sql.includes("FROM buildverse_market_suppliers"));
     expect(permissionSql).toContain("a.authority_scope IN ('catalogue_manage','organization_admin')");
     expect(permissionSql).toContain("i.valid_until > $3");

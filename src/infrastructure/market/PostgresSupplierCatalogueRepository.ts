@@ -52,6 +52,9 @@ export class PostgresSupplierCatalogueRepository implements SupplierCatalogueRep
     const client=await this.pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[
+        "supplier-catalogue:"+input.supplierId+":"+input.actorUserId+":"+input.idempotencyKey,
+      ]);
       const permission=await client.query(
         `SELECT s.id FROM buildverse_market_suppliers s
           JOIN buildverse_supplier_organization_memberships m
