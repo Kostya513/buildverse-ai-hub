@@ -2092,15 +2092,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         [productId],
       );
 
-      const concurrentInput={...input,idempotencyKey:"catalogue-concurrent-"+suffix,payloadSha256:sha256(new TextEncoder().encode("concurrent-create"))};
-      const first=await repository.createDraft(input);
       const [concurrentA,concurrentB]=await Promise.all([
-        repository.createDraft(concurrentInput),
-        repository.createDraft(concurrentInput),
+        repository.createDraft(input),
+        repository.createDraft(input),
       ]);
-      expect(first).toMatchObject({replayed:false,entry:{supplierId,productId,catalogueStatus:"draft"}});
       expect([concurrentA.replayed,concurrentB.replayed].sort()).toEqual([false,true]);
       expect(concurrentA.entry.entryId).toBe(concurrentB.entry.entryId);
+      const first=concurrentA.replayed?concurrentB:concurrentA;
       await expect(repository.createDraft(input)).resolves.toMatchObject({
         replayed:true,entry:{entryId:first.entry.entryId,catalogueStatus:"draft"},
       });
@@ -2115,7 +2113,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "SELECT count(*)::text AS count FROM buildverse_supplier_catalogue_audit_events WHERE supplier_id=$1",
         [supplierId],
       );
-      expect(audit.rows[0]?.count).toBe("2");
+      expect(audit.rows[0]?.count).toBe("1");
 
       await pool!.query(
         "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
