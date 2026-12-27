@@ -3,6 +3,7 @@ import type { ConstructionMarketRepository } from "@/application/ports/Construct
 import { assertValidBimMaterialRequirement, type BimMaterialRequirement } from "@/domain/market/ConstructionMarket";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 import type { BuildverseApiRouteHandler } from "./createBuildverseApiRequestHandler";
+import type { SupplierRepresentativeAuthorityApprovalRepository } from "@/application/ports/SupplierRepresentativeAuthorityRepository";
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {
   status,
@@ -29,6 +30,7 @@ export interface MarketRequestHandlerOptions {
   supplierOnboardingReview?: BuildverseApiRouteHandler;
   supplierLegalVerification?: BuildverseApiRouteHandler;
   supplierLegalVerificationRevocation?: BuildverseApiRouteHandler;
+  supplierRepresentativeAuthorityDecision?: BuildverseApiRouteHandler;
 }
 
 /** Authenticated HTTP boundary for the single shared BUILDVERSE construction market. */
@@ -39,6 +41,9 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
     if (path !== "/api/v1/market" && !path.startsWith("/api/v1/market/")) {
       return json({ code: "MARKET_ROUTE_NOT_FOUND" }, 404);
     }
+
+    const authorityDecisionMatch=path.match(/^\\/api\\/v1\\/market\\/supplier-authority-approvals\\/[^/]+\\/decision$/);
+    if(authorityDecisionMatch){if(options.supplierRepresentativeAuthorityDecision)return options.supplierRepresentativeAuthorityDecision(request);return json({code:"SUPPLIER_AUTHORITY_REVIEW_NOT_CONFIGURED"},503);}
 
     const legalVerificationRevocationMatch = path.match(/^\/api\/v1\/market\/suppliers\/([^/]+)\/legal-verifications\/([^/]+)\/revoke$/);
     if (legalVerificationRevocationMatch) {
