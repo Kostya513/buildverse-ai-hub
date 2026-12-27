@@ -2060,6 +2060,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const identityId="catalogue-integration-identity-"+suffix;
     const authorityId="catalogue-integration-authority-"+suffix;
     const productId="catalogue-integration-product-"+suffix;
+    const withdrawnProductId="catalogue-integration-withdrawn-product-"+suffix;
     const now=new Date();
     const checkedAt=new Date(now.getTime()-60_000);
     const validUntil=new Date(checkedAt.getTime()+86_400_000);
@@ -2135,9 +2136,29 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       expect(audit.rows).toEqual([
         {action:"supplier.catalogue_entry.created",count:"1"},
-        {action:"supplier.catalogue_entry.updated",count:"1"},
         {action:"supplier.catalogue_entry.published",count:"1"},
+        {action:"supplier.catalogue_entry.updated",count:"1"},
       ]);
+
+      await pool!.query(
+        "INSERT INTO buildverse_market_products (id,manufacturer,name,category,declared_unit,publication_status) VALUES($1,'Integration Manufacturer','Withdrawn Integration Product','materials','piece','published')",
+        [withdrawnProductId],
+      );
+      const withdrawnDraft=await repository.createDraft({
+        ...input,productId:withdrawnProductId,supplierSku:"SKU-WITHDRAWN-"+suffix,
+        idempotencyKey:"catalogue-withdrawn-create-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("catalogue-withdrawn-create")),
+      });
+      await pool!.query("UPDATE buildverse_market_products SET publication_status='withdrawn' WHERE id=$1",[withdrawnProductId]);
+      await expect(repository.publishDraft({
+        supplierId,entryId:withdrawnDraft.entry.entryId,actorUserId:userId,
+        idempotencyKey:"catalogue-withdrawn-publish-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("catalogue-withdrawn-publish")),now:now.toISOString(),
+      })).rejects.toThrow("Published canonical product not found");
+      const unpublishedEntry=await pool!.query<{catalogue_status:string}>(
+        "SELECT catalogue_status FROM buildverse_supplier_catalogue_entries WHERE entry_id=$1",[withdrawnDraft.entry.entryId],
+      );
+      expect(unpublishedEntry.rows[0]?.catalogue_status).toBe("draft");
 
       await pool!.query(
         "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
@@ -2160,7 +2181,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_supplier_representative_identity_verifications WHERE user_id=$1",[userId]);
       await pool!.query("DELETE FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1",[supplierId]);
       await cleanupLegallyVerifiedSupplier(supplierId);
-      await pool!.query("DELETE FROM buildverse_market_products WHERE id=$1",[productId]);
+      await pool!.query("DELETE FROM buildverse_market_products WHERE id IN ($1,$2)",[productId,withdrawnProductId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2)",[userId,reviewerUserId]);
     }
   });

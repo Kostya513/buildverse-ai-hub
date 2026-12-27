@@ -259,6 +259,12 @@ export class PostgresSupplierCatalogueRepository implements SupplierCatalogueRep
         if(!saved.rows[0])throw new Error("Supplier catalogue idempotency record has no listing");
         await c.query("COMMIT");return {entry:mapEntry(saved.rows[0]),replayed:true};
       }
+      const draft=await c.query<Row>(`SELECT entry_id,product_id FROM buildverse_supplier_catalogue_entries
+        WHERE entry_id=$1 AND supplier_id=$2 AND catalogue_status='draft' FOR UPDATE`,[input.entryId,input.supplierId]);
+      if(!draft.rows[0])throw new Error("Supplier catalogue draft not found or no longer publishable");
+      const canonical=await c.query<Row>(`SELECT id FROM buildverse_market_products
+        WHERE id=$1 AND publication_status='published' FOR SHARE`,[String(draft.rows[0].product_id)]);
+      if(!canonical.rows[0])throw new Error("Published canonical product not found");
       const u=await c.query<Row>(`UPDATE buildverse_supplier_catalogue_entries SET catalogue_status='published',published_at=$3,updated_at=$3
         WHERE entry_id=$1 AND supplier_id=$2 AND catalogue_status='draft'
         RETURNING entry_id,supplier_id,product_id,supplier_sku,catalogue_status,created_by,created_at,updated_at,published_at,withdrawn_at`,[input.entryId,input.supplierId,now]);
