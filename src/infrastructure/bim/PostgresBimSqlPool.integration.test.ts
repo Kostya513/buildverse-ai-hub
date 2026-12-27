@@ -212,14 +212,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
 
   it("binds supplier representative authority to the exact verified account and legal entity evidence", async () => {
     const suffix = randomUUID();
-    const supplierId = \`authority-supplier-\${suffix}\`;
-    const otherSupplierId = \`authority-other-supplier-\${suffix}\`;
-    const userId = \`authority-user-\${suffix}\`;
-    const otherUserId = \`authority-other-user-\${suffix}\`;
-    const identityVerificationId = \`identity-verification-\${suffix}\`;
-    const unverifiedIdentityId = \`identity-unverified-\${suffix}\`;
-    const legalVerificationId = \`legal-verification-\${supplierId}\`;
-    const otherLegalVerificationId = \`legal-verification-\${otherSupplierId}\`;
+    const supplierId = `authority-supplier-${suffix}`;
+    const otherSupplierId = `authority-other-supplier-${suffix}`;
+    const userId = `authority-user-${suffix}`;
+    const otherUserId = `authority-other-user-${suffix}`;
+    const identityVerificationId = `identity-verification-${suffix}`;
+    const unverifiedIdentityId = `identity-unverified-${suffix}`;
+    const legalVerificationId = `legal-verification-${supplierId}`;
     const checkedAt = new Date();
     const identityValidUntil = new Date(checkedAt.getTime() + 2 * 86_400_000);
     const authorityValidUntil = new Date(checkedAt.getTime() + 86_400_000);
@@ -239,7 +238,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       supplierLegalValidUntil: Date;
       scope: string;
     }) => pool!.query(
-      \`INSERT INTO buildverse_supplier_representative_authorities
+      `INSERT INTO buildverse_supplier_representative_authorities
         (authority_id,supplier_id,representative_user_id,identity_verification_id,
          identity_result,identity_source_system,identity_checked_at,identity_valid_until,
          supplier_legal_verification_id,supplier_legal_result,supplier_legal_source_system,
@@ -248,63 +247,63 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
          verification_method,result,verified_by_system,checked_at,effective_at,valid_until)
        VALUES($1,$2,$3,$4,$5,'independent-identity-source',$6,$7,$8,'verified',$9,$10,$11,
          $12,'independent-mandate-source',$13,'corporate-resolution',$14,$15,
-         'registry-and-mandate-review','verified','integration-authority-verifier',$16,$16,$17)\`,
+         'registry-and-mandate-review','verified','integration-authority-verifier',$16,$16,$17)`,
       [
         input.authorityId,input.supplierId,input.representativeUserId,input.identityVerificationId,
         input.identityResult,input.identityCheckedAt,input.identityValidUntil,
         input.supplierLegalVerificationId,input.supplierLegalSourceSystem,
         input.supplierLegalCheckedAt,input.supplierLegalValidUntil,input.scope,
-        \`mandate-record:\${input.authorityId}\`,\`evidence://mandate/\${input.authorityId}\`,
+        `mandate-record:${input.authorityId}`,`evidence://mandate/${input.authorityId}`,
         evidenceHash,checkedAt,authorityValidUntil,
       ],
     );
 
     try {
       for (const [id,email] of [
-        [userId,\`\${suffix}@authority-user.test\`],
-        [otherUserId,\`\${suffix}@authority-other-user.test\`],
+        [userId,`${suffix}@authority-user.test`],
+        [otherUserId,`${suffix}@authority-other-user.test`],
       ] as const) {
         await pool!.query(
-          \`INSERT INTO buildverse_account_credentials
-            (user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active')\`,
+          `INSERT INTO buildverse_account_credentials
+            (user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active')`,
           [id,email,"c".repeat(64)],
         );
       }
       await insertLegallyVerifiedSupplier({
         supplierId,legalName:"Authority Supplier GmbH",displayName:"Authority Supplier",
-        countryCode:"DE",registrationNumber:\`AUTH-\${suffix}\`,
-        evidenceReference:\`evidence://authority-supplier/\${suffix}\`,verifiedAt:checkedAt.toISOString(),
+        countryCode:"DE",registrationNumber:`AUTH-${suffix}`,
+        evidenceReference:`evidence://authority-supplier/${suffix}`,verifiedAt:checkedAt.toISOString(),
       });
       await insertLegallyVerifiedSupplier({
         supplierId:otherSupplierId,legalName:"Other Authority Supplier GmbH",displayName:"Other Authority Supplier",
-        countryCode:"DE",registrationNumber:\`OTHER-AUTH-\${suffix}\`,
-        evidenceReference:\`evidence://other-authority-supplier/\${suffix}\`,verifiedAt:checkedAt.toISOString(),
+        countryCode:"DE",registrationNumber:`OTHER-AUTH-${suffix}`,
+        evidenceReference:`evidence://other-authority-supplier/${suffix}`,verifiedAt:checkedAt.toISOString(),
       });
 
       await pool!.query(
-        \`INSERT INTO buildverse_supplier_representative_identity_verifications
+        `INSERT INTO buildverse_supplier_representative_identity_verifications
           (verification_id,user_id,source_system,source_record_reference,verification_method,
            result,evidence_reference,evidence_sha256,verified_by_system,checked_at,valid_until)
          VALUES($1,$2,'independent-identity-source',$3,'identity-provider-api','verified',
-           $4,$5,'integration-identity-verifier',$6,$7)\`,
-        [identityVerificationId,userId,\`identity-record:\${suffix}\`,\`evidence://identity/\${suffix}\`,
+           $4,$5,'integration-identity-verifier',$6,$7)`,
+        [identityVerificationId,userId,`identity-record:${suffix}`,`evidence://identity/${suffix}`,
           evidenceHash,checkedAt,identityValidUntil],
       );
       await pool!.query(
-        \`INSERT INTO buildverse_supplier_representative_identity_verifications
+        `INSERT INTO buildverse_supplier_representative_identity_verifications
           (verification_id,user_id,source_system,source_record_reference,verification_method,
            result,evidence_reference,evidence_sha256,verified_by_system,checked_at,valid_until)
          VALUES($1,$2,'independent-identity-source',$3,'identity-provider-api','not_verified',
-           $4,$5,'integration-identity-verifier',$6,$7)\`,
-        [unverifiedIdentityId,otherUserId,\`identity-record-unverified:\${suffix}\`,
-          \`evidence://identity-unverified/\${suffix}\`,evidenceHash,checkedAt,identityValidUntil],
+           $4,$5,'integration-identity-verifier',$6,$7)`,
+        [unverifiedIdentityId,otherUserId,`identity-record-unverified:${suffix}`,
+          `evidence://identity-unverified/${suffix}`,evidenceHash,checkedAt,identityValidUntil],
       );
 
       const legalEvidence = await pool!.query<{
         source_system: string; checked_at: Date | string; valid_until: Date | string;
       }>(
-        \`SELECT source_system,checked_at,valid_until
-           FROM buildverse_supplier_legal_verifications WHERE verification_id=$1\`,
+        `SELECT source_system,checked_at,valid_until
+           FROM buildverse_supplier_legal_verifications WHERE verification_id=$1`,
         [legalVerificationId],
       );
       const legal = legalEvidence.rows[0];
@@ -320,33 +319,33 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         scope:"organization_admin",
       };
 
-      await insertAuthority({...base,authorityId:\`authority-valid-\${suffix}\`});
+      await insertAuthority({...base,authorityId:`authority-valid-${suffix}`});
       const saved = await pool!.query<{authority_id:string;representative_user_id:string;authority_scope:string}>(
-        \`SELECT authority_id,representative_user_id,authority_scope
-           FROM buildverse_supplier_representative_authorities WHERE authority_id=$1\`,
-        [\`authority-valid-\${suffix}\`],
+        `SELECT authority_id,representative_user_id,authority_scope
+           FROM buildverse_supplier_representative_authorities WHERE authority_id=$1`,
+        [`authority-valid-${suffix}`],
       );
       expect(saved.rows).toEqual([{
-        authority_id:\`authority-valid-\${suffix}\`,representative_user_id:userId,
+        authority_id:`authority-valid-${suffix}`,representative_user_id:userId,
         authority_scope:"organization_admin",
       }]);
 
       await expect(insertAuthority({
-        ...base,authorityId:\`authority-cross-user-\${suffix}\`,representativeUserId:otherUserId,
+        ...base,authorityId:`authority-cross-user-${suffix}`,representativeUserId:otherUserId,
       })).rejects.toThrow();
 
       await expect(insertAuthority({
-        ...base,authorityId:\`authority-cross-supplier-\${suffix}\`,
+        ...base,authorityId:`authority-cross-supplier-${suffix}`,
         supplierId:otherSupplierId,
       })).rejects.toThrow();
 
       await expect(insertAuthority({
-        ...base,authorityId:\`authority-unverified-person-\${suffix}\`,
+        ...base,authorityId:`authority-unverified-person-${suffix}`,
         representativeUserId:otherUserId,identityVerificationId:unverifiedIdentityId,
       })).rejects.toThrow();
 
       await expect(insertAuthority({
-        ...base,authorityId:\`authority-invalid-scope-\${suffix}\`,scope:"superuser",
+        ...base,authorityId:`authority-invalid-scope-${suffix}`,scope:"superuser",
       })).rejects.toThrow();
     } finally {
       await pool!.query(
