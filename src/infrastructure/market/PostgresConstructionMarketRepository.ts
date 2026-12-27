@@ -107,9 +107,33 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
     if(!offerId.trim()||!actorUserId.trim()||!reason.trim()||reason.trim().length>1000)throw new Error("Offer id, actor and a revocation reason of at most 1000 characters are required");
     const c=await this.pool.connect();
     try { await c.query("BEGIN");
-      const permission=await c.query<{supplier_id:string}>(`SELECT o.supplier_id FROM buildverse_market_offers o JOIN buildverse_supplier_organization_memberships m ON m.supplier_id=o.supplier_id
-        WHERE o.id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin') AND m.status='active' AND o.publication_status='published' AND o.revoked_at IS NULL FOR UPDATE OF o,m`,[offerId,actorUserId]);
-      if(!permission.rows[0])throw new Error("Forbidden: active supplier owner or admin membership required");
+      const permission=await c.query<{supplier_id:string}>(`SELECT o.supplier_id
+        FROM buildverse_market_offers o
+        JOIN buildverse_supplier_organization_memberships m ON m.supplier_id=o.supplier_id
+        JOIN buildverse_market_suppliers s ON s.id=o.supplier_id
+        JOIN buildverse_supplier_representative_authorities a
+          ON a.supplier_id=s.id AND a.representative_user_id=m.user_id
+         AND a.result='verified' AND a.revoked_at IS NULL
+         AND a.authority_scope IN ('commercial_offers','catalogue_manage','organization_admin')
+         AND a.effective_at <= now() AND a.valid_until > now() AND a.checked_at <= now()
+        JOIN buildverse_supplier_representative_identity_verifications i
+          ON i.verification_id=a.identity_verification_id AND i.user_id=a.representative_user_id
+         AND i.result='verified' AND i.revoked_at IS NULL
+         AND i.checked_at <= now() AND i.valid_until > now()
+        JOIN buildverse_supplier_legal_verifications l
+          ON l.verification_id=a.supplier_legal_verification_id AND l.supplier_id=s.id
+         AND l.result='verified' AND l.revoked_at IS NULL
+         AND l.checked_at <= now() AND l.valid_until > now()
+        WHERE o.id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin') AND m.status='active'
+          AND o.publication_status='published' AND o.revoked_at IS NULL
+          AND s.verification_status='verified'
+          AND s.legal_verification_id=l.verification_id
+          AND s.legal_verification_result='verified'
+          AND s.legal_verification_source=l.source_system
+          AND s.legal_verification_checked_at=l.checked_at
+          AND s.legal_verification_valid_until=l.valid_until
+        FOR UPDATE OF o,m,s,a,i,l`,[offerId,actorUserId]);
+      if(!permission.rows[0])throw new Error("Forbidden: active supplier membership with current representative identity, legal verification, and commercial authority is required");
       const updated=await c.query(`UPDATE buildverse_market_offers SET revoked_at=now(),revocation_reason=$2,publication_status='withdrawn',updated_at=now() WHERE id=$1 AND revoked_at IS NULL AND publication_status='published'`,[offerId,reason.trim()]);
       if(updated.rowCount!==1)throw new Error("Market offer revocation conflict");
       await c.query(`INSERT INTO buildverse_market_supplier_audit_events(supplier_id,offer_id,actor_user_id,action,details) VALUES($1,$2,$3,'market.offer.revoked',$4::jsonb)`,[permission.rows[0].supplier_id,offerId,actorUserId,JSON.stringify({reason:reason.trim()})]);

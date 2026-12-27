@@ -96,12 +96,17 @@ describe("PostgresConstructionMarketRepository", () => {
     await expect(repository.searchProducts("concrete")).rejects.toThrow("invalid certificate metadata");
   });
 
-  it("revokes an offer only for an active supplier owner or admin and audits atomically", async () => {
+  it("revokes an offer only for an active owner/admin with current identity, legal proof, and commercial authority", async () => {
     const calls:string[]=[]; const query=vi.fn(async (sql:string)=>{calls.push(sql);if(sql.includes("SELECT o.supplier_id"))return {rows:[{supplier_id:"supplier-1"}],rowCount:1};if(sql.includes("UPDATE buildverse_market_offers"))return {rows:[],rowCount:1};return {rows:[],rowCount:1};});
     const {pool,client}=makePool(query); const repository=new PostgresConstructionMarketRepository(pool);
     await repository.revokeOffer("offer-1","supplier-user-1","Offer no longer valid");
     expect(calls[0]).toBe("BEGIN"); expect(calls.some(sql=>sql.includes("buildverse_supplier_organization_memberships"))).toBe(true);
     expect(calls.some(sql=>sql.includes("m.role IN ('owner','admin')")&&sql.includes("m.status='active'"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("buildverse_supplier_representative_authorities")&&sql.includes("a.authority_scope IN ('commercial_offers','catalogue_manage','organization_admin')"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("buildverse_supplier_representative_identity_verifications")&&sql.includes("i.valid_until > now()"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("buildverse_supplier_legal_verifications")&&sql.includes("l.valid_until > now()"))).toBe(true);
+    expect(calls.some(sql=>sql.includes("s.legal_verification_id=l.verification_id"))).toBe(true);
+
     expect(calls.some(sql=>sql.includes("buildverse_market_supplier_memberships"))).toBe(false);
     expect(calls.some(sql=>sql.includes("market.offer.revoked"))).toBe(true); expect(calls.at(-1)).toBe("COMMIT"); expect(client.release).toHaveBeenCalledOnce();
   });
