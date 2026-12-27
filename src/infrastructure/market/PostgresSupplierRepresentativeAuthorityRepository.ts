@@ -226,11 +226,12 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
       if(!actor.rows[0])throw new Error("Active authority proposer account is required");
       await client.query(
         `INSERT INTO buildverse_supplier_representative_authority_approvals
-          (request_id,supplier_id,authority_id,proposer_user_id,status,evidence_json,payload_sha256,
+          (request_id,supplier_id,authority_id,proposer_user_id,representative_user_id,status,evidence_json,payload_sha256,
            proposal_idempotency_key,created_at,expires_at)
-         VALUES($1,$2,$3,$4,'pending',$5::jsonb,$6,$7,$8,$9)`,
+         VALUES($1,$2,$3,$4,$5,'pending',$6::jsonb,$7,$8,$9,$10)`,
         [input.requestId,input.evidence.supplierId,input.evidence.authorityId,input.proposerUserId,
-         JSON.stringify(input.evidence),input.payloadSha256,input.idempotencyKey,now.toISOString(),expiresAt.toISOString()],
+         input.evidence.representativeUserId,JSON.stringify(input.evidence),input.payloadSha256,input.idempotencyKey,
+         now.toISOString(),expiresAt.toISOString()],
       );
       await client.query(
         `INSERT INTO buildverse_supplier_representative_authority_approval_audit_events
@@ -277,9 +278,7 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
         return {requestId:input.requestId,status:input.decision==="approve"?"approved":"rejected",replayed:true};
       }
       const request=await client.query<Row>(
-        `SELECT request_id,supplier_id,proposer_user_id,status,expires_at,
-                  COALESCE(evidence_json->>'representativeUserId',
-                           evidence_json->>'representative_user_id') AS representative_user_id
+        `SELECT request_id,supplier_id,proposer_user_id,status,expires_at,representative_user_id
            FROM buildverse_supplier_representative_authority_approvals WHERE request_id=$1 FOR UPDATE`,
         [input.requestId],
       );
