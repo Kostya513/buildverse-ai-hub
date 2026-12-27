@@ -2021,6 +2021,17 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         [authorityId],
       );
       expect(audit.rows.map(row=>row.action).sort()).toEqual(["authority.recorded","authority.revoked"]);
+      const revokeAdminInput={
+        supplierId,authorityId:highImpactAuthorityId,actorUserId:actorId,reason:"Organization administration mandate withdrawn",
+        idempotencyKey:`revoke-admin-${suffix}`,payloadSha256:sha256(new TextEncoder().encode("revoke-admin-payload")),
+        revokedAt:new Date(now.getTime()+2000).toISOString(),
+      };
+      expect(await repository.revoke(revokeAdminInput)).toEqual({authorityId:highImpactAuthorityId,revoked:true,replayed:false});
+      const deactivatedMembership=await pool!.query<{status:string}>(
+        "SELECT status FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1 AND user_id=$2",
+        [supplierId,userId],
+      );
+      expect(deactivatedMembership.rows[0]?.status).toBe("pending_verification");
     } finally {
       await pool!.query("DELETE FROM buildverse_supplier_representative_authority_approval_audit_events WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_representative_authority_approvals WHERE supplier_id=$1",[supplierId]);

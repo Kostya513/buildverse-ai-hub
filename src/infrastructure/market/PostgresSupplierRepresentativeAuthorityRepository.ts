@@ -373,7 +373,7 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
       }
       await client.query("SELECT id FROM buildverse_market_suppliers WHERE id=$1 FOR UPDATE",[input.supplierId]);
       const authority=await client.query<Row>(
-        `SELECT authority_id,supplier_id,result,revoked_at FROM buildverse_supplier_representative_authorities
+        `SELECT authority_id,supplier_id,representative_user_id,authority_scope,result,revoked_at FROM buildverse_supplier_representative_authorities
           WHERE authority_id=$1 AND supplier_id=$2 FOR UPDATE`,
         [input.authorityId,input.supplierId],
       );
@@ -385,6 +385,21 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
           WHERE authority_id=$1 AND supplier_id=$3 AND revoked_at IS NULL`,
         [input.authorityId,revokedAt.toISOString(),input.supplierId],
       );
+      if(String(row.authority_scope)==="organization_admin") {
+        await client.query(
+          `UPDATE buildverse_supplier_organization_memberships m
+              SET status='pending_verification'
+            WHERE m.supplier_id=$1 AND m.user_id=$2 AND m.role IN ('owner','admin')
+              AND m.status='active'
+              AND NOT EXISTS (
+                SELECT 1 FROM buildverse_supplier_representative_authorities a
+                 WHERE a.supplier_id=m.supplier_id AND a.representative_user_id=m.user_id
+                   AND a.authority_scope='organization_admin' AND a.result='verified'
+                   AND a.revoked_at IS NULL AND a.effective_at <= $3 AND a.valid_until > $3
+              )`,
+          [input.supplierId,String(row.representative_user_id),revokedAt.toISOString()],
+        );
+      }
       await client.query(
         `INSERT INTO buildverse_supplier_representative_authority_audit_events
           (supplier_id,authority_id,actor_user_id,action,details,idempotency_key,payload_sha256)
