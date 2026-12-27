@@ -22,6 +22,9 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(offers).toHaveLength(1);
     expect(offers[0]).toMatchObject({supplierId:"supplier-1",priceMinor:12500,currency:"EUR",taxRatePercent:19,availability:"in_stock"});
     expect(query.mock.calls[0][0]).toContain("s.verification_status='verified'");
+    expect(query.mock.calls[0][0]).toContain("s.legal_verification_valid_until>$3");
+    expect(query.mock.calls[0][0]).toContain("v.revoked_at IS NULL");
+    expect(query.mock.calls[0][0]).toContain("v.source_system=s.legal_verification_source");
     expect(query.mock.calls[0][0]).toContain("o.publication_status='published'");
     expect(query.mock.calls[0][0]).toContain("o.observed_at>=$4");
     expect(query.mock.calls[0][0]).toContain("o.revoked_at IS NULL");
@@ -223,4 +226,36 @@ describe("PostgresConstructionMarketRepository", () => {
     })).rejects.toThrow("Forbidden");
     expect(query.mock.calls.some(([sql])=>String(sql).includes("INSERT INTO buildverse_market_requirements"))).toBe(false);
   });
+  it("excludes suppliers whose current legal verification evidence is expired, revoked or detached", async () => {
+    const query=vi.fn(async (sql:string) => sql.includes("SELECT DISTINCT s.*")
+      ? {rows:[],rowCount:0}:{rows:[],rowCount:0});
+    const {pool}=makePool(query);
+    const now=new Date("2026-12-27T12:00:00.000Z");
+    const repository=new PostgresConstructionMarketRepository(pool,()=>now);
+    expect(await repository.listSuppliers("DE-HE")).toEqual([]);
+    const sql=query.mock.calls[0][0];
+    expect(sql).toContain("s.legal_verification_valid_until>$1");
+    expect(sql).toContain("v.revoked_at IS NULL");
+    expect(sql).toContain("v.source_system=s.legal_verification_source");
+    expect(sql).toContain("v.checked_at=s.legal_verification_checked_at");
+    expect(sql).toContain("v.valid_until=s.legal_verification_valid_until");
+    expect(query.mock.calls[0][1]?.[0]).toBe(now);
+  });
+
+  it("filters product offers when the supplier legal verification is no longer current", async () => {
+    const query=vi.fn(async (sql:string) => sql.includes("SELECT o.*")
+      ? {rows:[],rowCount:0}:{rows:[],rowCount:0});
+    const {pool}=makePool(query);
+    const now=new Date("2026-12-27T12:00:00.000Z");
+    const repository=new PostgresConstructionMarketRepository(pool,()=>now);
+    expect(await repository.listOffers("product-1","DE-HE")).toEqual([]);
+    const sql=query.mock.calls[0][0];
+    expect(sql).toContain("s.legal_verification_valid_until>$3");
+    expect(sql).toContain("v.revoked_at IS NULL");
+    expect(sql).toContain("v.source_system=s.legal_verification_source");
+    expect(sql).toContain("v.checked_at=s.legal_verification_checked_at");
+    expect(sql).toContain("v.valid_until=s.legal_verification_valid_until");
+    expect(query.mock.calls[0][1]?.[2]).toBe(now);
+  });
+
 });

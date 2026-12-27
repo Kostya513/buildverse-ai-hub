@@ -43,7 +43,18 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
     const now=this.now();
     const c=await this.pool.connect(); try {
       const r=await c.query<Row>(`SELECT DISTINCT s.* FROM buildverse_market_suppliers s JOIN buildverse_market_offers o ON o.supplier_id=s.id
-        WHERE s.verification_status='verified' AND o.publication_status='published'
+        WHERE s.verification_status='verified'
+        AND s.legal_verification_result='verified' AND s.legal_verification_id IS NOT NULL
+        AND s.legal_verification_valid_until>$1
+        AND EXISTS (
+          SELECT 1 FROM buildverse_supplier_legal_verifications v
+           WHERE v.verification_id=s.legal_verification_id AND v.supplier_id=s.id
+             AND v.result='verified' AND v.revoked_at IS NULL
+             AND v.source_system=s.legal_verification_source
+             AND v.checked_at=s.legal_verification_checked_at
+             AND v.valid_until=s.legal_verification_valid_until AND v.valid_until>$1
+        )
+        AND o.publication_status='published'
         AND o.verification_status IN ('supplier_confirmed','transaction_verified')
         AND o.valid_until IS NOT NULL AND o.valid_until>$1 AND o.observed_at<=$1 AND o.observed_at>=$3 AND o.revoked_at IS NULL
         AND ($2::text IS NULL OR o.delivery_region=$2) ORDER BY s.display_name,s.id`,[now,region?.trim()||null,new Date(now.getTime()-this.maxObservationAgeMs)]);
@@ -72,7 +83,17 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
       const r=await c.query<Row>(`SELECT o.*,p.declared_unit AS product_declared_unit FROM buildverse_market_offers o
         JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published'
         JOIN buildverse_market_suppliers s ON s.id=o.supplier_id AND s.verification_status='verified'
-        WHERE o.product_id=$1 AND o.delivery_region=$2 AND o.publication_status='published'
+        WHERE s.legal_verification_result='verified' AND s.legal_verification_id IS NOT NULL
+        AND s.legal_verification_valid_until>$3
+        AND EXISTS (
+          SELECT 1 FROM buildverse_supplier_legal_verifications v
+           WHERE v.verification_id=s.legal_verification_id AND v.supplier_id=s.id
+             AND v.result='verified' AND v.revoked_at IS NULL
+             AND v.source_system=s.legal_verification_source
+             AND v.checked_at=s.legal_verification_checked_at
+             AND v.valid_until=s.legal_verification_valid_until AND v.valid_until>$3
+        )
+        AND o.product_id=$1 AND o.delivery_region=$2 AND o.publication_status='published'
         AND o.verification_status IN ('supplier_confirmed','transaction_verified')
         AND o.valid_until IS NOT NULL AND o.valid_until>$3 AND o.observed_at<=$3 AND o.observed_at>=$4 AND o.revoked_at IS NULL
         ORDER BY o.observed_at DESC,o.price_minor ASC LIMIT 200`,[productId,region,now,oldestAcceptedObservation]);
