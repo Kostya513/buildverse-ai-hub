@@ -7,7 +7,7 @@ const schema=z.object({decision:z.enum(["approve","reject"]),reason:z.string().t
 export const createSupplierRepresentativeAuthorityDecisionRequestHandler=(options:{authorizer:SupplierRepresentativeAuthorityReviewerAuthorizer;repository:SupplierRepresentativeAuthorityApprovalRepository;now?:()=>Date})=>{
  const now=options.now??(()=>new Date());
  return async(request:Request):Promise<Response>=>{
-  const match=new URL(request.url).pathname.match(/^\\/api\\/v1\\/market\\/supplier-authority-approvals\\/([^/]+)\\/decision$/);
+  const match=new URL(request.url).pathname.match(/^\/api\/v1\/market\/supplier-authority-approvals\/([^/]+)\/decision$/);
   if(!match)return json({code:"SUPPLIER_AUTHORITY_DECISION_ROUTE_NOT_FOUND"},404);
   if(request.method!=="POST")return json({code:"METHOD_NOT_ALLOWED"},405);
   let reviewer:{reviewerUserId:string}|null;try{reviewer=await options.authorizer.authorize(request);}catch{return json({code:"SUPPLIER_AUTHORITY_REVIEW_AUTHORIZATION_UNAVAILABLE"},503);}
