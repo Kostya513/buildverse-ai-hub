@@ -2052,6 +2052,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const suffix=randomUUID();
     const supplierId="catalogue-integration-supplier-"+suffix;
     const userId="catalogue-integration-user-"+suffix;
+    const reviewerUserId="catalogue-integration-reviewer-"+suffix;
     const identityId="catalogue-integration-identity-"+suffix;
     const authorityId="catalogue-integration-authority-"+suffix;
     const productId="catalogue-integration-product-"+suffix;
@@ -2066,8 +2067,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     };
     try {
       await pool!.query(
-        "INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active')",
-        [userId,suffix+"@catalogue.test","p".repeat(64)],
+        "INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active'),($4,$5,$6,'active')",
+        [userId,suffix+"@catalogue.test","p".repeat(64),reviewerUserId,suffix+"-reviewer@catalogue.test","r".repeat(64)],
       );
       await insertLegallyVerifiedSupplier({
         supplierId,legalName:"Catalogue Integration GmbH",displayName:"Catalogue Integration",
@@ -2079,8 +2080,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         [identityId,userId,"identity-record:"+suffix,"evidence://catalogue-identity/"+suffix,"e".repeat(64),checkedAt,validUntil],
       );
       await pool!.query(
-        "INSERT INTO buildverse_supplier_organization_memberships(supplier_id,user_id,role,status,granted_by) VALUES($1,$2,'operator','active',$2)",
-        [supplierId,userId],
+        "INSERT INTO buildverse_supplier_organization_memberships(supplier_id,user_id,role,status,granted_by) VALUES($1,$2,'operator','active',$3)",
+        [supplierId,userId,reviewerUserId],
       );
       await pool!.query(
         "INSERT INTO buildverse_supplier_representative_authorities (authority_id,supplier_id,representative_user_id,identity_verification_id,identity_result,identity_source_system,identity_checked_at,identity_valid_until,supplier_legal_verification_id,supplier_legal_result,supplier_legal_source_system,supplier_legal_checked_at,supplier_legal_valid_until,authority_scope,source_system,source_record_reference,instrument_type,evidence_reference,evidence_sha256,verification_method,result,verified_by_system,checked_at,effective_at,valid_until) VALUES($1,$2,$3,$4,'verified','integration-identity-provider',$5,$6,$7,'verified','integration-authoritative-registry',$8,$9,'catalogue_manage','integration-mandate-provider',$10,'commercial-power-of-attorney',$11,$12,'registry-and-mandate-review','verified','integration-authority-verifier',$5,$13,$6)",
@@ -2133,7 +2134,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1",[supplierId]);
       await cleanupLegallyVerifiedSupplier(supplierId);
       await pool!.query("DELETE FROM buildverse_market_products WHERE id=$1",[productId]);
-      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id=$1",[userId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2)",[userId,reviewerUserId]);
     }
   });
 
