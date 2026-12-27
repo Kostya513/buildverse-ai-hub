@@ -21,6 +21,7 @@ import { PostgresPurchaseOrderDispatchWorkerRepository } from "@/infrastructure/
 import { PostgresSupplierOnboardingRepository } from "@/infrastructure/market/PostgresSupplierOnboardingRepository";
 import { PostgresSupplierLegalVerificationRepository } from "@/infrastructure/market/PostgresSupplierLegalVerificationRepository";
 import { PostgresSupplierRepresentativeAuthorityRepository } from "@/infrastructure/market/PostgresSupplierRepresentativeAuthorityRepository";
+import { PostgresSupplierCatalogueRepository } from "@/infrastructure/market/PostgresSupplierCatalogueRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -2043,6 +2044,96 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1",[supplierId]);
       await cleanupLegallyVerifiedSupplier(supplierId);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2,$3,$4)",[userId,actorId,proposerId,secondReviewerId]);
+    }
+  });
+
+
+  it("creates and lists supplier catalogue drafts only under current representative authority, with durable idempotency and revocation enforcement", async () => {
+    const suffix=randomUUID();
+    const supplierId="catalogue-integration-supplier-"+suffix;
+    const userId="catalogue-integration-user-"+suffix;
+    const identityId="catalogue-integration-identity-"+suffix;
+    const authorityId="catalogue-integration-authority-"+suffix;
+    const productId="catalogue-integration-product-"+suffix;
+    const now=new Date();
+    const checkedAt=new Date(now.getTime()-60_000);
+    const validUntil=new Date(now.getTime()+86_400_000);
+    const repository=new PostgresSupplierCatalogueRepository(pool!);
+    const digest=sha256(new TextEncoder().encode("catalogue-create-payload"));
+    const input={
+      supplierId,productId,supplierSku:"SKU-"+suffix,actorUserId:userId,
+      idempotencyKey:"catalogue-create-"+suffix,payloadSha256:digest,now:now.toISOString(),
+    };
+    try {
+      await pool!.query(
+        "INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active')",
+        [userId,suffix+"@catalogue.test","p".repeat(64)],
+      );
+      await insertLegallyVerifiedSupplier({
+        supplierId,legalName:"Catalogue Integration GmbH",displayName:"Catalogue Integration",
+        countryCode:"DE",registrationNumber:"CAT-"+suffix,
+        evidenceReference:"evidence://catalogue-supplier/"+suffix,verifiedAt:checkedAt.toISOString(),
+      });
+      await pool!.query(
+        "INSERT INTO buildverse_supplier_representative_identity_verifications (verification_id,user_id,source_system,source_record_reference,verification_method,result,evidence_reference,evidence_sha256,verified_by_system,checked_at,valid_until) VALUES($1,$2,'integration-identity-provider',$3,'provider-record-match','verified',$4,$5,'integration-identity-verifier',$6,$7)",
+        [identityId,userId,"identity-record:"+suffix,"evidence://catalogue-identity/"+suffix,"e".repeat(64),checkedAt,validUntil],
+      );
+      await pool!.query(
+        "INSERT INTO buildverse_supplier_organization_memberships(supplier_id,user_id,role,status,granted_by) VALUES($1,$2,'operator','active',$2)",
+        [supplierId,userId],
+      );
+      await pool!.query(
+        "INSERT INTO buildverse_supplier_representative_authorities (authority_id,supplier_id,representative_user_id,identity_verification_id,identity_result,identity_source_system,identity_checked_at,identity_valid_until,supplier_legal_verification_id,supplier_legal_result,supplier_legal_source_system,supplier_legal_checked_at,supplier_legal_valid_until,authority_scope,source_system,source_record_reference,instrument_type,evidence_reference,evidence_sha256,verification_method,result,verified_by_system,checked_at,effective_at,valid_until) VALUES($1,$2,$3,$4,'verified','integration-identity-provider',$5,$6,$7,'verified','integration-authoritative-registry',$8,$9,'catalogue_manage','integration-mandate-provider',$10,'commercial-power-of-attorney',$11,$12,'registry-and-mandate-review','verified','integration-authority-verifier',$5,$13,$6)",
+        [authorityId,supplierId,userId,identityId,checkedAt,validUntil,"legal-verification-"+supplierId,checkedAt,validUntil,"mandate:"+suffix,"evidence://catalogue-mandate/"+suffix,"f".repeat(64),now],
+      );
+      await pool!.query(
+        "INSERT INTO buildverse_market_products (id,manufacturer,name,category,declared_unit,publication_status) VALUES($1,'Integration Manufacturer','Integration Product','materials','piece','published')",
+        [productId],
+      );
+
+      const concurrentInput={...input,idempotencyKey:"catalogue-concurrent-"+suffix,payloadSha256:sha256(new TextEncoder().encode("concurrent-create"))};
+      const [first,concurrentA,concurrentB]=await Promise.all([
+        repository.createDraft(input),
+        repository.createDraft(concurrentInput),
+        repository.createDraft(concurrentInput),
+      ]);
+      expect(first).toMatchObject({replayed:false,entry:{supplierId,productId,catalogueStatus:"draft"}});
+      expect([concurrentA.replayed,concurrentB.replayed].sort()).toEqual([false,true]);
+      expect(concurrentA.entry.entryId).toBe(concurrentB.entry.entryId);
+      await expect(repository.createDraft(input)).resolves.toMatchObject({
+        replayed:true,entry:{entryId:first.entry.entryId,catalogueStatus:"draft"},
+      });
+      await expect(repository.createDraft({...input,payloadSha256:"9".repeat(64)})).rejects.toThrow("idempotency conflict");
+
+      const listed=await repository.listEntries(supplierId,userId);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({
+        entryId:first.entry.entryId,supplierId,productId,supplierSku:input.supplierSku,catalogueStatus:"draft",
+      });
+      const audit=await pool!.query<{count:string}>(
+        "SELECT count(*)::text AS count FROM buildverse_supplier_catalogue_audit_events WHERE supplier_id=$1",
+        [supplierId],
+      );
+      expect(audit.rows[0]?.count).toBe("2");
+
+      await pool!.query(
+        "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
+        [identityId,new Date().toISOString()],
+      );
+      await expect(repository.listEntries(supplierId,userId)).rejects.toThrow("current supplier identity");
+      await expect(repository.createDraft({
+        ...input,productId:"revoked-product-"+suffix,idempotencyKey:"after-revocation-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("after-revocation")),
+      })).rejects.toThrow("current supplier identity");
+    } finally {
+      await pool!.query("DELETE FROM buildverse_supplier_catalogue_audit_events WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_supplier_catalogue_entries WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_supplier_representative_authorities WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_supplier_representative_identity_verifications WHERE user_id=$1",[userId]);
+      await pool!.query("DELETE FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1",[supplierId]);
+      await cleanupLegallyVerifiedSupplier(supplierId);
+      await pool!.query("DELETE FROM buildverse_market_products WHERE id=$1",[productId]);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id=$1",[userId]);
     }
   });
 
