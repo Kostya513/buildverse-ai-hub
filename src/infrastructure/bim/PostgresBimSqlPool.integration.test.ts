@@ -1906,6 +1906,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         checkedAt:checkedAt.toISOString(),effectiveAt:now.toISOString(),validUntil:validUntil.toISOString(),
         actorUserId:actorId,idempotencyKey:`record-${suffix}`,payloadSha256:digest,now:now.toISOString(),
       };
+      await expect(repository.record({
+        ...recordInput, authorityId: `high-impact-${suffix}`, scope: "organization_admin",
+        idempotencyKey: `high-impact-${suffix}`,
+      })).rejects.toThrow("independent second-person approval workflow");
       expect(await repository.record(recordInput)).toEqual({authorityId,replayed:false});
       expect(await repository.record(recordInput)).toEqual({authorityId,replayed:true});
       const authority=await pool!.query<{authority_scope:string;revoked_at:Date|null}>(

@@ -38,6 +38,9 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
        !/^[a-f0-9]{64}$/.test(input.evidenceSha256) || input.result!=="verified") {
       throw new Error("Supplier representative authority evidence is invalid");
     }
+    if(input.scope==="organization_admin" || input.scope==="purchase_order_acceptance" || input.scope==="banking_payment_admin") {
+      throw new Error("High-impact supplier authority requires an independent second-person approval workflow");
+    }
     const now=validDate(input.now,"Current time");
     const checkedAt=validDate(input.checkedAt,"Evidence checkedAt");
     const effectiveAt=validDate(input.effectiveAt,"Authority effectiveAt");
@@ -52,13 +55,14 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
         "supplier-representative-authority:"+input.actorUserId+":"+input.idempotencyKey,
       ]);
       const replay=await client.query<Row>(
-        `SELECT authority_id,supplier_id,payload_sha256
+        `SELECT authority_id,supplier_id,payload_sha256,action
            FROM buildverse_supplier_representative_authority_audit_events
           WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
         [input.actorUserId,input.idempotencyKey],
       );
       if(replay.rows[0]){
-        if(String(replay.rows[0].supplier_id)!==input.supplierId ||
+        if(String(replay.rows[0].action)!=="authority.recorded" ||
+           String(replay.rows[0].supplier_id)!==input.supplierId ||
            String(replay.rows[0].authority_id)!==input.authorityId ||
            String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256){
           throw new Error("Supplier representative authority idempotency conflict");
@@ -75,10 +79,12 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
       const selected=supplier.rows[0];
       if(!selected)throw new Error("Supplier not found");
       const identity=await client.query<Row>(
-        `SELECT user_id,result,source_system,checked_at,valid_until,revoked_at
-           FROM buildverse_supplier_representative_identity_verifications
-          WHERE verification_id=$1 AND user_id=$2 FOR UPDATE`,
-        [input.identityVerificationId,input.representativeUserId],
+        `SELECT i.user_id,i.result,i.source_system,i.checked_at,i.valid_until,i.revoked_at
+           FROM buildverse_supplier_representative_identity_verifications i
+           JOIN buildverse_account_credentials c ON c.user_id=i.user_id AND c.status='active'
+          WHERE i.verification_id=$1 AND i.user_id=$2 AND i.checked_at <= $3
+          FOR UPDATE OF i,c`,
+        [input.identityVerificationId,input.representativeUserId,now.toISOString()],
       );
       const identityRow=identity.rows[0];
       if(!identityRow || String(identityRow.result)!=="verified" || identityRow.revoked_at ||
@@ -98,6 +104,8 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
          String(selected.legal_verification_id)!==input.supplierLegalVerificationId ||
          String(selected.legal_verification_result)!=="verified" ||
          String(selected.legal_verification_source)!==String(legalRow.source_system) ||
+         new Date(String(selected.legal_verification_checked_at)).getTime()!==new Date(String(legalRow.checked_at)).getTime() ||
+         new Date(String(selected.legal_verification_valid_until)).getTime()!==new Date(String(legalRow.valid_until)).getTime() ||
          new Date(String(selected.legal_verification_valid_until))<=now){
         throw new Error("Current verified legal evidence for this supplier is required");
       }
@@ -160,12 +168,13 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
         "supplier-representative-authority:"+input.actorUserId+":"+input.idempotencyKey,
       ]);
       const replay=await client.query<Row>(
-        `SELECT authority_id,supplier_id,payload_sha256 FROM buildverse_supplier_representative_authority_audit_events
+        `SELECT authority_id,supplier_id,payload_sha256,action FROM buildverse_supplier_representative_authority_audit_events
           WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
         [input.actorUserId,input.idempotencyKey],
       );
       if(replay.rows[0]){
-        if(String(replay.rows[0].authority_id)!==input.authorityId ||
+        if(String(replay.rows[0].action)!=="authority.revoked" ||
+           String(replay.rows[0].authority_id)!==input.authorityId ||
            String(replay.rows[0].supplier_id)!==input.supplierId ||
            String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Supplier representative authority idempotency conflict");
         await client.query("COMMIT");
