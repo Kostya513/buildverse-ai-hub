@@ -51,7 +51,6 @@ export class PostgresSupplierLegalVerificationRepository implements SupplierLega
         [input.actorUserId,input.idempotencyKey],
       );
       if (replay.rows[0]) {
-        const details = replay.rows[0].details as Record<string, unknown>;
         if (String(replay.rows[0].supplier_id)!==input.supplierId || String(replay.rows[0].verification_id)!==input.verificationId || String(replay.rows[0].payload_sha256??"").trim()!==input.payloadSha256) throw new Error("Supplier legal verification revocation idempotency conflict");
         await client.query("COMMIT");
         return {verificationId:input.verificationId,revoked:true,replayed:true};
