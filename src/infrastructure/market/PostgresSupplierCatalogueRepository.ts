@@ -267,7 +267,7 @@ export class PostgresSupplierCatalogueRepository implements SupplierCatalogueRep
         VALUES($1,$2,$3,'supplier.catalogue_entry.published',$4::jsonb,$5,$6,$7)`,
         [input.supplierId,input.entryId,input.actorUserId,JSON.stringify({publishedAt:now.toISOString()}),input.idempotencyKey,input.payloadSha256,now]);
       await c.query("COMMIT");return {entry:mapEntry(u.rows[0]),replayed:false};
-    }catch(e){try{await c.query("ROLLBACK")}catch{};if(e&&typeof e==="object"&&"code"in e&&e.code==="23505")throw new Error("Supplier catalogue publication conflict");throw e}
+    }catch(e){try{await c.query("ROLLBACK")}catch(rollbackError){void rollbackError};if(e&&typeof e==="object"&&"code"in e&&e.code==="23505")throw new Error("Supplier catalogue publication conflict");throw e}
     finally{c.release()}
   }
 
