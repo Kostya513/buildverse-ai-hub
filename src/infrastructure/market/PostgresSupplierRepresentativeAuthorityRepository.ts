@@ -1,0 +1,204 @@
+import type {
+  SupplierRepresentativeAuthorityEvidence,
+  SupplierRepresentativeAuthorityRepository,
+} from "@/application/ports/SupplierRepresentativeAuthorityRepository";
+import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+
+type Row = Record<string, unknown>;
+const required = (value: string, label: string): void => {
+  if (!value.trim()) throw new Error(label + " is required");
+};
+const validDate = (value: string, label: string): Date => {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error(label + " must be a valid timestamp");
+  return date;
+};
+
+/**
+ * Persists independently verified supplier mandates. The provider/authorizer
+ * must be injected by the server; this repository rechecks all source evidence
+ * under row locks and never trusts client-supplied identity or legal status.
+ */
+export class PostgresSupplierRepresentativeAuthorityRepository implements SupplierRepresentativeAuthorityRepository {
+  constructor(private readonly pool: BimSqlPool) {}
+
+  async record(input: SupplierRepresentativeAuthorityEvidence & {
+    actorUserId: string; idempotencyKey: string; payloadSha256: string; now: string;
+  }): Promise<{ authorityId: string; replayed: boolean }> {
+    for (const [value,label] of [
+      [input.authorityId,"Authority id"],[input.supplierId,"Supplier id"],
+      [input.representativeUserId,"Representative identity"],[input.identityVerificationId,"Identity verification id"],
+      [input.supplierLegalVerificationId,"Supplier legal verification id"],[input.actorUserId,"Actor"],
+      [input.idempotencyKey,"Idempotency key"],[input.sourceSystem,"Source system"],
+      [input.sourceRecordReference,"Source record reference"],[input.instrumentType,"Instrument type"],
+      [input.evidenceReference,"Evidence reference"],[input.verificationMethod,"Verification method"],
+      [input.verifiedBySystem,"Verifier"],
+    ] as const) required(value,label);
+    if(input.idempotencyKey.length>128 || !/^[a-f0-9]{64}$/.test(input.payloadSha256) ||
+       !/^[a-f0-9]{64}$/.test(input.evidenceSha256) || input.result!=="verified") {
+      throw new Error("Supplier representative authority evidence is invalid");
+    }
+    const now=validDate(input.now,"Current time");
+    const checkedAt=validDate(input.checkedAt,"Evidence checkedAt");
+    const effectiveAt=validDate(input.effectiveAt,"Authority effectiveAt");
+    const validUntil=validDate(input.validUntil,"Authority validUntil");
+    if(validUntil<=effectiveAt || checkedAt>now || effectiveAt<checkedAt || validUntil<=now) {
+      throw new Error("Supplier representative authority validity interval is invalid");
+    }
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[
+        "supplier-representative-authority:"+input.actorUserId+":"+input.idempotencyKey,
+      ]);
+      const replay=await client.query<Row>(
+        `SELECT authority_id,supplier_id,payload_sha256
+           FROM buildverse_supplier_representative_authority_audit_events
+          WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
+        [input.actorUserId,input.idempotencyKey],
+      );
+      if(replay.rows[0]){
+        if(String(replay.rows[0].supplier_id)!==input.supplierId ||
+           String(replay.rows[0].authority_id)!==input.authorityId ||
+           String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256){
+          throw new Error("Supplier representative authority idempotency conflict");
+        }
+        await client.query("COMMIT");
+        return {authorityId:input.authorityId,replayed:true};
+      }
+      const supplier=await client.query<Row>(
+        `SELECT id,verification_status,legal_verification_id,legal_verification_result,
+                legal_verification_source,legal_verification_checked_at,legal_verification_valid_until
+           FROM buildverse_market_suppliers WHERE id=$1 FOR UPDATE`,
+        [input.supplierId],
+      );
+      const selected=supplier.rows[0];
+      if(!selected)throw new Error("Supplier not found");
+      const identity=await client.query<Row>(
+        `SELECT user_id,result,source_system,checked_at,valid_until,revoked_at
+           FROM buildverse_supplier_representative_identity_verifications
+          WHERE verification_id=$1 AND user_id=$2 FOR UPDATE`,
+        [input.identityVerificationId,input.representativeUserId],
+      );
+      const identityRow=identity.rows[0];
+      if(!identityRow || String(identityRow.result)!=="verified" || identityRow.revoked_at ||
+         new Date(String(identityRow.valid_until))<=now){
+        throw new Error("Current verified representative identity evidence is required");
+      }
+      const legal=await client.query<Row>(
+        `SELECT verification_id,supplier_id,result,source_system,checked_at,valid_until,revoked_at
+           FROM buildverse_supplier_legal_verifications
+          WHERE verification_id=$1 AND supplier_id=$2 FOR UPDATE`,
+        [input.supplierLegalVerificationId,input.supplierId],
+      );
+      const legalRow=legal.rows[0];
+      if(!legalRow || String(legalRow.result)!=="verified" || legalRow.revoked_at ||
+         new Date(String(legalRow.valid_until))<=now ||
+         String(selected.verification_status)!=="verified" ||
+         String(selected.legal_verification_id)!==input.supplierLegalVerificationId ||
+         String(selected.legal_verification_result)!=="verified" ||
+         String(selected.legal_verification_source)!==String(legalRow.source_system) ||
+         new Date(String(selected.legal_verification_valid_until))<=now){
+        throw new Error("Current verified legal evidence for this supplier is required");
+      }
+      const overlap=await client.query<Row>(
+        `SELECT authority_id FROM buildverse_supplier_representative_authorities
+          WHERE supplier_id=$1 AND representative_user_id=$2 AND authority_scope=$3
+            AND result='verified' AND revoked_at IS NULL
+            AND valid_until > $4 AND effective_at < $5
+          LIMIT 1 FOR UPDATE`,
+        [input.supplierId,input.representativeUserId,input.scope,effectiveAt.toISOString(),validUntil.toISOString()],
+      );
+      if(overlap.rows[0])throw new Error("Overlapping verified supplier representative authority already exists");
+      await client.query(
+        `INSERT INTO buildverse_supplier_representative_authorities
+          (authority_id,supplier_id,representative_user_id,identity_verification_id,identity_result,
+           identity_source_system,identity_checked_at,identity_valid_until,supplier_legal_verification_id,
+           supplier_legal_result,supplier_legal_source_system,supplier_legal_checked_at,supplier_legal_valid_until,
+           authority_scope,source_system,source_record_reference,instrument_type,evidence_reference,
+           evidence_sha256,verification_method,result,verified_by_system,checked_at,effective_at,valid_until)
+         VALUES($1,$2,$3,$4,'verified',$5,$6,$7,$8,'verified',$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+           'verified',$19,$20,$21,$22)`,
+        [input.authorityId,input.supplierId,input.representativeUserId,input.identityVerificationId,
+         identityRow.source_system,identityRow.checked_at,identityRow.valid_until,
+         input.supplierLegalVerificationId,legalRow.source_system,legalRow.checked_at,legalRow.valid_until,
+         input.scope,input.sourceSystem,input.sourceRecordReference,input.instrumentType,input.evidenceReference,
+         input.evidenceSha256,input.verificationMethod,input.verifiedBySystem,checkedAt.toISOString(),
+         effectiveAt.toISOString(),validUntil.toISOString()],
+      );
+      await client.query(
+        `INSERT INTO buildverse_supplier_representative_authority_audit_events
+          (supplier_id,authority_id,actor_user_id,action,details,idempotency_key,payload_sha256)
+         VALUES($1,$2,$3,'authority.recorded',$4::jsonb,$5,$6)`,
+        [input.supplierId,input.authorityId,input.actorUserId,
+         JSON.stringify({representativeUserId:input.representativeUserId,scope:input.scope,
+           sourceSystem:input.sourceSystem,checkedAt:input.checkedAt,effectiveAt:input.effectiveAt,
+           validUntil:input.validUntil}),input.idempotencyKey,input.payloadSha256],
+      );
+      await client.query("COMMIT");
+      return {authorityId:input.authorityId,replayed:false};
+    }catch(error){
+      try{await client.query("ROLLBACK");}catch{/* preserve original */}
+      if(error&&typeof error==="object"&&"code" in error&&error.code==="23505"){
+        throw new Error("Supplier representative authority conflict");
+      }
+      throw error;
+    }finally{client.release();}
+  }
+
+  async revoke(input:{supplierId:string;authorityId:string;actorUserId:string;reason:string;
+    idempotencyKey:string;payloadSha256:string;revokedAt:string}):
+    Promise<{authorityId:string;revoked:true;replayed:boolean}>{
+    for(const [value,label] of [[input.supplierId,"Supplier id"],[input.authorityId,"Authority id"],
+      [input.actorUserId,"Actor"],[input.reason,"Reason"],[input.idempotencyKey,"Idempotency key"]] as const)required(value,label);
+    if(input.idempotencyKey.length>128 || !/^[a-f0-9]{64}$/.test(input.payloadSha256))throw new Error("Authority revocation input is invalid");
+    const revokedAt=validDate(input.revokedAt,"Revocation time");
+    const client=await this.pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[
+        "supplier-representative-authority:"+input.actorUserId+":"+input.idempotencyKey,
+      ]);
+      const replay=await client.query<Row>(
+        `SELECT authority_id,supplier_id,payload_sha256 FROM buildverse_supplier_representative_authority_audit_events
+          WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
+        [input.actorUserId,input.idempotencyKey],
+      );
+      if(replay.rows[0]){
+        if(String(replay.rows[0].authority_id)!==input.authorityId ||
+           String(replay.rows[0].supplier_id)!==input.supplierId ||
+           String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Supplier representative authority idempotency conflict");
+        await client.query("COMMIT");
+        return {authorityId:input.authorityId,revoked:true,replayed:true};
+      }
+      await client.query("SELECT id FROM buildverse_market_suppliers WHERE id=$1 FOR UPDATE",[input.supplierId]);
+      const authority=await client.query<Row>(
+        `SELECT authority_id,supplier_id,result,revoked_at FROM buildverse_supplier_representative_authorities
+          WHERE authority_id=$1 AND supplier_id=$2 FOR UPDATE`,
+        [input.authorityId,input.supplierId],
+      );
+      const row=authority.rows[0];
+      if(!row)throw new Error("Supplier representative authority not found");
+      if(String(row.result)!=="verified" || row.revoked_at)throw new Error("Supplier representative authority already revoked or not verified");
+      await client.query(
+        `UPDATE buildverse_supplier_representative_authorities SET revoked_at=$2
+          WHERE authority_id=$1 AND supplier_id=$3 AND revoked_at IS NULL`,
+        [input.authorityId,revokedAt.toISOString(),input.supplierId],
+      );
+      await client.query(
+        `INSERT INTO buildverse_supplier_representative_authority_audit_events
+          (supplier_id,authority_id,actor_user_id,action,details,idempotency_key,payload_sha256)
+         VALUES($1,$2,$3,'authority.revoked',$4::jsonb,$5,$6)`,
+        [input.supplierId,input.authorityId,input.actorUserId,
+         JSON.stringify({reason:input.reason.trim(),revokedAt:revokedAt.toISOString()}),
+         input.idempotencyKey,input.payloadSha256],
+      );
+      await client.query("COMMIT");
+      return {authorityId:input.authorityId,revoked:true,replayed:false};
+    }catch(error){
+      try{await client.query("ROLLBACK");}catch{/* preserve original */}
+      if(error&&typeof error==="object"&&"code" in error&&error.code==="23505")throw new Error("Supplier representative authority revocation conflict");
+      throw error;
+    }finally{client.release();}
+  }
+}
