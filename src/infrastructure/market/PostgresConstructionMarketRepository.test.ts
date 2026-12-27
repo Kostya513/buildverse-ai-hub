@@ -227,7 +227,7 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(query.mock.calls.some(([sql])=>String(sql).includes("INSERT INTO buildverse_market_requirements"))).toBe(false);
   });
   it("excludes suppliers whose current legal verification evidence is expired, revoked or detached", async () => {
-    const query=vi.fn(async (sql:string) => sql.includes("SELECT DISTINCT s.*")
+    const query=vi.fn(async (sql:string, _values?:readonly unknown[]) => sql.includes("SELECT DISTINCT s.*")
       ? {rows:[],rowCount:0}:{rows:[],rowCount:0});
     const {pool}=makePool(query);
     const now=new Date("2026-12-27T12:00:00.000Z");
@@ -243,7 +243,7 @@ describe("PostgresConstructionMarketRepository", () => {
   });
 
   it("filters product offers when the supplier legal verification is no longer current", async () => {
-    const query=vi.fn(async (sql:string) => sql.includes("SELECT o.*")
+    const query=vi.fn(async (sql:string, _values?:readonly unknown[]) => sql.includes("SELECT o.*")
       ? {rows:[],rowCount:0}:{rows:[],rowCount:0});
     const {pool}=makePool(query);
     const now=new Date("2026-12-27T12:00:00.000Z");
