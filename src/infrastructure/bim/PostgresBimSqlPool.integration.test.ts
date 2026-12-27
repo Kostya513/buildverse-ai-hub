@@ -58,6 +58,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261226_027_supplier_onboarding_trusted_review.sql",
     "20261226_028_supplier_legal_verification_evidence.sql",
     "20261227_029_supplier_legal_verification_revocation.sql",
+    "20261227_030_supplier_membership_pending_verification.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -161,9 +162,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261226_027_supplier_onboarding_trusted_review",
       "20261226_028_supplier_legal_verification_evidence",
       "20261227_029_supplier_legal_verification_revocation",
+      "20261227_030_supplier_membership_pending_verification",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(28);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(29);
   });
 
 
@@ -276,7 +278,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     }
   });
 
-  it("atomically approves supplier applications, grants the applicant owner membership and preserves pending verification",async()=>{
+  it("atomically approves supplier applications but defers owner activation pending representative verification",async()=>{
     const suffix=randomUUID(),applicant="supplier-review-applicant-"+suffix,reviewer="supplier-reviewer-"+suffix,applicationId="supplier-review-application-"+suffix,registrationNumber="REG-"+suffix,reason="Legal documents reviewed by authorized onboarding staff.",repository=new PostgresSupplierOnboardingRepository(pool!);
     try{
       for(const [id,email] of [[applicant,suffix+"@applicant.test"],[reviewer,suffix+"@reviewer.test"]] as const)await pool!.query("INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status) VALUES($1,$2,$3,'active')",[id,email,"a".repeat(64)]);
@@ -284,7 +286,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const payloadSha256=createHash("sha256").update(JSON.stringify({applicationId,decision:"approve",reason})).digest("hex"),input={applicationId,reviewerUserId:reviewer,decision:"approve" as const,reason,idempotencyKey:"approve-"+suffix,payloadSha256,supplierId:"supplier-"+suffix,reviewedAt:new Date().toISOString()};
       const approved=await repository.review(input);expect(approved.replayed).toBe(false);expect(approved.application).toMatchObject({status:"approved",supplierId:input.supplierId,reviewReason:reason});
       const supplier=await pool!.query<{verification_status:string;registration_number:string}>("SELECT verification_status,registration_number FROM buildverse_market_suppliers WHERE id=$1",[input.supplierId]);expect(supplier.rows[0]).toEqual({verification_status:"pending",registration_number:registrationNumber});
-      const membership=await pool!.query<{role:string;granted_by:string;status:string}>("SELECT role,granted_by,status FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1 AND user_id=$2",[input.supplierId,applicant]);expect(membership.rows[0]).toEqual({role:"owner",granted_by:reviewer,status:"active"});
+      const membership=await pool!.query<{role:string;granted_by:string;status:string}>("SELECT role,granted_by,status FROM buildverse_supplier_organization_memberships WHERE supplier_id=$1 AND user_id=$2",[input.supplierId,applicant]);expect(membership.rows[0]).toEqual({role:"owner",granted_by:reviewer,status:"pending_verification"});
       expect((await repository.review(input)).replayed).toBe(true);
       const changed="Changed evidence";await expect(repository.review({...input,reason:changed,payloadSha256:createHash("sha256").update(JSON.stringify({applicationId,decision:"approve",reason:changed})).digest("hex")})).rejects.toThrow(/idempotency key was reused with a different payload/i);
       await expect(repository.review({...input,idempotencyKey:"second-"+suffix})).rejects.toThrow(/no longer reviewable/i);
