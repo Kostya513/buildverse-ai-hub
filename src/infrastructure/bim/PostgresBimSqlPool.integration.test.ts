@@ -20,6 +20,7 @@ import { PostgresPurchaseOrderDispatchRepository } from "@/infrastructure/market
 import { PostgresPurchaseOrderDispatchWorkerRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchWorkerRepository";
 import { PostgresSupplierOnboardingRepository } from "@/infrastructure/market/PostgresSupplierOnboardingRepository";
 import { PostgresSupplierLegalVerificationRepository } from "@/infrastructure/market/PostgresSupplierLegalVerificationRepository";
+import { PostgresSupplierRepresentativeAuthorityRepository } from "@/infrastructure/market/PostgresSupplierRepresentativeAuthorityRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -60,6 +61,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261227_029_supplier_legal_verification_revocation.sql",
     "20261227_030_supplier_membership_pending_verification.sql",
     "20261227_031_supplier_representative_identity_and_authority.sql",
+    "20261227_032_supplier_representative_authority_validity_index.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -1854,6 +1856,83 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id=$1",[ownerId]);
+    }
+  });
+
+
+  it("records and revokes representative authority only while exact identity and supplier evidence remain current", async () => {
+    const suffix=randomUUID();
+    const supplierId=`authority-repo-supplier-${suffix}`;
+    const userId=`authority-repo-user-${suffix}`;
+    const authorityId=`authority-repo-${suffix}`;
+    const identityId=`identity-repo-${suffix}`;
+    const actorId=`authority-reviewer-${suffix}`;
+    const now=new Date();
+    const checkedAt=new Date(now.getTime()-60_000);
+    const validUntil=new Date(now.getTime()+86_400_000);
+    const evidenceHash="d".repeat(64);
+    const repository=new PostgresSupplierRepresentativeAuthorityRepository(pool!);
+    const digest=sha256(new TextEncoder().encode("authority-record-payload"));
+    const revokeDigest=sha256(new TextEncoder().encode("authority-revoke-payload"));
+    try {
+      await pool!.query(
+        `INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status)
+         VALUES($1,$2,$3,'active'),($4,$5,$3,'active')`,
+        [userId,`${suffix}@representative.test`,"p".repeat(64),actorId,`${suffix}@reviewer.test`],
+      );
+      await insertLegallyVerifiedSupplier({
+        supplierId,legalName:"Representative Authority GmbH",displayName:"Representative Authority",
+        countryCode:"DE",registrationNumber:`REP-${suffix}`,
+        evidenceReference:`evidence://representative-supplier/${suffix}`,
+        verifiedAt:checkedAt.toISOString(),
+      });
+      await pool!.query(
+        `INSERT INTO buildverse_supplier_representative_identity_verifications
+          (verification_id,user_id,source_system,source_record_reference,verification_method,
+           result,evidence_reference,evidence_sha256,verified_by_system,checked_at,valid_until)
+         VALUES($1,$2,'integration-identity-provider',$3,'provider-record-match','verified',
+           $4,$5,'integration-identity-verifier',$6,$7)`,
+        [identityId,userId,`identity-record:${suffix}`,`evidence://identity/${suffix}`,
+          evidenceHash,checkedAt,validUntil],
+      );
+      const recordInput={
+        authorityId,supplierId,representativeUserId:userId,identityVerificationId:identityId,
+        supplierLegalVerificationId:`legal-verification-${supplierId}`,scope:"catalogue_manage" as const,
+        sourceSystem:"integration-mandate-provider",sourceRecordReference:`mandate:${suffix}`,
+        instrumentType:"commercial-power-of-attorney",evidenceReference:`evidence://mandate/${suffix}`,
+        evidenceSha256:evidenceHash,verificationMethod:"registry-and-mandate-review",
+        result:"verified" as const,verifiedBySystem:"integration-authority-verifier",
+        checkedAt:checkedAt.toISOString(),effectiveAt:now.toISOString(),validUntil:validUntil.toISOString(),
+        actorUserId:actorId,idempotencyKey:`record-${suffix}`,payloadSha256:digest,now:now.toISOString(),
+      };
+      expect(await repository.record(recordInput)).toEqual({authorityId,replayed:false});
+      expect(await repository.record(recordInput)).toEqual({authorityId,replayed:true});
+      const authority=await pool!.query<{authority_scope:string;revoked_at:Date|null}>(
+        "SELECT authority_scope,revoked_at FROM buildverse_supplier_representative_authorities WHERE authority_id=$1",
+        [authorityId],
+      );
+      expect(authority.rows[0]).toEqual({authority_scope:"catalogue_manage",revoked_at:null});
+      const revokeInput={
+        supplierId,authorityId,actorUserId:actorId,reason:"Mandate withdrawn by supplier",
+        idempotencyKey:`revoke-${suffix}`,payloadSha256:revokeDigest,revokedAt:new Date(now.getTime()+1000).toISOString(),
+      };
+      expect(await repository.revoke(revokeInput)).toEqual({authorityId,revoked:true,replayed:false});
+      expect(await repository.revoke(revokeInput)).toEqual({authorityId,revoked:true,replayed:true});
+      const revoked=await pool!.query<{revoked_at:Date|null}>(
+        "SELECT revoked_at FROM buildverse_supplier_representative_authorities WHERE authority_id=$1",[authorityId],
+      );
+      expect(revoked.rows[0]?.revoked_at).not.toBeNull();
+      const audit=await pool!.query<{action:string}>(
+        "SELECT action FROM buildverse_supplier_representative_authority_audit_events WHERE authority_id=$1 ORDER BY action",
+        [authorityId],
+      );
+      expect(audit.rows.map(row=>row.action).sort()).toEqual(["authority.recorded","authority.revoked"]);
+    } finally {
+      await pool!.query("DELETE FROM buildverse_supplier_representative_authority_audit_events WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_supplier_representative_authorities WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_supplier_representative_identity_verifications WHERE user_id=$1",[userId]);
+      await cleanupLegallyVerifiedSupplier(supplierId);
+      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id IN ($1,$2)",[userId,actorId]);
     }
   });
 
