@@ -2092,8 +2092,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
 
       const concurrentInput={...input,idempotencyKey:"catalogue-concurrent-"+suffix,payloadSha256:sha256(new TextEncoder().encode("concurrent-create"))};
-      const [first,concurrentA,concurrentB]=await Promise.all([
-        repository.createDraft(input),
+      const first=await repository.createDraft(input);
+      const [concurrentA,concurrentB]=await Promise.all([
         repository.createDraft(concurrentInput),
         repository.createDraft(concurrentInput),
       ]);
