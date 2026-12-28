@@ -101,7 +101,7 @@ describe("SupplierWorkspace", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Создать новую редакцию" }));
     fireEvent.change(screen.getByLabelText("Причина изменения"), { target: { value: "Обновление прайс-листа поставщика" } });
     fireEvent.change(screen.getByLabelText("Новая цена в минимальных единицах"), { target: { value: "135000" } });
-    fireEvent.change(screen.getByLabelText("Источник / номер документа"), { target: { value: "quote-revision-2" } });
+    fireEvent.change(screen.getAllByLabelText("Источник / номер документа")[1], { target: { value: "quote-revision-2" } });
     fireEvent.change(screen.getByLabelText("Новый срок действия"), { target: { value: "2099-01-10T10:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Сохранить новую редакцию" }));
     await screen.findByText("Новая редакция сохранена отдельной записью. Предыдущая редакция и её условия не перезаписаны.");
