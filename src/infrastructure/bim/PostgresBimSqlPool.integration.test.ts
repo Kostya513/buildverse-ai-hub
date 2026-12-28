@@ -75,6 +75,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261228_041_supplier_offer_publication.sql",
     "20261228_042_supplier_offer_withdrawal_audit.sql",
     "20261228_043_supplier_offer_revision_lineage.sql",
+    "20261228_044_supplier_offer_revision_linear_chain.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -192,12 +193,78 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261228_041_supplier_offer_publication",
       "20261228_042_supplier_offer_withdrawal_audit",
       "20261228_043_supplier_offer_revision_lineage",
+      "20261228_044_supplier_offer_revision_linear_chain",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(41);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(42);
   });
 
 
+
+  it("enforces a single linear immutable supplier-offer revision chain", async () => {
+    const suffix=randomUUID();
+    const supplierId="offer-revision-supplier-"+suffix;
+    const productId="offer-revision-product-"+suffix;
+    const rootId="offer-revision-root-"+suffix;
+    const firstRevisionId="offer-revision-first-"+suffix;
+    const secondRevisionId="offer-revision-second-"+suffix;
+    const branchId="offer-revision-branch-"+suffix;
+    const insertOffer=async(input:{
+      id:string;sourceReference:string;rootId?:string;parentId?:string;revisionNumber?:number;reason?:string;
+    })=>pool!.query(
+      `INSERT INTO buildverse_market_offers
+        (id,supplier_id,product_id,source_type,source_reference,observed_at,price_minor,currency,
+         unit,tax_included,availability,delivery_region,verification_status,publication_status,
+         revision_root_offer_id,revision_of_offer_id,revision_number,revision_reason)
+       VALUES($1,$2,$3,'manual_quote',$4,now(),10000,'EUR','piece',true,'in_stock','DE-Hessen',
+         'unverified','draft',$5,$6,$7,$8)`,
+      [input.id,supplierId,productId,input.sourceReference,input.rootId??null,input.parentId??null,
+       input.revisionNumber??null,input.reason??null],
+    );
+    try {
+      await pool!.query(
+        "INSERT INTO buildverse_market_suppliers(id,legal_name,display_name,country_code,verification_status) VALUES($1,'Revision Supplier GmbH','Revision Supplier','DE','pending')",
+        [supplierId],
+      );
+      await pool!.query(
+        "INSERT INTO buildverse_market_products(id,manufacturer,name,category,declared_unit,publication_status) VALUES($1,'Revision Manufacturer','Revision Product','materials','piece','published')",
+        [productId],
+      );
+      await insertOffer({id:rootId,sourceReference:"revision-root:"+suffix});
+      await pool!.query("UPDATE buildverse_market_offers SET publication_status='withdrawn' WHERE id=$1",[rootId]);
+      await insertOffer({
+        id:firstRevisionId,sourceReference:"revision-first:"+suffix,rootId,parentId:rootId,
+        revisionNumber:2,reason:"Updated supplier price",
+      });
+      await pool!.query("UPDATE buildverse_market_offers SET publication_status='withdrawn' WHERE id=$1",[firstRevisionId]);
+      await insertOffer({
+        id:secondRevisionId,sourceReference:"revision-second:"+suffix,rootId,parentId:firstRevisionId,
+        revisionNumber:3,reason:"Updated delivery terms",
+      });
+      await expect(insertOffer({
+        id:branchId,sourceReference:"revision-branch:"+suffix,rootId,parentId:rootId,
+        revisionNumber:2,reason:"Attempted competing branch",
+      })).rejects.toThrow();
+      const lineage=await pool!.query<{
+        id:string;revision_root_offer_id:string;revision_of_offer_id:string|null;revision_number:number;
+      }>(
+        "SELECT id,revision_root_offer_id,revision_of_offer_id,revision_number FROM buildverse_market_offers WHERE supplier_id=$1 ORDER BY revision_number",
+        [supplierId],
+      );
+      expect(lineage.rows).toEqual([
+        {id:rootId,revision_root_offer_id:rootId,revision_of_offer_id:null,revision_number:1},
+        {id:firstRevisionId,revision_root_offer_id:rootId,revision_of_offer_id:rootId,revision_number:2},
+        {id:secondRevisionId,revision_root_offer_id:rootId,revision_of_offer_id:firstRevisionId,revision_number:3},
+      ]);
+      await expect(pool!.query(
+        "UPDATE buildverse_market_offers SET revision_of_offer_id=$2 WHERE id=$1",[secondRevisionId,rootId],
+      )).rejects.toThrow("lineage is immutable");
+    } finally {
+      await pool!.query("DELETE FROM buildverse_market_offers WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_market_products WHERE id=$1",[productId]);
+      await pool!.query("DELETE FROM buildverse_market_suppliers WHERE id=$1",[supplierId]);
+    }
+  });
 
   it("requires exact independent legal evidence before a supplier can be marked verified", async () => {
     const suffix=randomUUID(),supplierId="legal-evidence-supplier-"+suffix;
