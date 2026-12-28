@@ -87,6 +87,22 @@ describe("SupplierWorkspace", () => {
     expect(JSON.parse(String(calls[1][1]?.body)).priceMinor).toBe(130000);
   });
 
+  it("creates a new immutable revision from the published supplier offer", async () => {
+    render(<SupplierWorkspace />);
+    await screen.findByText("Рабочее пространство поставщика");
+    fireEvent.click(await screen.findByRole("button", { name: "Создать новую редакцию" }));
+    fireEvent.change(screen.getByLabelText("Причина изменения"), { target: { value: "Обновление прайс-листа поставщика" } });
+    fireEvent.change(screen.getByLabelText("Новая цена в минимальных единицах"), { target: { value: "135000" } });
+    fireEvent.change(screen.getByLabelText("Источник / номер документа"), { target: { value: "quote-revision-2" } });
+    fireEvent.change(screen.getByLabelText("Новый срок действия"), { target: { value: "2099-01-10T10:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить новую редакцию" }));
+    await screen.findByText("Новая редакция сохранена отдельной записью. Предыдущая редакция и её условия не перезаписаны.");
+    const call=fetchMock.mock.calls.find(call=>String(call[0]).endsWith("/offers/offer-1/revisions"));
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual(expect.objectContaining({reason:"Обновление прайс-листа поставщика",priceMinor:135000,currency:"EUR",unit:"piece",sourceReference:"quote-revision-2"}));
+    expect(new Headers(call?.[1]?.headers).get("Idempotency-Key")).toBe("stable-key-1");
+  });
+
   it("reuses the same idempotency key when retrying a failed withdrawal", async () => {
     render(<SupplierWorkspace />);
     const withdraw = await screen.findByRole("button", { name: "Снять с публикации" });

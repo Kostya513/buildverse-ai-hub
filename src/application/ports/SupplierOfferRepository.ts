@@ -17,6 +17,10 @@ export interface SupplierOfferDraft {
   deliveryTerms: string | null;
   verificationStatus: "unverified" | "supplier_confirmed" | "transaction_verified";
   publicationStatus: "draft" | "published" | "withdrawn";
+  revisionRootOfferId?: string;
+  revisionOfOfferId?: string | null;
+  revisionNumber?: number;
+  revisionReason?: string | null;
 }
 
 export interface AuthorizedSupplierSummary { id:string; legalName:string; displayName:string; }

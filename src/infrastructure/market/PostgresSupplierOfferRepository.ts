@@ -13,6 +13,10 @@ const mapOffer=(r:Row):SupplierOfferDraft=>({
   availability:r.availability as SupplierOfferDraft["availability"],leadTimeDays:r.lead_time_days==null?null:Number(r.lead_time_days),
   deliveryRegion:String(r.delivery_region),deliveryTerms:r.delivery_terms==null?null:String(r.delivery_terms),
   verificationStatus:r.verification_status as SupplierOfferDraft["verificationStatus"],publicationStatus:r.publication_status as SupplierOfferDraft["publicationStatus"],
+  revisionRootOfferId:r.revision_root_offer_id==null?undefined:String(r.revision_root_offer_id),
+  revisionOfOfferId:r.revision_of_offer_id==null?null:String(r.revision_of_offer_id),
+  revisionNumber:r.revision_number==null?undefined:Number(r.revision_number),
+  revisionReason:r.revision_reason==null?null:String(r.revision_reason),
 });
 
 /** Supplier-scoped draft offer storage; only independently verified offers can enter buyer discovery. */
