@@ -1266,7 +1266,18 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       id: rfqId, ownerId, projectId, supplierId, currency: "EUR", status: "draft" as const,
       lines: [{ requirementId: `requirement-${suffix}`, elementGlobalId: "0abcdefghijklmnopqrstu",
         productId: `product-${suffix}`, offerId: `offer-${suffix}`, quantity: 2,
-        unit: "piece", unitPriceMinor: 1250, currency: "EUR", supplierId }],
+        unit: "piece", unitPriceMinor: 1250, currency: "EUR", supplierId,
+        offerSnapshot: {
+          offerId: `offer-${suffix}`, revisionRootOfferId: `offer-root-${suffix}`, revisionNumber: 3,
+          supplierId, productId: `product-${suffix}`, sourceType: "supplier_portal",
+          sourceReference: `supplier-offer:${suffix}`, observedAt: now,
+          validUntil: new Date(Date.parse(now) + 86_400_000).toISOString(),
+          priceMinor: 1250, currency: "EUR", unit: "piece", taxRatePercent: 19,
+          taxIncluded: true, availability: "in_stock", leadTimeDays: 5,
+          deliveryRegion: "DE-Hessen", deliveryTerms: "DAP",
+          verificationStatus: "verified", evidenceUri: null,
+          evidenceDocumentId: null, evidenceSha256: null,
+        } }],
       createdAt: now, createdBy: ownerId, sentAt: null, notes: "",
     };
     try {
@@ -1303,6 +1314,19 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await expect(repository.enqueue({ ...command, requestedBy: outsiderId }))
         .rejects.toThrow("Forbidden: active project editor membership required");
 
+      // A later supplier-offer revision must not rewrite an already queued RFQ snapshot.
+      const revisedRfq = {
+        ...rfq,
+        lines: rfq.lines.map((line) => ({
+          ...line, unitPriceMinor: 1499, offerSnapshot: {
+            ...line.offerSnapshot!, revisionNumber: 4, priceMinor: 1499,
+            deliveryTerms: "CPT", leadTimeDays: 8,
+          },
+        })),
+      };
+      await pool!.query("UPDATE buildverse_procurement_requests SET request_json=$2::jsonb WHERE id=$1",
+        [rfqId, JSON.stringify(revisedRfq)]);
+
       const rollbackDispatchId = `dispatch-rollback-${suffix}`;
       const rollbackRfqId = `rfq-rollback-${suffix}`;
       const rollbackRfq = { ...rfq, id: rollbackRfqId };
@@ -1335,7 +1359,20 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "SELECT state,rfq_snapshot FROM buildverse_procurement_dispatch_outbox WHERE dispatch_id=$1", [dispatchId]);
       expect(persisted.rows).toHaveLength(1);
       expect(persisted.rows[0].state).toBe("queued");
-      expect(typeof persisted.rows[0].rfq_snapshot === "string" ? JSON.parse(persisted.rows[0].rfq_snapshot) : persisted.rows[0].rfq_snapshot).toEqual(rfq);
+      const persistedSnapshot = typeof persisted.rows[0].rfq_snapshot === "string"
+        ? JSON.parse(persisted.rows[0].rfq_snapshot) : persisted.rows[0].rfq_snapshot;
+      expect(persistedSnapshot).toEqual(rfq);
+      expect(persistedSnapshot.lines[0].offerSnapshot).toMatchObject({
+        revisionRootOfferId: `offer-root-${suffix}`, revisionNumber: 3,
+        priceMinor: 1250, taxRatePercent: 19, taxIncluded: true,
+        leadTimeDays: 5, deliveryRegion: "DE-Hessen", deliveryTerms: "DAP",
+      });
+      const currentRfq = await pool!.query<{ request_json: Record<string, unknown> }>(
+        "SELECT request_json FROM buildverse_procurement_requests WHERE id=$1", [rfqId]);
+      const currentSnapshot = typeof currentRfq.rows[0].request_json === "string"
+        ? JSON.parse(currentRfq.rows[0].request_json) : currentRfq.rows[0].request_json;
+      expect(currentSnapshot).toEqual(revisedRfq);
+      expect(persistedSnapshot).not.toEqual(currentSnapshot);
 
       const worker = new PostgresProcurementDispatchWorkerRepository(pool!);
       const leaseExpiresAt = new Date(Date.parse(acceptedAt) + 60_000).toISOString();
