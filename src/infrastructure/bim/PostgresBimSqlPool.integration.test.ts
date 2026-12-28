@@ -74,6 +74,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261228_040_supplier_offer_confirmation_evidence.sql",
     "20261228_041_supplier_offer_publication.sql",
     "20261228_042_supplier_offer_withdrawal_audit.sql",
+    "20261228_043_supplier_offer_revision_lineage.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -190,6 +191,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261228_040_supplier_offer_confirmation_evidence",
       "20261228_041_supplier_offer_publication",
       "20261228_042_supplier_offer_withdrawal_audit",
+      "20261228_043_supplier_offer_revision_lineage",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
     await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(41);
