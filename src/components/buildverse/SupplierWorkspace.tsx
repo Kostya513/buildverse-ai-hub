@@ -52,13 +52,13 @@ const SupplierWorkspace=()=>{
   try{await request("/api/v1/market/suppliers/"+encodeURIComponent(supplierId)+"/offers",{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()},body:JSON.stringify({productId:productId,sourceType:"manual_quote",sourceReference:sourceReference.trim(),validUntil:new Date(validUntil).toISOString(),priceMinor:price,currency:currency.toUpperCase(),unit:unit.trim(),taxRatePercent:taxRate===""?null:Number(taxRate),taxIncluded:taxIncluded,availability:availability,leadTimeDays:leadTimeDays===""?null:Number(leadTimeDays),deliveryRegion:deliveryRegion.trim(),deliveryTerms:null})});await refresh(supplierId);setSourceReference("");setPriceMinor("");setNotice("Черновик сохранён на сервере. Он ещё не подтверждён и не опубликован.")}
   catch(cause){showError(cause)}finally{setBusy(null)}
  };
- const act=async(offer:Offer,action:"confirm"|"publish")=>{
+ const act=async(offer:Offer,action:"confirm"|"publish"|"withdraw")=>{
   if(busy)return;setBusy(offer.id+":"+action);setError(null);setNotice(null);
-  try{await request("/api/v1/market/suppliers/"+encodeURIComponent(supplierId)+"/offers/"+encodeURIComponent(offer.id)+"/"+action,{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()},body:"{}"});await refresh(supplierId);setNotice(action==="confirm"?"Подтверждение поставщика сохранено. Публикация ещё не выполнена.":"Предложение опубликовано после серверной проверки.")}
+  try{await request("/api/v1/market/suppliers/"+encodeURIComponent(supplierId)+"/offers/"+encodeURIComponent(offer.id)+"/"+action,{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()},body:"{}"});await refresh(supplierId);setNotice(action==="confirm"?"Подтверждение поставщика сохранено. Публикация ещё не выполнена.":action==="publish"?"Предложение опубликовано после серверной проверки.":"Предложение снято с публикации.")}
   catch(cause){showError(cause)}finally{setBusy(null)}
  };
  return <section className="glass-card rounded-2xl p-4 space-y-3" aria-labelledby="supplier-workspace-title">
-  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 id="supplier-workspace-title" className="text-sm font-bold text-foreground">Рабочее пространство поставщика</h3><p className="text-xs text-muted-foreground">Управление собственными предложениями в едином маркетплейсе.</p></div><span className="text-xs text-muted-foreground">{offers.length} черновиков</span></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 id="supplier-workspace-title" className="text-sm font-bold text-foreground">Рабочее пространство поставщика</h3><p className="text-xs text-muted-foreground">Управление собственными предложениями в едином маркетплейсе.</p></div><span className="text-xs text-muted-foreground">{offers.filter(x=>x.publicationStatus==="draft").length} черновиков · {offers.filter(x=>x.publicationStatus==="published").length} опубликовано · {offers.filter(x=>x.publicationStatus==="withdrawn").length} снято</span></div>
   {loading&&<p role="status" className="text-xs text-muted-foreground">Загружаем компании и предложения…</p>}
   {!loading&&suppliers.length===0&&!error&&<p className="text-xs text-muted-foreground">Для учётной записи нет компаний с действующими коммерческими полномочиями.</p>}
   {suppliers.length>0&&<div className="space-y-3">
@@ -81,13 +81,13 @@ const SupplierWorkspace=()=>{
     <p className="text-[11px] text-muted-foreground">Цена задаётся в минимальных единицах валюты. Создание черновика не подтверждает подлинность источника и не публикует предложение.</p>
     <button className={buttonClass} type="submit" disabled={busy!==null||!entries.some(x=>x.productId===productId&&x.catalogueStatus==="published")}>{busy==="create"?"Сохраняем…":"Сохранить черновик"}</button>
    </form>
-   <div className="space-y-2"><h4 className="text-xs font-semibold text-foreground">Предложения поставщика</h4>{offers.length===0&&<p className="text-xs text-muted-foreground">Черновиков пока нет.</p>}
+   <div className="space-y-2"><h4 className="text-xs font-semibold text-foreground">Предложения поставщика</h4>{offers.length===0&&<p className="text-xs text-muted-foreground">Предложений пока нет.</p>}
     {offers.map(offer=><article key={offer.id} className="rounded-xl border border-white/10 p-3 space-y-2">
      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground">Товар {offer.productId} · {offer.priceMinor} {offer.currency}/{offer.unit}</p><span className="text-[11px] text-muted-foreground">{offer.publicationStatus} · {offer.verificationStatus}</span></div>
      <p className="text-[11px] text-muted-foreground">Наличие: {offer.availability} · регион: {offer.deliveryRegion} · действует до {new Date(offer.validUntil).toLocaleString()}</p>
      {offer.verificationStatus==="unverified"&&<button type="button" className={buttonClass} disabled={busy!==null} onClick={()=>void act(offer,"confirm")}>{busy===offer.id+":confirm"?"Подтверждаем…":"Подтвердить условия поставщиком"}</button>}
      {offer.verificationStatus==="supplier_confirmed"&&offer.publicationStatus==="draft"&&<button type="button" className={buttonClass} disabled={busy!==null} onClick={()=>void act(offer,"publish")}>{busy===offer.id+":publish"?"Публикуем…":"Опубликовать предложение"}</button>}
-     {offer.publicationStatus==="published"&&<p className="text-xs text-emerald-300">Опубликовано в общем маркетплейсе.</p>}
+     {offer.publicationStatus==="published"&&<><p className="text-xs text-emerald-300">Опубликовано в общем маркетплейсе.</p><button type="button" className={buttonClass} disabled={busy!==null} onClick={()=>void act(offer,"withdraw")}>{busy===offer.id+":withdraw"?"Снимаем…":"Снять с публикации"}</button></>}{offer.publicationStatus==="withdrawn"&&<p className="text-xs text-muted-foreground">Снято с публикации. Запись сохранена в истории.</p>}
     </article>)}
    </div>
   </div>}

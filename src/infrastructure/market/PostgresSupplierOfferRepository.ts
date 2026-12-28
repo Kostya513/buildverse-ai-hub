@@ -235,6 +235,30 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
     }finally{client.release()}
   }
 
+  async withdrawPublished(input:{supplierId:string;offerId:string;actorUserId:string;idempotencyKey:string;payloadSha256:string;now:string}):Promise<{offer:SupplierOfferDraft;replayed:boolean}>{
+    for(const [value,label] of [[input.supplierId,"Supplier id"],[input.offerId,"Offer id"],[input.actorUserId,"Actor"],[input.idempotencyKey,"Idempotency key"]] as const){if(!value.trim())throw new Error(label+" is required");}
+    if(input.idempotencyKey.length>128||!/^[a-f0-9]{64}$/.test(input.payloadSha256))throw new Error("Supplier offer withdrawal idempotency metadata is invalid");
+    const now=new Date(input.now);if(!Number.isFinite(now.getTime()))throw new Error("Supplier offer withdrawal time is invalid");
+    const client=await this.pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["supplier-offer-withdraw:"+input.supplierId+":"+input.actorUserId+":"+input.idempotencyKey]);
+      await this.assertPermission(client,input.supplierId,input.actorUserId,now);
+      const replay=await client.query<Row>("SELECT offer_id,action,payload_sha256 FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 AND actor_user_id=$2 AND idempotency_key=$3 FOR UPDATE",[input.supplierId,input.actorUserId,input.idempotencyKey]);
+      if(replay.rows[0]){
+        if(String(replay.rows[0].action)!=="supplier.offer.withdrawn"||String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Supplier offer withdrawal idempotency conflict");
+        const saved=await client.query<Row>("SELECT * FROM buildverse_market_offers WHERE id=$1 AND supplier_id=$2",[String(replay.rows[0].offer_id),input.supplierId]);
+        if(!saved.rows[0])throw new Error("Supplier offer withdrawal replay has no offer");
+        await client.query("COMMIT");return {offer:mapOffer(saved.rows[0]),replayed:true};
+      }
+      const current=await client.query<Row>("SELECT * FROM buildverse_market_offers WHERE id=$1 AND supplier_id=$2 AND publication_status='published' FOR UPDATE",[input.offerId,input.supplierId]);
+      if(!current.rows[0])throw new Error("Supplier offer withdrawal conflict: published offer not found");
+      const updated=await client.query<Row>("UPDATE buildverse_market_offers SET publication_status='withdrawn',updated_at=$3 WHERE id=$1 AND supplier_id=$2 AND publication_status='published' RETURNING *",[input.offerId,input.supplierId,now]);
+      if(updated.rowCount!==1||!updated.rows[0])throw new Error("Supplier offer withdrawal conflict");
+      await client.query("INSERT INTO buildverse_supplier_offer_audit_events (supplier_id,offer_id,actor_user_id,action,details,idempotency_key,payload_sha256,occurred_at) VALUES($1,$2,$3,'supplier.offer.withdrawn',$4::jsonb,$5,$6,$7)",[input.supplierId,input.offerId,input.actorUserId,JSON.stringify({previousStatus:"published",publicationStatus:"withdrawn"}),input.idempotencyKey,input.payloadSha256,now]);
+      await client.query("COMMIT");return {offer:mapOffer(updated.rows[0]),replayed:false};
+    }catch(error){try{await client.query("ROLLBACK")}catch(rollbackError){void rollbackError}if(error&&typeof error==="object"&&"code"in error&&error.code==="23505")throw new Error("Supplier offer withdrawal conflict");throw error;}finally{client.release()}
+  }
   async createDraft(input:Parameters<SupplierOfferRepository["createDraft"]>[0]):Promise<{offer:SupplierOfferDraft;replayed:boolean}>{
     for(const [value,label] of [[input.supplierId,"Supplier id"],[input.productId,"Product id"],[input.actorUserId,"Actor"],[input.idempotencyKey,"Idempotency key"],[input.sourceReference,"Source reference"],[input.deliveryRegion,"Delivery region"],[input.currency,"Currency"],[input.unit,"Unit"]] as const){
       if(!value.trim())throw new Error(label+" is required");

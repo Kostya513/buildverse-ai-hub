@@ -33,7 +33,7 @@ export const createSupplierOfferRequestHandler=(options:{
     try{return json(await options.repository.listAuthorizedSuppliers(identity.ownerId));}
     catch{return json({code:"SUPPLIER_LIST_FAILED"},500);}
   }
-  const match=url.pathname.match(/^\/api\/v1\/market\/suppliers\/([^/]+)\/offers(?:\/([^/]+)\/(confirm|publish))?$/);
+  const match=url.pathname.match(/^\/api\/v1\/market\/suppliers\/([^/]+)\/offers(?:\/([^/]+)\/(confirm|publish|withdraw))?$/);
   if(!match)return json({code:"SUPPLIER_OFFER_ROUTE_NOT_FOUND"},404);
   const supplierId=decodeURIComponent(match[1]);
   const offerId=match[2]?decodeURIComponent(match[2]):null;
@@ -51,11 +51,11 @@ export const createSupplierOfferRequestHandler=(options:{
       let body:unknown;try{body=await request.json()}catch{return json({code:"SUPPLIER_OFFER_CONFIRMATION_INVALID"},400)}
       const parsed=z.object({}).strict().safeParse(body);
       if(!parsed.success)return json({code:"SUPPLIER_OFFER_CONFIRMATION_INVALID"},400);
-      const operation=action==="publish"?"supplier.offer.published":"supplier.offer.supplier_confirmed";
+      const operation=action==="publish"?"supplier.offer.published":action==="withdraw"?"supplier.offer.withdrawn":"supplier.offer.supplier_confirmed";
       const canonical={supplierId,offerId,action:operation};
       const payloadSha256=createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
       const input={supplierId,offerId,actorUserId:identity.ownerId,idempotencyKey,payloadSha256,now:(options.now??(()=>new Date()))().toISOString()};
-      const result=action==="publish"?await options.repository.publishDraft(input):await options.repository.confirmDraft(input);
+      const result=action==="publish"?await options.repository.publishDraft(input):action==="withdraw"?await options.repository.withdrawPublished(input):await options.repository.confirmDraft(input);
       return json(result,200);
     }
     if(request.method!=="POST")return json({code:"METHOD_NOT_ALLOWED"},405);
