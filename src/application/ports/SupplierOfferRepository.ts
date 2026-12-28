@@ -23,7 +23,7 @@ export interface AuthorizedSupplierSummary { id:string; legalName:string; displa
 
 export interface SupplierOfferRepository {
   listAuthorizedSuppliers(actorUserId:string):Promise<AuthorizedSupplierSummary[]>;
-  listDrafts(supplierId: string, actorUserId: string): Promise<SupplierOfferDraft[]>;
+  listOffers(supplierId: string, actorUserId: string): Promise<SupplierOfferDraft[]>;
   publishDraft(input: { supplierId:string; offerId:string; actorUserId:string; idempotencyKey:string; payloadSha256:string; now:string }): Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
   confirmDraft(input: { supplierId:string; offerId:string; actorUserId:string; idempotencyKey:string; payloadSha256:string; now:string }): Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
   createDraft(input: {

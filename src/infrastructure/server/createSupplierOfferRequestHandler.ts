@@ -42,7 +42,7 @@ export const createSupplierOfferRequestHandler=(options:{
   const identity=await options.authenticator.authenticate(request,write?"write":"read");
   if(!identity?.ownerId)return json({code:"UNAUTHENTICATED"},401);
   try{
-    if(request.method==="GET"){if(offerId)return json({code:"METHOD_NOT_ALLOWED"},405);return json(await options.repository.listDrafts(supplierId,identity.ownerId));}
+    if(request.method==="GET"){if(offerId)return json({code:"METHOD_NOT_ALLOWED"},405);return json(await options.repository.listOffers(supplierId,identity.ownerId));}
     if(offerId){
       if(request.method!=="POST")return json({code:"METHOD_NOT_ALLOWED"},405);
       if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);

@@ -62,7 +62,7 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
       return rows.rows.map(row=>({id:String(row.id),legalName:String(row.legal_name),displayName:String(row.display_name)}));
     }finally{client.release()}
   }
-  async listDrafts(supplierId:string,actorUserId:string):Promise<SupplierOfferDraft[]>{
+  async listOffers(supplierId:string,actorUserId:string):Promise<SupplierOfferDraft[]>{
     if(!supplierId.trim()||!actorUserId.trim())throw new Error("Supplier and actor are required");
     const client=await this.pool.connect();
     try{
@@ -73,7 +73,7 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
           JOIN buildverse_supplier_catalogue_entries e
             ON e.supplier_id=o.supplier_id AND e.product_id=o.product_id AND e.catalogue_status='published'
           JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published'
-          WHERE o.supplier_id=$1 AND o.publication_status='draft'
+          WHERE o.supplier_id=$1
           ORDER BY o.updated_at DESC,o.id`,
         [supplierId],
       );
