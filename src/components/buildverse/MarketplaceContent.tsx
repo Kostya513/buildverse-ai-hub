@@ -13,6 +13,7 @@ import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
 import { HttpBimMarketDecisionRepository, BimMarketDecisionApiError, type PurchaseOrderDeliveryRouteOption, type PurchaseOrderDispatchSummary } from "@/infrastructure/http/HttpBimMarketDecisionRepository";
 import type { SupplierQuoteAssessmentRecord } from "@/application/ports/SupplierQuoteRepository";
 import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
+import SupplierWorkspace from "@/components/buildverse/SupplierWorkspace";
 
 const availabilityLabel: Record<MarketOffer["availability"], string> = {
   in_stock: "В наличии", limited: "Остаток ограничен", on_order: "Под заказ",
@@ -355,6 +356,7 @@ const MarketplaceContent = () => {
   const supplierById = new Map(suppliers.map((supplier) => [supplier.id, supplier]));
   return (
     <div className="space-y-4 animate-fade-in">
+      <SupplierWorkspace />
       <section className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold text-foreground">Согласованные заказы проекта</h3><span className="text-xs text-muted-foreground">{purchaseOrders.length}</span></div>
         <p className="text-xs text-muted-foreground">Это внутренние утверждения заказов. Они ещё не отправлены поставщикам и не означают принятие заказа, оплату или поставку.</p>
