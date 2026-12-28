@@ -41,10 +41,42 @@ export const createSupplierOfferRequestHandler=(options:{
     let payload:unknown;try{payload=await request.json()}catch{return json({code:"SUPPLIER_OFFER_INVALID"},400)}
     const parsed=offerSchema.safeParse(payload);
     if(!parsed.success)return json({code:"SUPPLIER_OFFER_INVALID"},400);
-    const canonical={supplierId,...parsed.data,deliveryTerms:parsed.data.deliveryTerms??null};
+    const data=parsed.data;
+    const canonical={
+      supplierId,
+      productId:data.productId,
+      sourceType:data.sourceType,
+      sourceReference:data.sourceReference,
+      validUntil:data.validUntil,
+      priceMinor:data.priceMinor,
+      currency:data.currency,
+      unit:data.unit,
+      taxRatePercent:data.taxRatePercent,
+      taxIncluded:data.taxIncluded,
+      availability:data.availability,
+      leadTimeDays:data.leadTimeDays,
+      deliveryRegion:data.deliveryRegion,
+      deliveryTerms:data.deliveryTerms??null,
+    };
     const payloadSha256=createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
     const result=await options.repository.createDraft({
-      ...canonical,actorUserId:identity.ownerId,idempotencyKey,payloadSha256,
+      supplierId:canonical.supplierId,
+      productId:canonical.productId,
+      sourceType:canonical.sourceType,
+      sourceReference:canonical.sourceReference,
+      validUntil:canonical.validUntil,
+      priceMinor:canonical.priceMinor,
+      currency:canonical.currency,
+      unit:canonical.unit,
+      taxRatePercent:canonical.taxRatePercent,
+      taxIncluded:canonical.taxIncluded,
+      availability:canonical.availability,
+      leadTimeDays:canonical.leadTimeDays,
+      deliveryRegion:canonical.deliveryRegion,
+      deliveryTerms:canonical.deliveryTerms,
+      actorUserId:identity.ownerId,
+      idempotencyKey,
+      payloadSha256,
       now:(options.now??(()=>new Date()))().toISOString(),
     });
     return json(result,result.replayed?200:201);
