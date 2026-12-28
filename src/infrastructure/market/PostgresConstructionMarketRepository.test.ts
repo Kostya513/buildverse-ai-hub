@@ -10,7 +10,7 @@ const makePool = (query: (sql:string, values?:readonly unknown[])=>Promise<{rows
 describe("PostgresConstructionMarketRepository", () => {
   it("returns only published offers from verified suppliers and excludes expired offers", async () => {
     const query=vi.fn(async (sql:string, _values?:readonly unknown[]) => sql.includes("SELECT o.*") ? { rows:[{
-      id:"offer-1",supplier_id:"supplier-1",product_id:"product-1",product_declared_unit:"piece",source_type:"supplier_feed",
+      id:"offer-1",revision_root_offer_id:"offer-root-1",revision_number:3,supplier_id:"supplier-1",product_id:"product-1",product_declared_unit:"piece",
       source_reference:"feed:offer-1",observed_at:"2026-12-20T10:00:00.000Z",valid_until:"2026-12-21T10:00:00.000Z",
       price_minor:"12500",currency:"EUR",unit:"piece",tax_rate_percent:"19",tax_included:true,
       availability:"in_stock",lead_time_days:2,delivery_region:"DE-HE",delivery_terms:"DAP",
@@ -20,7 +20,7 @@ describe("PostgresConstructionMarketRepository", () => {
     const repository=new PostgresConstructionMarketRepository(pool,()=>new Date("2026-12-20T12:00:00.000Z"));
     const offers=await repository.listOffers("product-1","DE-HE");
     expect(offers).toHaveLength(1);
-    expect(offers[0]).toMatchObject({supplierId:"supplier-1",priceMinor:12500,currency:"EUR",taxRatePercent:19,availability:"in_stock"});
+    expect(offers[0]).toMatchObject({id:"offer-1",revisionRootOfferId:"offer-root-1",revisionNumber:3,supplierId:"supplier-1",priceMinor:12500,currency:"EUR",taxRatePercent:19,availability:"in_stock"});
     expect(query.mock.calls[0][0]).toContain("s.verification_status='verified'");
     expect(query.mock.calls[0][0]).toContain("s.legal_verification_valid_until>$3");
     expect(query.mock.calls[0][0]).toContain("v.revoked_at IS NULL");

@@ -34,7 +34,7 @@ const quote: SupplierQuote = {
 };
 
 describe("supplier quote assessment", () => {
-  it("keeps an exact quote in human review when tax and delivery terms are not specified by the RFQ", () => {
+  it("keeps an exact quote in human review until tax and delivery terms are approved", () => {
     expect(assessSupplierQuote(quote, rfq, "2026-12-19T11:00:00.000Z")).toMatchObject({
       status: "review_required", blockers: [],
       lines: [{ status: "review_required", priceDeltaMinor: 0 }],
