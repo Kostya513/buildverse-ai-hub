@@ -2218,7 +2218,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(confirmation.rows[0].offer_snapshot).toMatchObject({offerId:offerA.offer.id,supplierId,productId,priceMinor:"125000",currency:"EUR"});
       expect(confirmation.rows[0].representative_user_id).toBe(userId);
       await expect(pool!.query("UPDATE buildverse_supplier_offer_confirmations SET snapshot_sha256=$2 WHERE offer_id=$1",[offerA.offer.id,"0".repeat(64)])).rejects.toThrow("immutable");
-      await expect(pool!.query("UPDATE buildverse_market_offers SET price_minor=price_minor+1 WHERE id=$1",[offerA.offer.id])).rejects.toThrow("immutable");
+      await expect(pool!.query("UPDATE buildverse_market_offers SET price_minor=price_minor+1 WHERE id=$1",[offerA.offer.id])).rejects.toThrow("snapshot does not match commercial offer");
       const offerDrafts=await offerRepository.listDrafts(supplierId,userId);
       expect(offerDrafts).toHaveLength(1);
       expect(offerDrafts[0]).toMatchObject({id:offerA.offer.id,unit:"piece",deliveryRegion:"DE-Hessen",verificationStatus:"supplier_confirmed"});
