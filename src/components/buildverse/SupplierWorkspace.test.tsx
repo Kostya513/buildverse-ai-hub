@@ -13,12 +13,13 @@ const publishedOffer = {
   availability: "in_stock", leadTimeDays: 3, deliveryRegion: "DE-Hessen", deliveryTerms: null,
   verificationStatus: "supplier_confirmed" as const, publicationStatus: "published" as const,
 };
+type TestOffer = Omit<typeof publishedOffer, "verificationStatus" | "publicationStatus"> & { verificationStatus: "supplier_confirmed" | "unverified"; publicationStatus: "published" | "draft" | "withdrawn" };
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 describe("SupplierWorkspace", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
-  let offers: typeof publishedOffer[];
+  let offers: TestOffer[];
   let uuid: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
