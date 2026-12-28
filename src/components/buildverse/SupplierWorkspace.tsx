@@ -27,8 +27,8 @@ const SupplierWorkspace=()=>{
  const [availability,setAvailability]=useState("in_stock");
  const [leadTimeDays,setLeadTimeDays]=useState("3");
  const [deliveryRegion,setDeliveryRegion]=useState("");
- const idempotencyKeys=useRef(new Map<string,string>());
- const getIdempotencyKey=(operation:string)=>{const existing=idempotencyKeys.current.get(operation);if(existing)return existing;const key=crypto.randomUUID();idempotencyKeys.current.set(operation,key);return key;};
+ const idempotencyKeys=useRef(new Map<string,{fingerprint:string;key:string}>());
+ const getIdempotencyKey=(operation:string,fingerprint:string)=>{const existing=idempotencyKeys.current.get(operation);if(existing?.fingerprint===fingerprint)return existing.key;const key=crypto.randomUUID();idempotencyKeys.current.set(operation,{fingerprint,key});return key;};
  const clearIdempotencyKey=(operation:string)=>{idempotencyKeys.current.delete(operation);};
  const publicationLabel=(status:Offer["publicationStatus"])=>status==="draft"?"Черновик":status==="published"?"Опубликовано":"Снято с публикации";
  const verificationLabel=(status:Offer["verificationStatus"])=>status==="unverified"?"Не подтверждено":status==="supplier_confirmed"?"Подтверждено поставщиком":"Независимо проверено";
@@ -54,12 +54,13 @@ const SupplierWorkspace=()=>{
   const price=Number(priceMinor);if(!Number.isSafeInteger(price)||price<0){setError("Цена должна быть целым числом в минимальных единицах валюты.");return}
   if(!sourceReference.trim()||!deliveryRegion.trim()||!validUntil){setError("Заполните источник, регион доставки и срок действия.");return}
   setBusy("create");setError(null);setNotice(null);
-  try{await request("/api/v1/market/suppliers/"+encodeURIComponent(supplierId)+"/offers",{method:"POST",headers:{"Idempotency-Key":getIdempotencyKey("create:"+supplierId)},body:JSON.stringify({productId:productId,sourceType:"manual_quote",sourceReference:sourceReference.trim(),validUntil:new Date(validUntil).toISOString(),priceMinor:price,currency:currency.toUpperCase(),unit:unit.trim(),taxRatePercent:taxRate===""?null:Number(taxRate),taxIncluded:taxIncluded,availability:availability,leadTimeDays:leadTimeDays===""?null:Number(leadTimeDays),deliveryRegion:deliveryRegion.trim(),deliveryTerms:null})});await refresh(supplierId);clearIdempotencyKey("create:"+supplierId);setSourceReference("");setPriceMinor("");setNotice("Черновик сохранён на сервере. Он ещё не подтверждён и не опубликован.")}
+  const payload={productId:productId,sourceType:"manual_quote",sourceReference:sourceReference.trim(),validUntil:new Date(validUntil).toISOString(),priceMinor:price,currency:currency.toUpperCase(),unit:unit.trim(),taxRatePercent:taxRate===""?null:Number(taxRate),taxIncluded:taxIncluded,availability:availability,leadTimeDays:leadTimeDays===""?null:Number(leadTimeDays),deliveryRegion:deliveryRegion.trim(),deliveryTerms:null};const body=JSON.stringify(payload);
+  try{await request("/api/v1/market/suppliers/"+encodeURIComponent(supplierId)+"/offers",{method:"POST",headers:{"Idempotency-Key":getIdempotencyKey("create:"+supplierId,body)},body});await refresh(supplierId);clearIdempotencyKey("create:"+supplierId);setSourceReference("");setPriceMinor("");setNotice("Черновик сохранён на сервере. Он ещё не подтверждён и не опубликован.")}
   catch(cause){showError(cause)}finally{setBusy(null)}
  };
  const act=async(offer:Offer,action:"confirm"|"publish"|"withdraw")=>{
   if(busy)return;setBusy(offer.id+":"+action);setError(null);setNotice(null);
-  try{await request("/api/v1/market/suppliers/"+encodeURIComponent(supplierId)+"/offers/"+encodeURIComponent(offer.id)+"/"+action,{method:"POST",headers:{"Idempotency-Key":getIdempotencyKey(supplierId+":"+offer.id+":"+action)},body:"{}"});await refresh(supplierId);clearIdempotencyKey(supplierId+":"+offer.id+":"+action);setNotice(action==="confirm"?"Подтверждение поставщика сохранено. Публикация ещё не выполнена.":action==="publish"?"Предложение опубликовано после серверной проверки.":"Предложение снято с публикации.")}
+  try{await request("/api/v1/market/suppliers/"+encodeURIComponent(supplierId)+"/offers/"+encodeURIComponent(offer.id)+"/"+action,{method:"POST",headers:{"Idempotency-Key":getIdempotencyKey(supplierId+":"+offer.id+":"+action,"{}")},body:"{}"});await refresh(supplierId);clearIdempotencyKey(supplierId+":"+offer.id+":"+action);setNotice(action==="confirm"?"Подтверждение поставщика сохранено. Публикация ещё не выполнена.":action==="publish"?"Предложение опубликовано после серверной проверки.":"Предложение снято с публикации.")}
   catch(cause){showError(cause)}finally{setBusy(null)}
  };
  return <section className="glass-card rounded-2xl p-4 space-y-3" aria-labelledby="supplier-workspace-title">
