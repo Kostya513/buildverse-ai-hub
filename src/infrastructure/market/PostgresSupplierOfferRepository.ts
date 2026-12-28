@@ -126,7 +126,7 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
       await client.query(
         "INSERT INTO buildverse_supplier_offer_confirmations (confirmation_id,supplier_id,offer_id,representative_user_id,identity_verification_id,authority_id,supplier_legal_verification_id,confirmation_method,offer_snapshot,snapshot_sha256,confirmed_at,valid_until) "+
         "VALUES($1,$2,$3,$4,$5,$6,$7,'authorized_supplier_representative_attestation',$8::jsonb,$9,$10,$11)",
-        [confirmationId,input.supplierId,input.offerId,input.actorUserId,String(permission.rows[0].identity_verification_id),String(permission.rows[0].authority_id),String(permission.rows[0].supplier_legal_verification_id),snapshotJson,snapshotSha256,now,confirmationValidUntil],
+        [confirmationId,input.supplierId,input.offerId,input.actorUserId,String(permission.rows[0].identity_verification_id),String(permission.rows[0].authority_id),String(permission.rows[0].supplier_legal_verification_id),snapshot,snapshotSha256,now,confirmationValidUntil],
       );
       const updated=await client.query<Row>(
         "UPDATE buildverse_market_offers SET verification_status='supplier_confirmed',evidence_document_id=$3,evidence_sha256=$4,updated_at=$5 "+
