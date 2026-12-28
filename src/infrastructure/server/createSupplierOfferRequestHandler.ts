@@ -46,7 +46,14 @@ export const createSupplierOfferRequestHandler=(options:{
       const data=parsed.data,supplierId=decodeURIComponent(revisionMatch[1]),predecessorOfferId=decodeURIComponent(revisionMatch[2]);
       const canonical={supplierId,predecessorOfferId,...data,deliveryTerms:data.deliveryTerms??null};
       const payloadSha256=createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
-      const result=await options.repository.createRevision({...canonical,actorUserId:identity.ownerId,idempotencyKey,payloadSha256,now:(options.now??(()=>new Date()))().toISOString()});
+      const result=await options.repository.createRevision({
+        supplierId:canonical.supplierId,predecessorOfferId:canonical.predecessorOfferId,
+        reason:data.reason,sourceType:data.sourceType,sourceReference:data.sourceReference,validUntil:data.validUntil,
+        priceMinor:data.priceMinor,currency:data.currency,unit:data.unit,taxRatePercent:data.taxRatePercent,
+        taxIncluded:data.taxIncluded,availability:data.availability,leadTimeDays:data.leadTimeDays,
+        deliveryRegion:data.deliveryRegion,deliveryTerms:data.deliveryTerms??null,
+        actorUserId:identity.ownerId,idempotencyKey,payloadSha256,now:(options.now??(()=>new Date()))().toISOString(),
+      });
       return json(result,result.replayed?200:201);
     }catch(error){
       const message=error instanceof Error?error.message:"";
