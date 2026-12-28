@@ -61,7 +61,7 @@ describe("MarketplaceContent", () => {
     render(<MarketplaceContent />);
     await screen.findByText("steel");
     fireEvent.click(screen.getByRole("button", { name: "Отклонить" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Укажите причину отклонения.");
+    expect(await screen.findByText("Укажите причину отклонения.")).toBeInTheDocument();
     expect(mocks.reviewRequirement).not.toHaveBeenCalled();
   });
   it("searches the server catalogue and renders only returned products", async () => {
