@@ -32,6 +32,14 @@ describe("SupplierWorkspace", () => {
       if (url.endsWith("/api/v1/market/my-suppliers")) return jsonResponse([supplier]);
       if (url.endsWith("/catalogue-entries")) return jsonResponse([entry]);
       if (url.endsWith("/offers") && method === "GET") return jsonResponse(offers);
+      if (url.endsWith("/offers/offer-1/revisions") && method === "POST") {
+        const payload = JSON.parse(String(init?.body));
+        const created = { ...publishedOffer, id: "offer-2", priceMinor: payload.priceMinor,
+          sourceReference: payload.sourceReference, verificationStatus: "unverified" as const,
+          publicationStatus: "draft" as const };
+        offers = [...offers, created];
+        return jsonResponse({ offer: created, replayed: false }, 201);
+      }
       if (url.endsWith("/offers/offer-1/withdraw") && method === "POST") {
         const calls = fetchMock.mock.calls.filter(call => String(call[0]).endsWith("/offers/offer-1/withdraw"));
         if (calls.length === 1) return jsonResponse({ code: "TEMPORARY_FAILURE" }, 503);
