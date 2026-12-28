@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { getCurrentCsrfToken } from "@/hooks/useAuth";
 
 type Supplier = { id:string; legalName:string; displayName:string };
@@ -6,6 +6,7 @@ type Entry = { entryId:string; supplierId:string; productId:string; supplierSku:
 type Offer = { id:string; supplierId:string; productId:string; sourceType:string; sourceReference:string; observedAt:string; validUntil:string; priceMinor:number; currency:string; unit:string; taxRatePercent:number|null; taxIncluded:boolean; availability:string; leadTimeDays:number|null; deliveryRegion:string; deliveryTerms:string|null; verificationStatus:"unverified"|"supplier_confirmed"|"transaction_verified"; publicationStatus:"draft"|"published"|"withdrawn" };
 const inputClass="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground";
 const buttonClass="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-semibold text-foreground disabled:opacity-50";
+const dateTimeLocal=(date:Date)=>{const local=new Date(date.getTime()-date.getTimezoneOffset()*60000);return local.toISOString().slice(0,16)};
 const SupplierWorkspace=()=>{
  const [suppliers,setSuppliers]=useState<Supplier[]>([]);
  const [supplierId,setSupplierId]=useState("");
@@ -17,7 +18,7 @@ const SupplierWorkspace=()=>{
  const [notice,setNotice]=useState<string|null>(null);
  const [productId,setProductId]=useState("");
  const [sourceReference,setSourceReference]=useState("");
- const [validUntil,setValidUntil]=useState(()=>new Date(Date.now()+7*86400000).toISOString().slice(0,16));
+ const [validUntil,setValidUntil]=useState(()=>dateTimeLocal(new Date(Date.now()+7*86400000)));
  const [priceMinor,setPriceMinor]=useState("");
  const [currency,setCurrency]=useState("EUR");
  const [unit,setUnit]=useState("piece");
@@ -26,7 +27,7 @@ const SupplierWorkspace=()=>{
  const [availability,setAvailability]=useState("in_stock");
  const [leadTimeDays,setLeadTimeDays]=useState("3");
  const [deliveryRegion,setDeliveryRegion]=useState("");
- const request=async<T,>(url:string,init:RequestInit={}):Promise<T>=>{
+ const request=useCallback(async<T,>(url:string,init:RequestInit={}):Promise<T>=>{
   const headers=new Headers(init.headers);headers.set("Accept","application/json");
   if(init.body)headers.set("Content-Type","application/json");
   if((init.method??"GET").toUpperCase()!=="GET"){
@@ -38,11 +39,11 @@ const SupplierWorkspace=()=>{
    throw Object.assign(new Error(payload.message??"Supplier API request failed"),{status:response.status,code:payload.code});
   }
   return response.status===204?undefined as T:await response.json() as T;
- };
- const showError=(cause:unknown)=>{const e=cause as {code?:string;status?:number};setError(e.code==="FORBIDDEN"?"Нет действующих полномочий для этой операции.":e.code==="SUPPLIER_CATALOGUE_PRODUCT_NOT_FOUND"?"Позиция не найдена или не опубликована в общем каталоге.":e.status===401?"Сессия завершена. Войдите снова.":"Операцию не удалось выполнить. Обновите данные и повторите попытку.");};
- const refresh=async(id:string)=>{const values=await Promise.all([request<Entry[]>("/api/v1/market/suppliers/"+encodeURIComponent(id)+"/catalogue-entries"),request<Offer[]>("/api/v1/market/suppliers/"+encodeURIComponent(id)+"/offers")]);setEntries(values[0]);setOffers(values[1]);setProductId(values[0].find(x=>x.catalogueStatus==="published")?.productId??"");};
- useEffect(()=>{let active=true;setLoading(true);void request<Supplier[]>("/api/v1/market/my-suppliers").then(items=>{if(active){setSuppliers(items);setSupplierId(items[0]?.id??"")}}).catch(cause=>{if(active)showError(cause)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[]);
- useEffect(()=>{let active=true;if(!supplierId){setEntries([]);setOffers([]);return()=>{active=false}};setLoading(true);setError(null);void refresh(supplierId).catch(cause=>{if(active)showError(cause)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[supplierId]);
+ },[]);
+ const showError=useCallback((cause:unknown)=>{const e=cause as {code?:string;status?:number};setError(e.code==="FORBIDDEN"?"Нет действующих полномочий для этой операции.":e.code==="SUPPLIER_CATALOGUE_PRODUCT_NOT_FOUND"?"Позиция не найдена или не опубликована в общем каталоге.":e.status===401?"Сессия завершена. Войдите снова.":"Операцию не удалось выполнить. Обновите данные и повторите попытку.");},[]);
+ const refresh=useCallback(async(id:string)=>{const values=await Promise.all([request<Entry[]>("/api/v1/market/suppliers/"+encodeURIComponent(id)+"/catalogue-entries"),request<Offer[]>("/api/v1/market/suppliers/"+encodeURIComponent(id)+"/offers")]);setEntries(values[0]);setOffers(values[1]);setProductId(values[0].find(x=>x.catalogueStatus==="published")?.productId??"");},[request]);
+ useEffect(()=>{let active=true;setLoading(true);void request<Supplier[]>("/api/v1/market/my-suppliers").then(items=>{if(active){setSuppliers(items);setSupplierId(items[0]?.id??"")}}).catch(cause=>{if(active)showError(cause)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[request,showError]);
+ useEffect(()=>{let active=true;if(!supplierId){setEntries([]);setOffers([]);return()=>{active=false}};setLoading(true);setError(null);void refresh(supplierId).catch(cause=>{if(active)showError(cause)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[supplierId,refresh,showError]);
  const createOffer=async(event:FormEvent<HTMLFormElement>)=>{
   event.preventDefault();if(!supplierId||!productId||busy)return;
   const price=Number(priceMinor);if(!Number.isSafeInteger(price)||price<0){setError("Цена должна быть целым числом в минимальных единицах валюты.");return}
