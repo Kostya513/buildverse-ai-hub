@@ -2325,11 +2325,54 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await expect(offerRepository.publishDraft(supplierOfferPublishInput)).resolves.toMatchObject({replayed:true,offer:{id:offerA.offer.id,publicationStatus:"published"}});
       await expect(pool!.query("UPDATE buildverse_market_offers SET publication_status='draft' WHERE id=$1",[offerA.offer.id])).rejects.toThrow("may only transition to withdrawn");
       await expect(pool!.query("UPDATE buildverse_market_offers SET publication_status='published' WHERE id=$1",[bypassOffer.offer.id])).rejects.toThrow("current confirmed commercial offer");
-      const withdrawalInput={supplierId,offerId:offerA.offer.id,actorUserId:userId,idempotencyKey:"supplier-offer-withdraw-"+suffix,payloadSha256:sha256(new TextEncoder().encode("supplier-offer-withdraw:"+offerA.offer.id)),now:new Date().toISOString()};
+
+      const revisionInput={
+        supplierId,predecessorOfferId:offerA.offer.id,reason:"Updated supplier price and delivery lead time",
+        sourceType:"manual_quote" as const,sourceReference:"supplier-quote-revision:"+suffix,
+        validUntil:new Date(Date.now()+3_600_000).toISOString(),priceMinor:130000,currency:"EUR",unit:"piece",
+        taxRatePercent:19,taxIncluded:true,availability:"limited" as const,leadTimeDays:5,
+        deliveryRegion:"DE-Hessen",deliveryTerms:"Revised delivery terms",
+        actorUserId:userId,idempotencyKey:"supplier-offer-revision-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("supplier-offer-revision:"+suffix)),now:new Date().toISOString(),
+      };
+      const [revisionA,revisionB]=await Promise.all([
+        offerRepository.createRevision(revisionInput),offerRepository.createRevision(revisionInput),
+      ]);
+      expect([revisionA.replayed,revisionB.replayed].sort()).toEqual([false,true]);
+      expect(revisionA.offer).toMatchObject({
+        supplierId,productId,priceMinor:130000,currency:"EUR",verificationStatus:"unverified",publicationStatus:"draft",
+      });
+      expect(revisionA.offer.id).not.toBe(offerA.offer.id);
+      const lineage=await pool!.query<{id:string;publication_status:string;revision_root_offer_id:string;revision_of_offer_id:string|null;revision_number:number}>(
+        "SELECT id,publication_status,revision_root_offer_id,revision_of_offer_id,revision_number FROM buildverse_market_offers WHERE id IN ($1,$2) ORDER BY revision_number",
+        [offerA.offer.id,revisionA.offer.id],
+      );
+      expect(lineage.rows).toEqual([
+        {id:offerA.offer.id,publication_status:"withdrawn",revision_root_offer_id:offerA.offer.id,revision_of_offer_id:null,revision_number:1},
+        {id:revisionA.offer.id,publication_status:"draft",revision_root_offer_id:offerA.offer.id,revision_of_offer_id:offerA.offer.id,revision_number:2},
+      ]);
+      await expect(offerRepository.createRevision({
+        ...revisionInput,reason:"Changed payload under the same key",
+        payloadSha256:sha256(new TextEncoder().encode("supplier-offer-revision-mismatch:"+suffix)),
+      })).rejects.toThrow("idempotency conflict");
+
+      const revisionConfirmationInput={supplierId,offerId:revisionA.offer.id,actorUserId:userId,
+        idempotencyKey:"supplier-offer-revision-confirm-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("supplier-offer-revision-confirm:"+revisionA.offer.id)),
+        now:new Date().toISOString()};
+      const confirmedRevision=await offerRepository.confirmDraft(revisionConfirmationInput);
+      expect(confirmedRevision.offer).toMatchObject({id:revisionA.offer.id,verificationStatus:"supplier_confirmed",publicationStatus:"draft"});
+      const revisionPublishInput={supplierId,offerId:revisionA.offer.id,actorUserId:userId,
+        idempotencyKey:"supplier-offer-revision-publish-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("supplier-offer-revision-publish:"+revisionA.offer.id)),
+        now:new Date().toISOString()};
+      const publishedRevision=await offerRepository.publishDraft(revisionPublishInput);
+      expect(publishedRevision.offer).toMatchObject({id:revisionA.offer.id,publicationStatus:"published"});
+      const withdrawalInput={supplierId,offerId:revisionA.offer.id,actorUserId:userId,idempotencyKey:"supplier-offer-withdraw-"+suffix,payloadSha256:sha256(new TextEncoder().encode("supplier-offer-withdraw:"+revisionA.offer.id)),now:new Date().toISOString()};
       const [withdrawA,withdrawB]=await Promise.all([offerRepository.withdrawPublished(withdrawalInput),offerRepository.withdrawPublished(withdrawalInput)]);
       expect([withdrawA.replayed,withdrawB.replayed].sort()).toEqual([false,true]);
-      expect(withdrawA.offer).toMatchObject({id:offerA.offer.id,publicationStatus:"withdrawn"});
-      await expect(offerRepository.withdrawPublished(withdrawalInput)).resolves.toMatchObject({replayed:true,offer:{id:offerA.offer.id,publicationStatus:"withdrawn"}});
+      expect(withdrawA.offer).toMatchObject({id:revisionA.offer.id,publicationStatus:"withdrawn"});
+      await expect(offerRepository.withdrawPublished(withdrawalInput)).resolves.toMatchObject({replayed:true,offer:{id:revisionA.offer.id,publicationStatus:"withdrawn"}});
 
       await expect(offerRepository.createDraft({...offerInput,idempotencyKey:"bad-unit-"+suffix,unit:"kg"}))
         .rejects.toThrow("canonical product unit");
@@ -2337,7 +2380,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "SELECT action,count(*)::text AS count FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 GROUP BY action ORDER BY action",
         [supplierId],
       );
-      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"2"},{action:"supplier.offer.published",count:"1"},{action:"supplier.offer.supplier_confirmed",count:"1"},{action:"supplier.offer.withdrawn",count:"1"}]);
+      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"2"},{action:"supplier.offer.published",count:"2"},{action:"supplier.offer.revision_created",count:"1"},{action:"supplier.offer.supplier_confirmed",count:"2"},{action:"supplier.offer.withdrawn",count:"2"}]);
 
       await pool!.query(
         "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
