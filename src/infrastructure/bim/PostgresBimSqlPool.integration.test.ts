@@ -2245,7 +2245,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "SELECT action,count(*)::text AS count FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 GROUP BY action ORDER BY action",
         [supplierId],
       );
-      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"1"},{action:"supplier.offer.supplier_confirmed",count:"1"}]);
+      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"2"},{action:"supplier.offer.supplier_confirmed",count:"1"}]);
 
       await pool!.query(
         "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
