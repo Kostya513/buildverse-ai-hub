@@ -33,7 +33,18 @@ describe("procurement request draft", () => {
   it("creates a supplier-specific RFQ draft without sending it", () => {
     expect(createProcurementRequestDraft(input)).toMatchObject({
       id: "rfq-1", supplierId: "supplier-1", currency: "EUR", status: "draft",
-      lines: [{ requirementId: "req-1", quantity: 10, unit: "m3", unitPriceMinor: 15000 }],
+      lines: [{
+        requirementId: "req-1", quantity: 10, unit: "m3", unitPriceMinor: 15000,
+        offerSnapshot: {
+          offerId: "offer-1", revisionRootOfferId: "offer-1", revisionNumber: 1,
+          supplierId: "supplier-1", productId: "product-1", sourceType: "manual_quote",
+          sourceReference: "quote-1", observedAt: "2026-12-18T10:00:00.000Z",
+          validUntil: "2026-12-31T23:59:59.000Z", priceMinor: 15000, currency: "EUR", unit: "m3",
+          taxRatePercent: 19, taxIncluded: false, availability: "in_stock", leadTimeDays: 2,
+          deliveryRegion: "DE-HE", deliveryTerms: null, verificationStatus: "transaction_verified",
+          evidenceUri: null, evidenceDocumentId: null, evidenceSha256: null,
+        },
+      }],
     });
   });
 

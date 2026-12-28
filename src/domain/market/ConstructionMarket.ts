@@ -60,6 +60,9 @@ export const validateProductCertificates = (certificates: ProductCertificate[]):
 
 export interface MarketOffer {
   id: string;
+  /** Immutable supplier offer lineage identity, populated from PostgreSQL revision columns. */
+  revisionRootOfferId?: string;
+  revisionNumber?: number;
   supplierId: string;
   productId: string;
   sourceType: MarketSourceType;

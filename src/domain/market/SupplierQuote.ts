@@ -183,10 +183,24 @@ export const assessSupplierQuote = (
     if (quoteLine.unitPriceMinor !== rfqLine.unitPriceMinor) {
       lineReasons.push("Quoted unit price differs from the RFQ estimate and requires review");
     }
-    // RFQ currently carries neither a tax basis nor a required delivery date.
-    // These supplier terms must therefore never be silently labelled compatible.
-    lineReasons.push("Supplier tax rate and tax-inclusion treatment require human review");
-    lineReasons.push("Supplier lead time requires human review against the project delivery schedule");
+    // The sent RFQ pins the exact commercial offer revision. Quote deviations from
+    // those terms are visible, but tax and schedule still require human approval.
+    const pinnedOffer = rfqLine.offerSnapshot;
+    if (!pinnedOffer) {
+      lineReasons.push("Legacy RFQ has no immutable offer terms snapshot; tax and delivery terms require human review");
+    } else {
+      if (quoteLine.taxRatePercent !== pinnedOffer.taxRatePercent ||
+          quoteLine.taxIncluded !== pinnedOffer.taxIncluded) {
+        lineReasons.push("Supplier tax treatment differs from the pinned offer revision and requires human review");
+      } else {
+        lineReasons.push("Supplier tax treatment must be verified against the contract and invoice");
+      }
+      if (quoteLine.leadTimeDays !== pinnedOffer.leadTimeDays) {
+        lineReasons.push("Supplier lead time differs from the pinned offer revision and requires human review");
+      } else {
+        lineReasons.push("Supplier lead time requires human review against the project delivery schedule");
+      }
+    }
     const priceDeltaMinor = quoteLine.unitPriceMinor - rfqLine.unitPriceMinor;
     lineAssessments.push({
       rfqLineId: rfqLine.id!, quoteLineId: quoteLine.id,

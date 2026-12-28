@@ -10,6 +10,15 @@ const rfq: SentProcurementRequest = {
     id: "rfq-line-1", requirementId: "requirement-1", elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK",
     productId: "product-1", offerId: "offer-1", supplierId: "supplier-1",
     quantity: 10, unit: "m3", unitPriceMinor: 15000, currency: "EUR",
+    offerSnapshot: {
+      offerId: "offer-1", revisionRootOfferId: "offer-1", revisionNumber: 1,
+      supplierId: "supplier-1", productId: "product-1", sourceType: "manual_quote",
+      sourceReference: "quote-1", observedAt: "2026-12-18T10:00:00.000Z",
+      validUntil: "2026-12-31T23:59:59.000Z", priceMinor: 15000, currency: "EUR", unit: "m3",
+      taxRatePercent: 19, taxIncluded: false, availability: "in_stock", leadTimeDays: 2,
+      deliveryRegion: "DE-HE", deliveryTerms: "DAP", verificationStatus: "transaction_verified",
+      evidenceUri: null, evidenceDocumentId: "evidence-1", evidenceSha256: "a".repeat(64),
+    },
   }],
 };
 const quote: SupplierQuote = {
@@ -58,11 +67,11 @@ describe("supplier quote assessment", () => {
     expect(result.blockers).toHaveLength(4);
   });
 
-  it("requires review for tax treatment and lead time because the RFQ has no corresponding terms", () => {
+  it("compares supplier tax and delivery terms with the exact pinned offer revision", () => {
     const result = assessSupplierQuote(quote, rfq, "2026-12-19T11:00:00.000Z");
     expect(result.status).toBe("review_required");
-    expect(result.lines[0].reasons).toContain("Supplier tax rate and tax-inclusion treatment require human review");
-    expect(result.lines[0].reasons).toContain("Supplier lead time requires human review against the project delivery schedule");
+    expect(result.lines[0].reasons).toContain("Supplier tax treatment must be verified against the contract and invoice");
+    expect(result.lines[0].reasons).toContain("Supplier lead time differs from the pinned offer revision and requires human review");
   });
 
   it("rejects a quote issued before the RFQ was sent", () => {

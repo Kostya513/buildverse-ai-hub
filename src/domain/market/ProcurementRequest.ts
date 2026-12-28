@@ -1,10 +1,37 @@
 import type { BimMaterialRequirement } from "./ConstructionMarket";
 import type { MarketMatch } from "./MarketMatching";
 
+export interface ProcurementOfferSnapshot {
+  offerId: string;
+  revisionRootOfferId: string;
+  revisionNumber: number;
+  supplierId: string;
+  productId: string;
+  sourceType: string;
+  sourceReference: string;
+  observedAt: string;
+  validUntil: string | null;
+  priceMinor: number;
+  currency: string;
+  unit: string;
+  taxRatePercent: number | null;
+  taxIncluded: boolean;
+  availability: string;
+  leadTimeDays: number | null;
+  deliveryRegion: string;
+  deliveryTerms: string | null;
+  verificationStatus: string;
+  evidenceUri: string | null;
+  evidenceDocumentId: string | null;
+  evidenceSha256: string | null;
+}
+
 export interface ProcurementRequestLine {
   id?: string;
   description?: string;
   estimatedSubtotalMinor?: number;
+  /** Immutable commercial terms copied from the exact selected offer revision. Optional only for legacy RFQs. */
+  offerSnapshot?: ProcurementOfferSnapshot;
   requirementId: string;
   elementGlobalId: string;
   productId: string;
@@ -106,6 +133,30 @@ export const createProcurementRequestDraft = (
       unitPriceMinor: match.offer.priceMinor,
       currency: match.offer.currency,
       supplierId: match.supplier.id,
+      offerSnapshot: {
+        offerId: match.offer.id,
+        revisionRootOfferId: match.offer.revisionRootOfferId ?? match.offer.id,
+        revisionNumber: match.offer.revisionNumber ?? 1,
+        supplierId: match.offer.supplierId,
+        productId: match.offer.productId,
+        sourceType: match.offer.sourceType,
+        sourceReference: match.offer.sourceReference,
+        observedAt: match.offer.observedAt,
+        validUntil: match.offer.validUntil,
+        priceMinor: match.offer.priceMinor,
+        currency: match.offer.currency,
+        unit: match.offer.unit,
+        taxRatePercent: match.offer.taxRatePercent,
+        taxIncluded: match.offer.taxIncluded,
+        availability: match.offer.availability,
+        leadTimeDays: match.offer.leadTimeDays,
+        deliveryRegion: match.offer.deliveryRegion,
+        deliveryTerms: match.offer.deliveryTerms ?? null,
+        verificationStatus: match.offer.verificationStatus,
+        evidenceUri: match.offer.evidenceUri ?? null,
+        evidenceDocumentId: match.offer.evidenceDocumentId ?? null,
+        evidenceSha256: match.offer.evidenceSha256 ?? null,
+      },
     });
   }
 
