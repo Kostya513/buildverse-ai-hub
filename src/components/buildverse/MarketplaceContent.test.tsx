@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MarketplaceContent from "./MarketplaceContent";
 const mocks = vi.hoisted(() => ({
   searchProducts: vi.fn(), listOffers: vi.fn(), listSuppliers: vi.fn(),
@@ -40,7 +40,10 @@ vi.mock("@/infrastructure/http/HttpConstructionMarketRepository", () => ({
   MarketApiError: class extends Error { status = 401; },
 }));
 describe("MarketplaceContent", () => {
-  afterEach(() => { mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listProcurementRequests.mockReset(); mocks.listSupplierQuotes.mockReset(); mocks.listPurchaseOrders.mockReset(); mocks.approveSupplierQuote.mockReset(); mocks.listPurchaseOrderDispatches.mockReset(); mocks.listPurchaseOrderDeliveryRoutes.mockReset(); mocks.dispatchPurchaseOrder.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.listProcurementRequests.mockResolvedValue([]); mocks.listSupplierQuotes.mockResolvedValue([]); mocks.listPurchaseOrders.mockResolvedValue([]); mocks.listPurchaseOrderDispatches.mockResolvedValue([]); mocks.listPurchaseOrderDeliveryRoutes.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); mocks.searchProducts.mockReset(); mocks.listOffers.mockReset(); mocks.listSuppliers.mockReset(); mocks.listRequirements.mockReset(); mocks.reviewRequirement.mockReset(); mocks.listAssignments.mockReset(); mocks.proposeAssignment.mockReset(); mocks.reviewAssignment.mockReset(); mocks.listAuditEvents.mockReset(); mocks.createRfqDraft.mockReset(); mocks.listProcurementRequests.mockReset(); mocks.listSupplierQuotes.mockReset(); mocks.listPurchaseOrders.mockReset(); mocks.approveSupplierQuote.mockReset(); mocks.listPurchaseOrderDispatches.mockReset(); mocks.listPurchaseOrderDeliveryRoutes.mockReset(); mocks.dispatchPurchaseOrder.mockReset(); mocks.listRequirements.mockResolvedValue([]); mocks.listAssignments.mockResolvedValue([]); mocks.listProcurementRequests.mockResolvedValue([]); mocks.listSupplierQuotes.mockResolvedValue([]); mocks.listPurchaseOrders.mockResolvedValue([]); mocks.listPurchaseOrderDispatches.mockResolvedValue([]); mocks.listPurchaseOrderDeliveryRoutes.mockResolvedValue([]); mocks.user = { id: "user-1" }; mocks.activeProjectId = "project-1"; });
   it("loads project BIM requirements and allows an authorized user to approve a draft", async () => {
     const draft = { id: "r-1", ownerId: "user-1", projectId: "project-1", modelRevisionId: "rev-1",
       elementGlobalId: "0A1_b2C3d4E5f6G7h8I9jK", productCategory: "concrete", specification: { strength: "C30" },
