@@ -159,4 +159,14 @@ describe("shared construction market HTTP API", () => {
     expect(r.status).toBe(200);
     expect(h.market.listRequirements).toHaveBeenCalledWith("session-owner", "project-1", undefined);
   });
+
+  it("routes supplier offer operations to the dedicated authenticated supplier handler", async () => {
+    const h=harness();
+    const supplierOffers=vi.fn(async()=>new Response(JSON.stringify({ok:true}),{status:200}));
+    const handler=createMarketRequestHandler({authenticator:h.authenticator,market:h.market,supplierOffers});
+    const response=await handler(new Request("https://buildverse.test/api/v1/market/suppliers/supplier-1/offers",{method:"GET"}));
+    expect(response.status).toBe(200);
+    expect(supplierOffers).toHaveBeenCalledWith(expect.any(Request));
+    expect(h.authenticator.authenticate).not.toHaveBeenCalled();
+  });
 });

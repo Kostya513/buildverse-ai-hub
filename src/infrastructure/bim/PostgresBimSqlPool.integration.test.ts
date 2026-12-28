@@ -22,6 +22,7 @@ import { PostgresSupplierOnboardingRepository } from "@/infrastructure/market/Po
 import { PostgresSupplierLegalVerificationRepository } from "@/infrastructure/market/PostgresSupplierLegalVerificationRepository";
 import { PostgresSupplierRepresentativeAuthorityRepository } from "@/infrastructure/market/PostgresSupplierRepresentativeAuthorityRepository";
 import { PostgresSupplierCatalogueRepository } from "@/infrastructure/market/PostgresSupplierCatalogueRepository";
+import { PostgresSupplierOfferRepository } from "@/infrastructure/market/PostgresSupplierOfferRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -69,6 +70,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261228_036_supplier_catalogue_audit.sql",
     "20261228_037_supplier_catalogue_update_audit.sql",
     "20261228_038_supplier_catalogue_publish_audit.sql",
+    "20261228_039_supplier_offer_draft_audit.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -181,9 +183,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261228_036_supplier_catalogue_audit",
       "20261228_037_supplier_catalogue_update_audit",
       "20261228_038_supplier_catalogue_publish_audit",
+      "20261228_039_supplier_offer_draft_audit",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(37);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(38);
   });
 
 
@@ -2160,11 +2163,59 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       expect(unpublishedEntry.rows[0]?.catalogue_status).toBe("draft");
 
+      const commercialAuthorityId="catalogue-commercial-authority-"+suffix;
+      await pool!.query(
+        `INSERT INTO buildverse_supplier_representative_authorities
+          (authority_id,supplier_id,representative_user_id,identity_verification_id,identity_result,
+           identity_source_system,identity_checked_at,identity_valid_until,supplier_legal_verification_id,
+           supplier_legal_result,supplier_legal_source_system,supplier_legal_checked_at,supplier_legal_valid_until,
+           authority_scope,source_system,source_record_reference,instrument_type,evidence_reference,evidence_sha256,
+           verification_method,result,verified_by_system,checked_at,effective_at,valid_until)
+         SELECT $1,supplier_id,representative_user_id,identity_verification_id,identity_result,
+           identity_source_system,identity_checked_at,identity_valid_until,supplier_legal_verification_id,
+           supplier_legal_result,supplier_legal_source_system,supplier_legal_checked_at,supplier_legal_valid_until,
+           'commercial_offers',source_system,'commercial-offer-mandate:'||$1,instrument_type,
+           'evidence://commercial-offer-mandate/'||$1,evidence_sha256,verification_method,result,
+           verified_by_system,checked_at,effective_at,valid_until
+         FROM buildverse_supplier_representative_authorities WHERE authority_id=$2`,
+        [commercialAuthorityId,authorityId],
+      );
+      const offerRepository=new PostgresSupplierOfferRepository(pool!);
+      const offerInput={
+        supplierId,productId,sourceType:"manual_quote" as const,sourceReference:"supplier-quote:"+suffix,
+        validUntil:new Date(now.getTime()+3_600_000).toISOString(),priceMinor:125000,currency:"EUR",
+        unit:"piece",taxRatePercent:19,taxIncluded:true,availability:"in_stock" as const,
+        leadTimeDays:3,deliveryRegion:"DE-Hessen",deliveryTerms:"Delivery terms subject to confirmation",
+        actorUserId:userId,idempotencyKey:"supplier-offer-create-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("supplier-offer-payload")),now:now.toISOString(),
+      };
+      const [offerA,offerB]=await Promise.all([
+        offerRepository.createDraft(offerInput),offerRepository.createDraft(offerInput),
+      ]);
+      expect([offerA.replayed,offerB.replayed].sort()).toEqual([false,true]);
+      expect(offerA.offer).toMatchObject({
+        supplierId,productId,sourceType:"manual_quote",priceMinor:125000,currency:"EUR",
+        verificationStatus:"unverified",publicationStatus:"draft",
+      });
+      await expect(offerRepository.createDraft(offerInput)).resolves.toMatchObject({replayed:true,offer:{id:offerA.offer.id}});
+      const offerDrafts=await offerRepository.listDrafts(supplierId,userId);
+      expect(offerDrafts).toHaveLength(1);
+      expect(offerDrafts[0]).toMatchObject({id:offerA.offer.id,unit:"piece",deliveryRegion:"DE-Hessen"});
+      await expect(offerRepository.createDraft({...offerInput,idempotencyKey:"bad-unit-"+suffix,unit:"kg"}))
+        .rejects.toThrow("canonical product unit");
+      const offerAudit=await pool!.query<{action:string;count:string}>(
+        "SELECT action,count(*)::text AS count FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 GROUP BY action",
+        [supplierId],
+      );
+      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"1"}]);
+
       await pool!.query(
         "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
         [identityId,new Date().toISOString()],
       );
       await expect(repository.listEntries(supplierId,userId)).rejects.toThrow("current supplier identity");
+      await expect(offerRepository.listDrafts(supplierId,userId)).rejects.toThrow("current supplier identity");
+      await expect(offerRepository.createDraft({...offerInput,idempotencyKey:"offer-after-revocation-"+suffix,payloadSha256:sha256(new TextEncoder().encode("offer-after-revocation"))})).rejects.toThrow("current supplier identity");
       await expect(repository.publishDraft({...publishInput,idempotencyKey:"publish-after-revocation-"+suffix,payloadSha256:sha256(new TextEncoder().encode("publish-after-revocation"))})).rejects.toThrow("current supplier identity");
       await expect(repository.updateDraft({
         ...updateInput,idempotencyKey:"edit-after-revocation-"+suffix,
@@ -2175,6 +2226,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         payloadSha256:sha256(new TextEncoder().encode("after-revocation")),
       })).rejects.toThrow("current supplier identity");
     } finally {
+      await pool!.query("DELETE FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1",[supplierId]);
+      await pool!.query("DELETE FROM buildverse_market_offers WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_catalogue_audit_events WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_catalogue_entries WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_representative_authorities WHERE supplier_id=$1",[supplierId]);

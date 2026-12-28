@@ -1,0 +1,33 @@
+export interface SupplierOfferDraft {
+  id: string;
+  supplierId: string;
+  productId: string;
+  sourceType: "supplier_feed" | "manufacturer_catalog" | "manual_quote";
+  sourceReference: string;
+  observedAt: string;
+  validUntil: string;
+  priceMinor: number;
+  currency: string;
+  unit: string;
+  taxRatePercent: number | null;
+  taxIncluded: boolean;
+  availability: "in_stock" | "limited" | "on_order" | "out_of_stock" | "unknown";
+  leadTimeDays: number | null;
+  deliveryRegion: string;
+  deliveryTerms: string | null;
+  verificationStatus: "unverified";
+  publicationStatus: "draft";
+}
+
+export interface SupplierOfferRepository {
+  listDrafts(supplierId: string, actorUserId: string): Promise<SupplierOfferDraft[]>;
+  createDraft(input: {
+    supplierId: string; productId: string;
+    sourceType: SupplierOfferDraft["sourceType"]; sourceReference: string;
+    validUntil: string; priceMinor: number; currency: string; unit: string;
+    taxRatePercent: number | null; taxIncluded: boolean;
+    availability: SupplierOfferDraft["availability"]; leadTimeDays: number | null;
+    deliveryRegion: string; deliveryTerms: string | null;
+    actorUserId: string; idempotencyKey: string; payloadSha256: string; now: string;
+  }): Promise<{ offer: SupplierOfferDraft; replayed: boolean }>;
+}

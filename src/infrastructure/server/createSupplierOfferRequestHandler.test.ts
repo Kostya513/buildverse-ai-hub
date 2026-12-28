@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from "vitest";
+import type { SupplierOfferRepository } from "@/application/ports/SupplierOfferRepository";
+import { createSupplierOfferRequestHandler } from "./createSupplierOfferRequestHandler";
+
+const offer={id:"offer-1",supplierId:"supplier-1",productId:"product-1",sourceType:"manual_quote" as const,sourceReference:"quote-1",observedAt:"2026-12-28T10:00:00.000Z",validUntil:"2026-12-29T10:00:00.000Z",priceMinor:125000,currency:"EUR",unit:"piece",taxRatePercent:19,taxIncluded:true,availability:"in_stock" as const,leadTimeDays:3,deliveryRegion:"DE-Hessen",deliveryTerms:null,verificationStatus:"unverified" as const,publicationStatus:"draft" as const};
+const payload={productId:"product-1",sourceType:"manual_quote",sourceReference:"quote-1",validUntil:"2026-12-29T10:00:00.000Z",priceMinor:125000,currency:"EUR",unit:"piece",taxRatePercent:19,taxIncluded:true,availability:"in_stock",leadTimeDays:3,deliveryRegion:"DE-Hessen",deliveryTerms:null};
+const harness=(authenticated=true)=>{
+ const repository={listDrafts:vi.fn(async()=>[offer]),createDraft:vi.fn(async()=>({offer,replayed:false}))} as unknown as SupplierOfferRepository;
+ const authenticator={authenticate:vi.fn(async(_request:Request,_mode:"read"|"write")=>authenticated?{ownerId:"session-user"}:null)};
+ const handler=createSupplierOfferRequestHandler({authenticator,repository,now:()=>new Date("2026-12-28T10:00:00.000Z")});
+ return {handler,repository,authenticator};
+};
+const url="https://buildverse.test/api/v1/market/suppliers/supplier-1/offers";
+describe("supplier offer draft HTTP API",()=>{
+ it("requires a session and lists only repository-authorized supplier drafts",async()=>{
+  const denied=harness(false);expect((await denied.handler(new Request(url))).status).toBe(401);expect(denied.repository.listDrafts).not.toHaveBeenCalled();
+  const h=harness();expect((await h.handler(new Request(url+"?actorUserId=attacker"))).status).toBe(200);expect(h.repository.listDrafts).toHaveBeenCalledWith("supplier-1","session-user");
+ });
+ it("requires write session, JSON and idempotency before creating a draft",async()=>{
+  const h=harness();expect((await h.handler(new Request(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)}))).status).toBe(400);
+  expect((await h.handler(new Request(url,{method:"POST",headers:{"idempotency-key":"offer-1"},body:JSON.stringify(payload)}))).status).toBe(415);
+  expect(h.repository.createDraft).not.toHaveBeenCalled();expect(h.authenticator.authenticate).toHaveBeenCalledWith(expect.any(Request),"write");
+ });
+ it("rejects client identity and unsupported commercial verification fields",async()=>{
+  const h=harness();const response=await h.handler(new Request(url,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"offer-2"},body:JSON.stringify({...payload,actorUserId:"attacker",verificationStatus:"supplier_confirmed",publicationStatus:"published"})}));
+  expect(response.status).toBe(400);expect(h.repository.createDraft).not.toHaveBeenCalled();
+ });
+ it("creates an unverified draft with server identity, time and payload digest",async()=>{
+  const h=harness();const response=await h.handler(new Request(url,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"offer-3"},body:JSON.stringify(payload)}));
+  expect(response.status).toBe(201);expect(h.repository.createDraft).toHaveBeenCalledWith(expect.objectContaining({supplierId:"supplier-1",productId:"product-1",actorUserId:"session-user",idempotencyKey:"offer-3",now:"2026-12-28T10:00:00.000Z",payloadSha256:expect.stringMatching(/^[a-f0-9]{64}$/)}));
+ });
+ it("returns replay as 200 and maps permission failures without exposing internals",async()=>{
+  const h=harness();vi.mocked(h.repository.createDraft).mockResolvedValueOnce({offer,replayed:true});
+  expect((await h.handler(new Request(url,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"offer-4"},body:JSON.stringify(payload)}))).status).toBe(200);
+  vi.mocked(h.repository.createDraft).mockRejectedValueOnce(new Error("Forbidden: representative authority is expired"));
+  const denied=await h.handler(new Request(url,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"offer-5"},body:JSON.stringify(payload)}));
+  expect(denied.status).toBe(403);await expect(denied.json()).resolves.toEqual({code:"FORBIDDEN"});
+ });
+ it("rejects unsupported methods",async()=>{const h=harness();expect((await h.handler(new Request(url,{method:"DELETE"}))).status).toBe(405)});
+});

@@ -55,6 +55,7 @@ describe("createBuildverseApiServer", () => {
     expect(server.bimProductAssignments).toBeDefined();
     expect(server.productCatalogueSnapshots).toBeDefined();
     expect(server.procurementRequests).toBeDefined();
+    expect(server.supplierOffers).toBeDefined();
 
     const unauthenticated = await server.handleRequest(new Request("https://buildverse.example/api/v1/auth/session"));
     expect(unauthenticated.status).toBe(401);
