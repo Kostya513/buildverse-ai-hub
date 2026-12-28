@@ -65,3 +65,59 @@ $$;
 CREATE TRIGGER buildverse_market_offer_confirmed_snapshot_immutable
   BEFORE UPDATE ON buildverse_market_offers
   FOR EACH ROW EXECUTE FUNCTION buildverse_guard_confirmed_market_offer_snapshot();
+
+
+-- A supplier-confirmed status is valid only when it points to current immutable evidence
+-- for this exact offer and every field in that evidence matches the stored commercial row.
+CREATE FUNCTION buildverse_require_supplier_offer_confirmation_evidence()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  confirmation_snapshot JSONB;
+BEGIN
+  IF NEW.verification_status <> 'supplier_confirmed' THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT c.offer_snapshot INTO confirmation_snapshot
+    FROM buildverse_supplier_offer_confirmations c
+   WHERE c.confirmation_id = NEW.evidence_document_id
+     AND c.offer_id = NEW.id
+     AND c.supplier_id = NEW.supplier_id
+     AND c.snapshot_sha256 = NEW.evidence_sha256
+     AND c.confirmation_method = 'authorized_supplier_representative_attestation'
+     AND c.valid_until > statement_timestamp();
+
+  IF confirmation_snapshot IS NULL THEN
+    RAISE EXCEPTION 'Supplier-confirmed offer requires matching current immutable confirmation evidence';
+  END IF;
+
+  IF confirmation_snapshot->>'offerId' IS DISTINCT FROM NEW.id OR
+     confirmation_snapshot->>'supplierId' IS DISTINCT FROM NEW.supplier_id OR
+     confirmation_snapshot->>'productId' IS DISTINCT FROM NEW.product_id OR
+     confirmation_snapshot->>'sourceType' IS DISTINCT FROM NEW.source_type OR
+     confirmation_snapshot->>'sourceReference' IS DISTINCT FROM NEW.source_reference OR
+     (confirmation_snapshot->>'observedAt')::timestamptz IS DISTINCT FROM NEW.observed_at OR
+     (confirmation_snapshot->>'validUntil')::timestamptz IS DISTINCT FROM NEW.valid_until OR
+     confirmation_snapshot->>'priceMinor' IS DISTINCT FROM NEW.price_minor::text OR
+     confirmation_snapshot->>'currency' IS DISTINCT FROM trim(NEW.currency) OR
+     confirmation_snapshot->>'unit' IS DISTINCT FROM trim(NEW.unit) OR
+     (confirmation_snapshot->>'taxRatePercent')::numeric IS DISTINCT FROM NEW.tax_rate_percent OR
+     (confirmation_snapshot->>'taxIncluded')::boolean IS DISTINCT FROM NEW.tax_included OR
+     confirmation_snapshot->>'availability' IS DISTINCT FROM NEW.availability OR
+     (confirmation_snapshot->>'leadTimeDays')::integer IS DISTINCT FROM NEW.lead_time_days OR
+     confirmation_snapshot->>'deliveryRegion' IS DISTINCT FROM NEW.delivery_region OR
+     confirmation_snapshot->>'deliveryTerms' IS DISTINCT FROM NEW.delivery_terms THEN
+    RAISE EXCEPTION 'Supplier offer confirmation snapshot does not match commercial offer';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER buildverse_market_offer_confirmation_evidence_required
+  BEFORE INSERT OR UPDATE OF verification_status, evidence_document_id, evidence_sha256,
+    supplier_id, product_id, source_type, source_reference, observed_at, valid_until,
+    price_minor, currency, unit, tax_rate_percent, tax_included, availability,
+    lead_time_days, delivery_region, delivery_terms
+  ON buildverse_market_offers
+  FOR EACH ROW EXECUTE FUNCTION buildverse_require_supplier_offer_confirmation_evidence();

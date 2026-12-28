@@ -2209,8 +2209,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       ]);
       expect([confirmedA.replayed,confirmedB.replayed].sort()).toEqual([false,true]);
       expect(confirmedA.offer).toMatchObject({id:offerA.offer.id,verificationStatus:"supplier_confirmed",publicationStatus:"draft"});
-      const confirmation=await pool!.query<{snapshot_sha256:string;offer_snapshot:Record<string,unknown>;representative_user_id:string}>(
-        "SELECT snapshot_sha256,offer_snapshot,representative_user_id FROM buildverse_supplier_offer_confirmations WHERE offer_id=$1",
+      const confirmation=await pool!.query<{confirmation_id:string;snapshot_sha256:string;offer_snapshot:Record<string,unknown>;representative_user_id:string}>(
+        "SELECT confirmation_id,snapshot_sha256,offer_snapshot,representative_user_id FROM buildverse_supplier_offer_confirmations WHERE offer_id=$1",
         [offerA.offer.id],
       );
       expect(confirmation.rows).toHaveLength(1);
@@ -2222,6 +2222,23 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const offerDrafts=await offerRepository.listDrafts(supplierId,userId);
       expect(offerDrafts).toHaveLength(1);
       expect(offerDrafts[0]).toMatchObject({id:offerA.offer.id,unit:"piece",deliveryRegion:"DE-Hessen",verificationStatus:"supplier_confirmed"});
+      const bypassOffer=await offerRepository.createDraft({
+        ...offerInput,sourceReference:"supplier-quote-bypass:"+suffix,
+        idempotencyKey:"supplier-offer-bypass-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("supplier-offer-bypass:"+suffix)),
+      });
+      await expect(pool!.query(
+        "UPDATE buildverse_market_offers SET verification_status='supplier_confirmed' WHERE id=$1",
+        [bypassOffer.offer.id],
+      )).rejects.toThrow("matching current immutable confirmation evidence");
+      await expect(pool!.query(
+        "UPDATE buildverse_market_offers SET verification_status='supplier_confirmed',evidence_document_id=$2,evidence_sha256=$3 WHERE id=$1",
+        [bypassOffer.offer.id,confirmation.rows[0].confirmation_id,confirmation.rows[0].snapshot_sha256],
+      )).rejects.toThrow("matching current immutable confirmation evidence");
+      const bypassStatus=await pool!.query<{verification_status:string}>(
+        "SELECT verification_status FROM buildverse_market_offers WHERE id=$1",[bypassOffer.offer.id],
+      );
+      expect(bypassStatus.rows[0]?.verification_status).toBe("unverified");
       await expect(offerRepository.createDraft({...offerInput,idempotencyKey:"bad-unit-"+suffix,unit:"kg"}))
         .rejects.toThrow("canonical product unit");
       const offerAudit=await pool!.query<{action:string;count:string}>(
