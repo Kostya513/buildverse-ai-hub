@@ -259,6 +259,39 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
       await client.query("COMMIT");return {offer:mapOffer(updated.rows[0]),replayed:false};
     }catch(error){try{await client.query("ROLLBACK")}catch(rollbackError){void rollbackError}if(error&&typeof error==="object"&&"code"in error&&error.code==="23505")throw new Error("Supplier offer withdrawal conflict");throw error;}finally{client.release()}
   }
+  async createRevision(input:Parameters<SupplierOfferRepository["createRevision"]>[0]):Promise<{offer:SupplierOfferDraft;replayed:boolean}>{
+    for(const [value,label] of [[input.supplierId,"Supplier id"],[input.predecessorOfferId,"Predecessor offer id"],[input.actorUserId,"Actor"],[input.idempotencyKey,"Idempotency key"],[input.reason,"Revision reason"],[input.sourceReference,"Source reference"],[input.deliveryRegion,"Delivery region"],[input.currency,"Currency"],[input.unit,"Unit"]] as const){if(!value.trim())throw new Error(label+" is required");}
+    if(input.reason.trim().length>1000||input.idempotencyKey.length>128||!/^[a-f0-9]{64}$/.test(input.payloadSha256))throw new Error("Supplier offer revision metadata is invalid");
+    if(!["supplier_feed","manufacturer_catalog","manual_quote"].includes(input.sourceType)||!["in_stock","limited","on_order","out_of_stock","unknown"].includes(input.availability))throw new Error("Supplier offer revision terms are invalid");
+    if(!Number.isSafeInteger(input.priceMinor)||input.priceMinor<0||!/^[A-Z]{3}$/.test(input.currency)||input.unit.trim().length>40||input.deliveryRegion.trim().length>160||input.sourceReference.trim().length>1000)throw new Error("Supplier offer revision terms are invalid");
+    if(input.taxRatePercent!==null&&(!Number.isFinite(input.taxRatePercent)||input.taxRatePercent<0||input.taxRatePercent>100))throw new Error("Supplier offer revision tax rate is invalid");
+    if(input.leadTimeDays!==null&&(!Number.isInteger(input.leadTimeDays)||input.leadTimeDays<0))throw new Error("Supplier offer revision lead time is invalid");
+    if(input.deliveryTerms!==null&&input.deliveryTerms.length>1000)throw new Error("Supplier offer revision delivery terms are invalid");
+    const now=new Date(input.now),validUntil=new Date(input.validUntil);if(!Number.isFinite(now.getTime())||!Number.isFinite(validUntil.getTime())||validUntil<=now)throw new Error("Offer validity must end after the current time");
+    const client=await this.pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["supplier-offer-revision:"+input.supplierId+":"+input.actorUserId+":"+input.idempotencyKey]);
+      await this.assertPermission(client,input.supplierId,input.actorUserId,now);
+      const replay=await client.query<Row>("SELECT offer_id,action,payload_sha256 FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 AND actor_user_id=$2 AND idempotency_key=$3 FOR UPDATE",[input.supplierId,input.actorUserId,input.idempotencyKey]);
+      if(replay.rows[0]){
+        if(String(replay.rows[0].action)!=="supplier.offer.revision_created"||String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Supplier offer revision idempotency conflict");
+        const saved=await client.query<Row>("SELECT * FROM buildverse_market_offers WHERE id=$1 AND supplier_id=$2",[String(replay.rows[0].offer_id),input.supplierId]);
+        if(!saved.rows[0])throw new Error("Supplier offer revision replay has no offer");
+        await client.query("COMMIT");return {offer:mapOffer(saved.rows[0]),replayed:true};
+      }
+      const selected=await client.query<Row>("SELECT o.*,p.declared_unit FROM buildverse_market_offers o JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published' JOIN buildverse_supplier_catalogue_entries e ON e.supplier_id=o.supplier_id AND e.product_id=o.product_id AND e.catalogue_status='published' WHERE o.id=$1 AND o.supplier_id=$2 AND o.publication_status='published' AND o.verification_status='supplier_confirmed' AND o.revoked_at IS NULL AND o.valid_until>$3 AND o.observed_at<=$3 FOR UPDATE OF o,p,e",[input.predecessorOfferId,input.supplierId,now]);
+      const parent=selected.rows[0];if(!parent)throw new Error("Supplier offer revision conflict: current published predecessor not found");
+      if(String(parent.unit).trim()!==String(parent.declared_unit).trim()||input.unit.trim()!==String(parent.declared_unit).trim())throw new Error("Supplier offer revision unit must match the canonical product");
+      const withdrawn=await client.query<Row>("UPDATE buildverse_market_offers SET publication_status='withdrawn',updated_at=$3 WHERE id=$1 AND supplier_id=$2 AND publication_status='published' RETURNING id",[input.predecessorOfferId,input.supplierId,now]);
+      if(withdrawn.rowCount!==1)throw new Error("Supplier offer revision predecessor could not be superseded");
+      const offerId=randomUUID();
+      const inserted=await client.query<Row>("INSERT INTO buildverse_market_offers (id,supplier_id,product_id,source_type,source_reference,observed_at,valid_until,price_minor,currency,unit,tax_rate_percent,tax_included,availability,lead_time_days,delivery_region,delivery_terms,verification_status,publication_status,created_at,updated_at,revision_root_offer_id,revision_of_offer_id,revision_number,revision_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'unverified','draft',$6,$6,$17,$18,$19,$20) RETURNING *",[offerId,input.supplierId,String(parent.product_id),input.sourceType,input.sourceReference.trim(),now,validUntil,input.priceMinor,input.currency,input.unit.trim(),input.taxRatePercent,input.taxIncluded,input.availability,input.leadTimeDays,input.deliveryRegion.trim(),input.deliveryTerms?.trim()||null,String(parent.revision_root_offer_id),input.predecessorOfferId,Number(parent.revision_number)+1,input.reason.trim()]);
+      await client.query("INSERT INTO buildverse_supplier_offer_audit_events (supplier_id,offer_id,actor_user_id,action,details,idempotency_key,payload_sha256,occurred_at) VALUES($1,$2,$3,'supplier.offer.revision_created',$4::jsonb,$5,$6,$7)",[input.supplierId,offerId,input.actorUserId,JSON.stringify({predecessorOfferId:input.predecessorOfferId,revisionRootOfferId:String(parent.revision_root_offer_id),revisionNumber:Number(parent.revision_number)+1,reason:input.reason.trim(),predecessorPublicationStatus:"withdrawn",newPublicationStatus:"draft",confirmationEvidenceCopied:false}),input.idempotencyKey,input.payloadSha256,now]);
+      await client.query("COMMIT");return {offer:mapOffer(inserted.rows[0]),replayed:false};
+    }catch(error){try{await client.query("ROLLBACK")}catch(rollbackError){void rollbackError}if(error&&typeof error==="object"&&"code"in error&&error.code==="23505")throw new Error("Supplier offer revision conflict");throw error;}finally{client.release()}
+  }
+
   async createDraft(input:Parameters<SupplierOfferRepository["createDraft"]>[0]):Promise<{offer:SupplierOfferDraft;replayed:boolean}>{
     for(const [value,label] of [[input.supplierId,"Supplier id"],[input.productId,"Product id"],[input.actorUserId,"Actor"],[input.idempotencyKey,"Idempotency key"],[input.sourceReference,"Source reference"],[input.deliveryRegion,"Delivery region"],[input.currency,"Currency"],[input.unit,"Unit"]] as const){
       if(!value.trim())throw new Error(label+" is required");

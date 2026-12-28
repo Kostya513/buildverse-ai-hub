@@ -47,7 +47,7 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
 
     if(path==="/api/v1/market/my-suppliers"){if(options.supplierOffers)return options.supplierOffers(request);return json({code:"SUPPLIER_OFFERS_NOT_CONFIGURED"},503);}
 
-    const supplierOffersMatch=path.match(/^\/api\/v1\/market\/suppliers\/[^/]+\/offers(?:\/[^/]+\/(?:confirm|publish|withdraw))?$/);
+    const supplierOffersMatch=path.match(/^\/api\/v1\/market\/suppliers\/[^/]+\/offers(?:\/[^/]+\/(?:confirm|publish|withdraw|revisions))?$/);
     if(supplierOffersMatch){if(options.supplierOffers)return options.supplierOffers(request);return json({code:"SUPPLIER_OFFERS_NOT_CONFIGURED"},503);}
 
     const supplierCatalogueMatch=path.match(/^\/api\/v1\/market\/suppliers\/[^/]+\/catalogue-entries(?:\/[^/]+(?:\/publish)?)?$/);

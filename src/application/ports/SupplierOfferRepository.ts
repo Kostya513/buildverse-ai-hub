@@ -27,6 +27,7 @@ export interface SupplierOfferRepository {
   withdrawPublished(input: { supplierId:string; offerId:string; actorUserId:string; idempotencyKey:string; payloadSha256:string; now:string }): Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
   publishDraft(input: { supplierId:string; offerId:string; actorUserId:string; idempotencyKey:string; payloadSha256:string; now:string }): Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
   confirmDraft(input: { supplierId:string; offerId:string; actorUserId:string; idempotencyKey:string; payloadSha256:string; now:string }): Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
+  createRevision(input: {supplierId:string;predecessorOfferId:string;reason:string;sourceType:SupplierOfferDraft["sourceType"];sourceReference:string;validUntil:string;priceMinor:number;currency:string;unit:string;taxRatePercent:number|null;taxIncluded:boolean;availability:SupplierOfferDraft["availability"];leadTimeDays:number|null;deliveryRegion:string;deliveryTerms:string|null;actorUserId:string;idempotencyKey:string;payloadSha256:string;now:string;}):Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
   createDraft(input: {
     supplierId: string; productId: string;
     sourceType: SupplierOfferDraft["sourceType"]; sourceReference: string;
