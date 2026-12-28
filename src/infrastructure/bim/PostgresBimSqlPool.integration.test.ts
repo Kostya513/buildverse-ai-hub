@@ -190,7 +190,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261228_041_supplier_offer_publication",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(39);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(40);
   });
 
 
