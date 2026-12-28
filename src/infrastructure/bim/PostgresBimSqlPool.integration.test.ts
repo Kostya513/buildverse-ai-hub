@@ -1663,7 +1663,16 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       createdAt,createdBy:ownerId,sentAt:null,notes:"",
       lines:[{id:"rfq-line-1",requirementId:"requirement-1",elementGlobalId:"0A1_b2C3d4E5f6G7h8I9jK",
         productId:"quote-product-1",offerId:"quote-offer-1",quantity:10,unit:"m3",
-        unitPriceMinor:15000,currency:"EUR",supplierId}],
+        unitPriceMinor:15000,currency:"EUR",supplierId,
+        offerSnapshot:{
+          offerId:"quote-offer-1",revisionRootOfferId:"quote-offer-root-1",revisionNumber:3,
+          supplierId,productId:"quote-product-1",sourceType:"supplier_portal",
+          sourceReference:"supplier-offer:quote-1",observedAt:createdAt,validUntil,
+          priceMinor:15000,currency:"EUR",unit:"m3",taxRatePercent:19,taxIncluded:false,
+          availability:"in_stock",leadTimeDays:4,deliveryRegion:"DE-Hessen",
+          deliveryTerms:"DAP",verificationStatus:"verified",
+          evidenceUri:null,evidenceDocumentId:null,evidenceSha256:null,
+        }}],
     };
     const quote={
       id:`supplier-quote-${suffix}`,rfqId,supplierId,currency:"EUR",
@@ -1708,6 +1717,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(first.assessment.status).toBe("review_required");
       expect(first.rfq.status).toBe("sent");
       expect(first.rfq.sentAt).toBe(sentAt);
+      expect(first.rfq.lines[0]?.offerSnapshot).toMatchObject({
+        revisionRootOfferId:"quote-offer-root-1",revisionNumber:3,priceMinor:15000,
+        taxRatePercent:19,taxIncluded:false,leadTimeDays:4,deliveryRegion:"DE-Hessen",deliveryTerms:"DAP",
+      });
 
       const replay=await recordSupplierQuote({
         idempotencyKey:`quote-idem-${suffix}`,ownerId,projectId,recordedBy:ownerId,
@@ -1722,6 +1735,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       const persisted=await repository.getById(ownerId,projectId,quote.id);
       expect(persisted).toMatchObject({
         quote:{id:quote.id}, rfq:{id:rfqId,status:"sent",sentAt}, assessment:{status:"review_required"},
+      });
+      expect(persisted?.rfq.lines[0]?.offerSnapshot).toMatchObject({
+        revisionRootOfferId:"quote-offer-root-1",revisionNumber:3,priceMinor:15000,
+        taxRatePercent:19,leadTimeDays:4,deliveryRegion:"DE-Hessen",deliveryTerms:"DAP",
       });
       const audit=await pool!.query<{action:string}>(
         "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_id=$2",
@@ -1743,6 +1760,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(order).toMatchObject({
         rfqId, quoteId: quote.id, supplierId, status: "approved_pending_dispatch",
         approvedBy: ownerId, approvedAt,
+      });
+      expect(order.rfqSnapshot.lines[0]?.offerSnapshot).toMatchObject({
+        revisionRootOfferId:"quote-offer-root-1",revisionNumber:3,priceMinor:15000,
+        taxRatePercent:19,leadTimeDays:4,deliveryRegion:"DE-Hessen",deliveryTerms:"DAP",
       });
       const storedOrder = await pool!.query<{ status: string; quote_snapshot_json: unknown }>(
         "SELECT status,quote_snapshot_json FROM buildverse_purchase_orders WHERE id=$1",
@@ -1799,6 +1820,21 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         supplierId, routeId: orderRouteId, channel: "supplier_portal", state: "queued",
         orderSnapshot: { id: order.id, status: "approved_pending_dispatch" },
         routeSnapshot: { routeId: orderRouteId, supplierId, channel: "supplier_portal", active: true },
+      });
+      expect(queuedDispatch.orderSnapshot.rfqSnapshot.lines[0]?.offerSnapshot).toMatchObject({
+        revisionRootOfferId:"quote-offer-root-1",revisionNumber:3,priceMinor:15000,
+        taxRatePercent:19,leadTimeDays:4,deliveryRegion:"DE-Hessen",deliveryTerms:"DAP",
+      });
+      const storedDispatchSnapshot=await pool!.query<{order_snapshot_json:unknown}>(
+        "SELECT order_snapshot_json FROM buildverse_purchase_order_dispatch_outbox WHERE dispatch_id=$1",
+        [dispatchCommand.dispatchId],
+      );
+      const persistedOrderSnapshot=typeof storedDispatchSnapshot.rows[0]?.order_snapshot_json==="string"
+        ? JSON.parse(storedDispatchSnapshot.rows[0].order_snapshot_json)
+        : storedDispatchSnapshot.rows[0]?.order_snapshot_json;
+      expect(persistedOrderSnapshot.rfqSnapshot.lines[0].offerSnapshot).toMatchObject({
+        revisionRootOfferId:"quote-offer-root-1",revisionNumber:3,priceMinor:15000,
+        taxRatePercent:19,leadTimeDays:4,deliveryRegion:"DE-Hessen",deliveryTerms:"DAP",
       });
       const listedDispatches = await orderDispatches.listForProject({ ownerId, projectId, actorId: ownerId });
       expect(listedDispatches).toMatchObject([{
