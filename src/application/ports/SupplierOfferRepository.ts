@@ -21,6 +21,7 @@ export interface SupplierOfferDraft {
 
 export interface SupplierOfferRepository {
   listDrafts(supplierId: string, actorUserId: string): Promise<SupplierOfferDraft[]>;
+  publishDraft(input: { supplierId:string; offerId:string; actorUserId:string; idempotencyKey:string; payloadSha256:string; now:string }): Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
   confirmDraft(input: { supplierId:string; offerId:string; actorUserId:string; idempotencyKey:string; payloadSha256:string; now:string }): Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
   createDraft(input: {
     supplierId: string; productId: string;

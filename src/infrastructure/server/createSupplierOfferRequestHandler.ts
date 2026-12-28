@@ -26,10 +26,11 @@ export const createSupplierOfferRequestHandler=(options:{
   authenticator:BimSessionAuthenticator;repository:SupplierOfferRepository;now?:()=>Date;
 })=>async(request:Request):Promise<Response>=>{
   const url=new URL(request.url);
-  const match=url.pathname.match(/^\/api\/v1\/market\/suppliers\/([^/]+)\/offers(?:\/([^/]+)\/confirm)?$/);
+  const match=url.pathname.match(/^\/api\/v1\/market\/suppliers\/([^/]+)\/offers(?:\/([^/]+)\/(confirm|publish))?$/);
   if(!match)return json({code:"SUPPLIER_OFFER_ROUTE_NOT_FOUND"},404);
   const supplierId=decodeURIComponent(match[1]);
   const offerId=match[2]?decodeURIComponent(match[2]):null;
+  const action=match[3]??null;
   const write=request.method!=="GET";
   const identity=await options.authenticator.authenticate(request,write?"write":"read");
   if(!identity?.ownerId)return json({code:"UNAUTHENTICATED"},401);
@@ -43,9 +44,11 @@ export const createSupplierOfferRequestHandler=(options:{
       let body:unknown;try{body=await request.json()}catch{return json({code:"SUPPLIER_OFFER_CONFIRMATION_INVALID"},400)}
       const parsed=z.object({}).strict().safeParse(body);
       if(!parsed.success)return json({code:"SUPPLIER_OFFER_CONFIRMATION_INVALID"},400);
-      const canonical={supplierId,offerId,action:"supplier.offer.supplier_confirmed"};
+      const operation=action==="publish"?"supplier.offer.published":"supplier.offer.supplier_confirmed";
+      const canonical={supplierId,offerId,action:operation};
       const payloadSha256=createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
-      const result=await options.repository.confirmDraft({supplierId,offerId,actorUserId:identity.ownerId,idempotencyKey,payloadSha256,now:(options.now??(()=>new Date()))().toISOString()});
+      const input={supplierId,offerId,actorUserId:identity.ownerId,idempotencyKey,payloadSha256,now:(options.now??(()=>new Date()))().toISOString()};
+      const result=action==="publish"?await options.repository.publishDraft(input):await options.repository.confirmDraft(input);
       return json(result,200);
     }
     if(request.method!=="POST")return json({code:"METHOD_NOT_ALLOWED"},405);

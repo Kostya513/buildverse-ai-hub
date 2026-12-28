@@ -45,7 +45,7 @@ export const createMarketRequestHandler = (options: MarketRequestHandlerOptions)
       return json({ code: "MARKET_ROUTE_NOT_FOUND" }, 404);
     }
 
-    const supplierOffersMatch=path.match(/^\/api\/v1\/market\/suppliers\/[^/]+\/offers(?:\/[^/]+\/confirm)?$/);
+    const supplierOffersMatch=path.match(/^\/api\/v1\/market\/suppliers\/[^/]+\/offers(?:\/[^/]+\/(?:confirm|publish))?$/);
     if(supplierOffersMatch){if(options.supplierOffers)return options.supplierOffers(request);return json({code:"SUPPLIER_OFFERS_NOT_CONFIGURED"},503);}
 
     const supplierCatalogueMatch=path.match(/^\/api\/v1\/market\/suppliers\/[^/]+\/catalogue-entries(?:\/[^/]+(?:\/publish)?)?$/);

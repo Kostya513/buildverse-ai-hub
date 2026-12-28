@@ -4,7 +4,7 @@ import { createSupplierOfferRequestHandler } from "./createSupplierOfferRequestH
 const offer={id:"offer-1",supplierId:"supplier-1",productId:"product-1",sourceType:"manual_quote" as const,sourceReference:"quote-1",observedAt:"2026-12-28T10:00:00.000Z",validUntil:"2026-12-29T10:00:00.000Z",priceMinor:125000,currency:"EUR",unit:"piece",taxRatePercent:19,taxIncluded:true,availability:"in_stock" as const,leadTimeDays:3,deliveryRegion:"DE-Hessen",deliveryTerms:null,verificationStatus:"unverified" as const,publicationStatus:"draft" as const};
 const payload={productId:"product-1",sourceType:"manual_quote",sourceReference:"quote-1",validUntil:"2026-12-29T10:00:00.000Z",priceMinor:125000,currency:"EUR",unit:"piece",taxRatePercent:19,taxIncluded:true,availability:"in_stock",leadTimeDays:3,deliveryRegion:"DE-Hessen",deliveryTerms:null};
 const harness=(authenticated=true)=>{
- const repository={listDrafts:vi.fn(async()=>[offer]),createDraft:vi.fn(async()=>({offer,replayed:false})),confirmDraft:vi.fn(async()=>({offer:{...offer,verificationStatus:"supplier_confirmed" as const},replayed:false}))} as unknown as SupplierOfferRepository;
+ const repository={listDrafts:vi.fn(async()=>[offer]),createDraft:vi.fn(async()=>({offer,replayed:false})),confirmDraft:vi.fn(async()=>({offer:{...offer,verificationStatus:"supplier_confirmed" as const},replayed:false})),publishDraft:vi.fn(async()=>({offer:{...offer,verificationStatus:"supplier_confirmed" as const,publicationStatus:"published" as const},replayed:false}))} as unknown as SupplierOfferRepository;
  const authenticator={authenticate:vi.fn(async(_request:Request,_mode:"read"|"write")=>authenticated?{ownerId:"session-user"}:null)};
  const handler=createSupplierOfferRequestHandler({authenticator,repository,now:()=>new Date("2026-12-28T10:00:00.000Z")});
  return {handler,repository,authenticator};
@@ -42,6 +42,12 @@ describe("supplier offer draft HTTP API",()=>{
   expect((await h.handler(new Request(url+"/offer-1/confirm",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"confirm-3"},body:"{}"}))).status).toBe(403);
   vi.mocked(h.repository.confirmDraft).mockRejectedValueOnce(new Error("Supplier offer confirmation conflict"));
   expect((await h.handler(new Request(url+"/offer-1/confirm",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"confirm-4"},body:"{}"}))).status).toBe(409);
+ });
+ it("publishes only through an explicit idempotent POST and server-derived actor",async()=>{
+  const h=harness();const response=await h.handler(new Request(url+"/offer-1/publish",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"publish-1"},body:"{}"}));
+  expect(response.status).toBe(200);expect(h.repository.publishDraft).toHaveBeenCalledWith(expect.objectContaining({supplierId:"supplier-1",offerId:"offer-1",actorUserId:"session-user",idempotencyKey:"publish-1",payloadSha256:expect.stringMatching(/^[a-f0-9]{64}$/),now:"2026-12-28T10:00:00.000Z"}));
+  const denied=await h.handler(new Request(url+"/offer-1/publish",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"publish-2"},body:JSON.stringify({publicationStatus:"published",actorUserId:"attacker"})}));
+  expect(denied.status).toBe(400);expect(h.repository.publishDraft).toHaveBeenCalledTimes(1);
  });
  it("rejects unsupported methods",async()=>{const h=harness();expect((await h.handler(new Request(url,{method:"DELETE"}))).status).toBe(405)});
 });

@@ -148,6 +148,77 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
     }finally{client.release()}
   }
 
+  async publishDraft(input:{supplierId:string;offerId:string;actorUserId:string;idempotencyKey:string;payloadSha256:string;now:string}):Promise<{offer:SupplierOfferDraft;replayed:boolean}>{
+    for(const [value,label] of [[input.supplierId,"Supplier id"],[input.offerId,"Offer id"],[input.actorUserId,"Actor"],[input.idempotencyKey,"Idempotency key"]] as const){
+      if(!value.trim())throw new Error(label+" is required");
+    }
+    if(input.idempotencyKey.length>128||!/^[a-f0-9]{64}$/.test(input.payloadSha256))throw new Error("Supplier offer publication idempotency metadata is invalid");
+    const now=new Date(input.now);
+    if(!Number.isFinite(now.getTime()))throw new Error("Supplier offer publication time is invalid");
+    const client=await this.pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["supplier-offer-publish:"+input.supplierId+":"+input.actorUserId+":"+input.idempotencyKey]);
+      await this.assertPermission(client,input.supplierId,input.actorUserId,now);
+      const replay=await client.query<Row>(
+        "SELECT offer_id,action,payload_sha256 FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 AND actor_user_id=$2 AND idempotency_key=$3 FOR UPDATE",
+        [input.supplierId,input.actorUserId,input.idempotencyKey],
+      );
+      if(replay.rows[0]){
+        if(String(replay.rows[0].action)!=="supplier.offer.published"||String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Supplier offer publication idempotency conflict");
+        const saved=await client.query<Row>("SELECT * FROM buildverse_market_offers WHERE id=$1 AND supplier_id=$2",[String(replay.rows[0].offer_id),input.supplierId]);
+        if(!saved.rows[0])throw new Error("Supplier offer publication replay has no offer");
+        await client.query("COMMIT");
+        return {offer:mapOffer(saved.rows[0]),replayed:true};
+      }
+      const eligible=await client.query<Row>(
+        `SELECT o.* FROM buildverse_market_offers o
+          JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published'
+          JOIN buildverse_supplier_catalogue_entries e ON e.supplier_id=o.supplier_id AND e.product_id=o.product_id AND e.catalogue_status='published'
+          JOIN buildverse_market_suppliers s ON s.id=o.supplier_id AND s.verification_status='verified'
+          JOIN buildverse_supplier_offer_confirmations c ON c.offer_id=o.id AND c.supplier_id=o.supplier_id
+            AND c.confirmation_id=o.evidence_document_id AND c.snapshot_sha256=o.evidence_sha256
+            AND c.confirmation_method='authorized_supplier_representative_attestation' AND c.valid_until>$3
+          JOIN buildverse_supplier_representative_identity_verifications i ON i.verification_id=c.identity_verification_id
+            AND i.user_id=c.representative_user_id AND i.result='verified' AND i.revoked_at IS NULL
+            AND i.checked_at<=$3 AND i.valid_until>$3
+          JOIN buildverse_supplier_representative_authorities a ON a.authority_id=c.authority_id
+            AND a.supplier_id=s.id AND a.representative_user_id=c.representative_user_id
+            AND a.result='verified' AND a.revoked_at IS NULL
+            AND a.authority_scope IN ('commercial_offers','organization_admin')
+            AND a.effective_at<=$3 AND a.checked_at<=$3 AND a.valid_until>$3
+          JOIN buildverse_supplier_legal_verifications l ON l.verification_id=c.supplier_legal_verification_id
+            AND l.supplier_id=s.id AND l.result='verified' AND l.revoked_at IS NULL
+            AND l.checked_at<=$3 AND l.valid_until>$3
+          WHERE o.id=$1 AND o.supplier_id=$2 AND o.publication_status='draft'
+            AND o.verification_status='supplier_confirmed' AND o.revoked_at IS NULL
+            AND o.observed_at<=$3 AND o.valid_until>$3
+            AND s.legal_verification_id=l.verification_id AND s.legal_verification_result='verified'
+            AND s.legal_verification_source=l.source_system
+            AND s.legal_verification_checked_at=l.checked_at
+            AND s.legal_verification_valid_until=l.valid_until
+          FOR UPDATE OF o,p,e,s,c,i,a,l`,
+        [input.offerId,input.supplierId,now],
+      );
+      if(!eligible.rows[0])throw new Error("Supplier offer publication conflict: current confirmation, authority, legal evidence, catalogue product or validity is missing");
+      const updated=await client.query<Row>(
+        "UPDATE buildverse_market_offers SET publication_status='published',updated_at=$3 WHERE id=$1 AND supplier_id=$2 AND publication_status='draft' AND verification_status='supplier_confirmed' AND revoked_at IS NULL AND valid_until>$3 RETURNING *",
+        [input.offerId,input.supplierId,now],
+      );
+      if(updated.rowCount!==1||!updated.rows[0])throw new Error("Supplier offer publication conflict");
+      await client.query(
+        "INSERT INTO buildverse_supplier_offer_audit_events (supplier_id,offer_id,actor_user_id,action,details,idempotency_key,payload_sha256,occurred_at) VALUES($1,$2,$3,'supplier.offer.published',$4::jsonb,$5,$6,$7)",
+        [input.supplierId,input.offerId,input.actorUserId,JSON.stringify({verificationStatus:"supplier_confirmed",publicationStatus:"published",confirmationReference:eligible.rows[0].evidence_document_id}),input.idempotencyKey,input.payloadSha256,now],
+      );
+      await client.query("COMMIT");
+      return {offer:mapOffer(updated.rows[0]),replayed:false};
+    }catch(error){
+      try{await client.query("ROLLBACK")}catch(rollbackError){void rollbackError}
+      if(error&&typeof error==="object"&&"code"in error&&error.code==="23505")throw new Error("Supplier offer publication conflict");
+      throw error;
+    }finally{client.release()}
+  }
+
   async createDraft(input:Parameters<SupplierOfferRepository["createDraft"]>[0]):Promise<{offer:SupplierOfferDraft;replayed:boolean}>{
     for(const [value,label] of [[input.supplierId,"Supplier id"],[input.productId,"Product id"],[input.actorUserId,"Actor"],[input.idempotencyKey,"Idempotency key"],[input.sourceReference,"Source reference"],[input.deliveryRegion,"Delivery region"],[input.currency,"Currency"],[input.unit,"Unit"]] as const){
       if(!value.trim())throw new Error(label+" is required");

@@ -72,6 +72,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261228_038_supplier_catalogue_publish_audit.sql",
     "20261228_039_supplier_offer_draft_audit.sql",
     "20261228_040_supplier_offer_confirmation_evidence.sql",
+    "20261228_041_supplier_offer_publication.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -186,6 +187,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261228_038_supplier_catalogue_publish_audit",
       "20261228_039_supplier_offer_draft_audit",
       "20261228_040_supplier_offer_confirmation_evidence",
+      "20261228_041_supplier_offer_publication",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
     await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(39);
@@ -2239,13 +2241,26 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "SELECT verification_status FROM buildverse_market_offers WHERE id=$1",[bypassOffer.offer.id],
       );
       expect(bypassStatus.rows[0]?.verification_status).toBe("unverified");
+      const supplierOfferPublishInput={supplierId,offerId:offerA.offer.id,actorUserId:userId,
+        idempotencyKey:"supplier-offer-publish-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("supplier-offer-publish:"+offerA.offer.id)),
+        now:new Date().toISOString()};
+      const [supplierPublishedA,supplierPublishedB]=await Promise.all([
+        offerRepository.publishDraft(supplierOfferPublishInput),offerRepository.publishDraft(supplierOfferPublishInput),
+      ]);
+      expect([supplierPublishedA.replayed,supplierPublishedB.replayed].sort()).toEqual([false,true]);
+      expect(supplierPublishedA.offer).toMatchObject({id:offerA.offer.id,verificationStatus:"supplier_confirmed",publicationStatus:"published"});
+      await expect(offerRepository.publishDraft(supplierOfferPublishInput)).resolves.toMatchObject({replayed:true,offer:{id:offerA.offer.id,publicationStatus:"published"}});
+      await expect(pool!.query("UPDATE buildverse_market_offers SET publication_status='draft' WHERE id=$1",[offerA.offer.id])).rejects.toThrow("may only transition to withdrawn");
+      await expect(pool!.query("UPDATE buildverse_market_offers SET publication_status='published' WHERE id=$1",[bypassOffer.offer.id])).rejects.toThrow("current confirmed commercial offer");
+
       await expect(offerRepository.createDraft({...offerInput,idempotencyKey:"bad-unit-"+suffix,unit:"kg"}))
         .rejects.toThrow("canonical product unit");
       const offerAudit=await pool!.query<{action:string;count:string}>(
         "SELECT action,count(*)::text AS count FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 GROUP BY action ORDER BY action",
         [supplierId],
       );
-      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"2"},{action:"supplier.offer.supplier_confirmed",count:"1"}]);
+      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"2"},{action:"supplier.offer.published",count:"1"},{action:"supplier.offer.supplier_confirmed",count:"1"}]);
 
       await pool!.query(
         "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
