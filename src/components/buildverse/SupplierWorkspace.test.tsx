@@ -62,7 +62,7 @@ describe("SupplierWorkspace", () => {
     render(<SupplierWorkspace />);
     expect(await screen.findByText("Рабочее пространство поставщика")).toBeTruthy();
     expect(await screen.findByText("Товар product-1 · 125000 EUR/piece")).toBeTruthy();
-    expect(screen.getByText("Подтверждено поставщиком")).toBeTruthy();
+    expect(screen.getByText(/Опубликовано · Подтверждено поставщиком/)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/market/my-suppliers", expect.objectContaining({ credentials: "include", cache: "no-store" }));
   });
 
