@@ -195,6 +195,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261228_042_supplier_offer_withdrawal_audit",
       "20261228_043_supplier_offer_revision_lineage",
       "20261228_044_supplier_offer_revision_linear_chain",
+      "20261228_045_supplier_offer_revision_audit",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
     await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(44);
@@ -2380,7 +2381,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         "SELECT action,count(*)::text AS count FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 GROUP BY action ORDER BY action",
         [supplierId],
       );
-      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"2"},{action:"supplier.offer.published",count:"2"},{action:"supplier.offer.revision_created",count:"1"},{action:"supplier.offer.supplier_confirmed",count:"2"},{action:"supplier.offer.withdrawn",count:"2"}]);
+      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"2"},{action:"supplier.offer.published",count:"2"},{action:"supplier.offer.revision_created",count:"1"},{action:"supplier.offer.supplier_confirmed",count:"2"},{action:"supplier.offer.withdrawn",count:"1"}]);
 
       await pool!.query(
         "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
