@@ -46,6 +46,22 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
     if(!access.rows[0])throw new Error("Forbidden: current supplier identity, legal verification, membership and commercial authority are required");
   }
 
+  async listAuthorizedSuppliers(actorUserId:string):Promise<Array<{id:string;legalName:string;displayName:string}>>{
+    if(!actorUserId.trim())throw new Error("Actor is required");
+    const client=await this.pool.connect();
+    try{
+      const rows=await client.query<Row>(
+        `SELECT DISTINCT s.id,s.legal_name,s.display_name
+           FROM buildverse_market_suppliers s
+           JOIN buildverse_supplier_organization_memberships m ON m.supplier_id=s.id AND m.user_id=$1 AND m.status='active' AND m.role IN ('owner','admin','operator')
+           JOIN buildverse_supplier_representative_authorities a ON a.supplier_id=s.id AND a.representative_user_id=m.user_id AND a.result='verified' AND a.revoked_at IS NULL AND a.authority_scope IN ('commercial_offers','organization_admin') AND a.effective_at<=now() AND a.valid_until>now() AND a.checked_at<=now()
+           JOIN buildverse_supplier_representative_identity_verifications i ON i.verification_id=a.identity_verification_id AND i.user_id=a.representative_user_id AND i.result='verified' AND i.revoked_at IS NULL AND i.checked_at<=now() AND i.valid_until>now()
+           JOIN buildverse_supplier_legal_verifications l ON l.verification_id=a.supplier_legal_verification_id AND l.supplier_id=s.id AND l.result='verified' AND l.revoked_at IS NULL AND l.checked_at<=now() AND l.valid_until>now()
+          WHERE s.verification_status='verified' AND s.legal_verification_id=l.verification_id AND s.legal_verification_result='verified' AND s.legal_verification_source=l.source_system AND s.legal_verification_checked_at=l.checked_at AND s.legal_verification_valid_until=l.valid_until
+          ORDER BY s.display_name,s.id`,[actorUserId]);
+      return rows.rows.map(row=>({id:String(row.id),legalName:String(row.legal_name),displayName:String(row.display_name)}));
+    }finally{client.release()}
+  }
   async listDrafts(supplierId:string,actorUserId:string):Promise<SupplierOfferDraft[]>{
     if(!supplierId.trim()||!actorUserId.trim())throw new Error("Supplier and actor are required");
     const client=await this.pool.connect();

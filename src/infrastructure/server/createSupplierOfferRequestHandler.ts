@@ -26,6 +26,13 @@ export const createSupplierOfferRequestHandler=(options:{
   authenticator:BimSessionAuthenticator;repository:SupplierOfferRepository;now?:()=>Date;
 })=>async(request:Request):Promise<Response>=>{
   const url=new URL(request.url);
+  if(url.pathname==="/api/v1/market/my-suppliers"){
+    if(request.method!=="GET")return json({code:"METHOD_NOT_ALLOWED"},405);
+    const identity=await options.authenticator.authenticate(request,"read");
+    if(!identity?.ownerId)return json({code:"UNAUTHENTICATED"},401);
+    try{return json(await options.repository.listAuthorizedSuppliers(identity.ownerId));}
+    catch{return json({code:"SUPPLIER_LIST_FAILED"},500);}
+  }
   const match=url.pathname.match(/^\/api\/v1\/market\/suppliers\/([^/]+)\/offers(?:\/([^/]+)\/(confirm|publish))?$/);
   if(!match)return json({code:"SUPPLIER_OFFER_ROUTE_NOT_FOUND"},404);
   const supplierId=decodeURIComponent(match[1]);

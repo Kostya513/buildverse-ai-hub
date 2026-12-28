@@ -4,13 +4,23 @@ import { createSupplierOfferRequestHandler } from "./createSupplierOfferRequestH
 const offer={id:"offer-1",supplierId:"supplier-1",productId:"product-1",sourceType:"manual_quote" as const,sourceReference:"quote-1",observedAt:"2026-12-28T10:00:00.000Z",validUntil:"2026-12-29T10:00:00.000Z",priceMinor:125000,currency:"EUR",unit:"piece",taxRatePercent:19,taxIncluded:true,availability:"in_stock" as const,leadTimeDays:3,deliveryRegion:"DE-Hessen",deliveryTerms:null,verificationStatus:"unverified" as const,publicationStatus:"draft" as const};
 const payload={productId:"product-1",sourceType:"manual_quote",sourceReference:"quote-1",validUntil:"2026-12-29T10:00:00.000Z",priceMinor:125000,currency:"EUR",unit:"piece",taxRatePercent:19,taxIncluded:true,availability:"in_stock",leadTimeDays:3,deliveryRegion:"DE-Hessen",deliveryTerms:null};
 const harness=(authenticated=true)=>{
- const repository={listDrafts:vi.fn(async()=>[offer]),createDraft:vi.fn(async()=>({offer,replayed:false})),confirmDraft:vi.fn(async()=>({offer:{...offer,verificationStatus:"supplier_confirmed" as const},replayed:false})),publishDraft:vi.fn(async()=>({offer:{...offer,verificationStatus:"supplier_confirmed" as const,publicationStatus:"published" as const},replayed:false}))} as unknown as SupplierOfferRepository;
+ const repository={listAuthorizedSuppliers:vi.fn(async()=>[{id:"supplier-1",legalName:"Supplier GmbH",displayName:"Supplier"}]),listDrafts:vi.fn(async()=>[offer]),createDraft:vi.fn(async()=>({offer,replayed:false})),confirmDraft:vi.fn(async()=>({offer:{...offer,verificationStatus:"supplier_confirmed" as const},replayed:false})),publishDraft:vi.fn(async()=>({offer:{...offer,verificationStatus:"supplier_confirmed" as const,publicationStatus:"published" as const},replayed:false}))} as unknown as SupplierOfferRepository;
  const authenticator={authenticate:vi.fn(async(_request:Request,_mode:"read"|"write")=>authenticated?{ownerId:"session-user"}:null)};
  const handler=createSupplierOfferRequestHandler({authenticator,repository,now:()=>new Date("2026-12-28T10:00:00.000Z")});
  return {handler,repository,authenticator};
 };
 const url="https://buildverse.test/api/v1/market/suppliers/supplier-1/offers";
 describe("supplier offer draft HTTP API",()=>{
+ it("lists suppliers available to the authenticated session only",async()=>{
+  const h=harness();
+  const response=await h.handler(new Request("https://buildverse.test/api/v1/market/my-suppliers?actorUserId=attacker"));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual([{id:"supplier-1",legalName:"Supplier GmbH",displayName:"Supplier"}]);
+  expect(h.repository.listAuthorizedSuppliers).toHaveBeenCalledWith("session-user");
+  const denied=harness(false);
+  expect((await denied.handler(new Request("https://buildverse.test/api/v1/market/my-suppliers"))).status).toBe(401);
+ });
+
  it("requires a session and lists only repository-authorized supplier drafts",async()=>{
   const denied=harness(false);expect((await denied.handler(new Request(url))).status).toBe(401);expect(denied.repository.listDrafts).not.toHaveBeenCalled();
   const h=harness();expect((await h.handler(new Request(url+"?actorUserId=attacker"))).status).toBe(200);expect(h.repository.listDrafts).toHaveBeenCalledWith("supplier-1","session-user");
