@@ -280,7 +280,35 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
         if(!saved.rows[0])throw new Error("Supplier offer revision replay has no offer");
         await client.query("COMMIT");return {offer:mapOffer(saved.rows[0]),replayed:true};
       }
-      const selected=await client.query<Row>("SELECT o.*,p.declared_unit FROM buildverse_market_offers o JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published' JOIN buildverse_supplier_catalogue_entries e ON e.supplier_id=o.supplier_id AND e.product_id=o.product_id AND e.catalogue_status='published' WHERE o.id=$1 AND o.supplier_id=$2 AND o.publication_status='published' AND o.verification_status='supplier_confirmed' AND o.revoked_at IS NULL AND o.valid_until>$3 AND o.observed_at<=$3 FOR UPDATE OF o,p,e",[input.predecessorOfferId,input.supplierId,now]);
+      const selected=await client.query<Row>(
+        `SELECT o.*,p.declared_unit FROM buildverse_market_offers o
+          JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published'
+          JOIN buildverse_supplier_catalogue_entries e ON e.supplier_id=o.supplier_id AND e.product_id=o.product_id AND e.catalogue_status='published'
+          JOIN buildverse_market_suppliers s ON s.id=o.supplier_id AND s.verification_status='verified'
+          JOIN buildverse_supplier_offer_confirmations c ON c.offer_id=o.id AND c.supplier_id=o.supplier_id
+            AND c.confirmation_id=o.evidence_document_id AND c.snapshot_sha256=o.evidence_sha256
+            AND c.confirmation_method='authorized_supplier_representative_attestation' AND c.valid_until>$3
+          JOIN buildverse_supplier_representative_identity_verifications i ON i.verification_id=c.identity_verification_id
+            AND i.user_id=c.representative_user_id AND i.result='verified' AND i.revoked_at IS NULL
+            AND i.checked_at<=$3 AND i.valid_until>$3
+          JOIN buildverse_supplier_representative_authorities a ON a.authority_id=c.authority_id
+            AND a.supplier_id=s.id AND a.representative_user_id=c.representative_user_id
+            AND a.result='verified' AND a.revoked_at IS NULL
+            AND a.authority_scope IN ('commercial_offers','organization_admin')
+            AND a.effective_at<=$3 AND a.checked_at<=$3 AND a.valid_until>$3
+          JOIN buildverse_supplier_legal_verifications l ON l.verification_id=c.supplier_legal_verification_id
+            AND l.supplier_id=s.id AND l.result='verified' AND l.revoked_at IS NULL
+            AND l.checked_at<=$3 AND l.valid_until>$3
+          WHERE o.id=$1 AND o.supplier_id=$2 AND o.publication_status='published'
+            AND o.verification_status='supplier_confirmed' AND o.revoked_at IS NULL
+            AND o.valid_until>$3 AND o.observed_at<=$3
+            AND s.legal_verification_id=l.verification_id AND s.legal_verification_result='verified'
+            AND s.legal_verification_source=l.source_system
+            AND s.legal_verification_checked_at=l.checked_at
+            AND s.legal_verification_valid_until=l.valid_until
+          FOR UPDATE OF o,p,e,s,c,i,a,l`,
+        [input.predecessorOfferId,input.supplierId,now],
+      );
       const parent=selected.rows[0];if(!parent)throw new Error("Supplier offer revision conflict: current published predecessor not found");
       if(String(parent.unit).trim()!==String(parent.declared_unit).trim()||input.unit.trim()!==String(parent.declared_unit).trim())throw new Error("Supplier offer revision unit must match the canonical product");
       const withdrawn=await client.query<Row>("UPDATE buildverse_market_offers SET publication_status='withdrawn',updated_at=$3 WHERE id=$1 AND supplier_id=$2 AND publication_status='published' RETURNING id",[input.predecessorOfferId,input.supplierId,now]);
