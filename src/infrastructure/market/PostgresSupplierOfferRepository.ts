@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { SupplierOfferDraft, SupplierOfferRepository } from "@/application/ports/SupplierOfferRepository";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 
@@ -12,7 +12,7 @@ const mapOffer=(r:Row):SupplierOfferDraft=>({
   taxRatePercent:r.tax_rate_percent==null?null:Number(r.tax_rate_percent),taxIncluded:Boolean(r.tax_included),
   availability:r.availability as SupplierOfferDraft["availability"],leadTimeDays:r.lead_time_days==null?null:Number(r.lead_time_days),
   deliveryRegion:String(r.delivery_region),deliveryTerms:r.delivery_terms==null?null:String(r.delivery_terms),
-  verificationStatus:"unverified",publicationStatus:"draft",
+  verificationStatus:r.verification_status as SupplierOfferDraft["verificationStatus"],publicationStatus:r.publication_status as SupplierOfferDraft["publicationStatus"],
 });
 
 /** Supplier-scoped draft offer storage; only independently verified offers can enter buyer discovery. */
@@ -65,6 +65,87 @@ export class PostgresSupplierOfferRepository implements SupplierOfferRepository 
       return rows.rows.map(mapOffer);
     }catch(error){try{await client.query("ROLLBACK")}catch(rollbackError){void rollbackError}throw error}
     finally{client.release()}
+  }
+
+  async confirmDraft(input:{supplierId:string;offerId:string;actorUserId:string;idempotencyKey:string;payloadSha256:string;now:string}):Promise<{offer:SupplierOfferDraft;replayed:boolean}>{
+    for(const [value,label] of [[input.supplierId,"Supplier id"],[input.offerId,"Offer id"],[input.actorUserId,"Actor"],[input.idempotencyKey,"Idempotency key"]] as const){
+      if(!value.trim())throw new Error(label+" is required");
+    }
+    if(input.idempotencyKey.length>128||!/^[a-f0-9]{64}$/.test(input.payloadSha256))throw new Error("Supplier offer confirmation idempotency metadata is invalid");
+    const now=new Date(input.now);
+    if(!Number.isFinite(now.getTime()))throw new Error("Supplier offer confirmation time is invalid");
+    const client=await this.pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["supplier-offer-confirm:"+input.supplierId+":"+input.actorUserId+":"+input.idempotencyKey]);
+      const permission=await client.query<Row>(
+        "SELECT a.authority_id,a.identity_verification_id,a.supplier_legal_verification_id,a.valid_until AS authority_valid_until,i.valid_until AS identity_valid_until,l.valid_until AS legal_valid_until FROM buildverse_market_suppliers s "+
+        "JOIN buildverse_supplier_organization_memberships m ON m.supplier_id=s.id AND m.user_id=$2 AND m.status='active' AND m.role IN ('owner','admin','operator') "+
+        "JOIN buildverse_supplier_representative_authorities a ON a.supplier_id=s.id AND a.representative_user_id=m.user_id AND a.result='verified' AND a.revoked_at IS NULL AND a.authority_scope IN ('commercial_offers','organization_admin') AND a.effective_at<=$3 AND a.valid_until>$3 AND a.checked_at<=$3 "+
+        "JOIN buildverse_supplier_representative_identity_verifications i ON i.verification_id=a.identity_verification_id AND i.user_id=a.representative_user_id AND i.result='verified' AND i.revoked_at IS NULL AND i.checked_at<=$3 AND i.valid_until>$3 "+
+        "JOIN buildverse_supplier_legal_verifications l ON l.verification_id=a.supplier_legal_verification_id AND l.supplier_id=s.id AND l.result='verified' AND l.revoked_at IS NULL AND l.checked_at<=$3 AND l.valid_until>$3 "+
+        "WHERE s.id=$1 AND s.verification_status='verified' AND s.legal_verification_id=l.verification_id AND s.legal_verification_result='verified' AND s.legal_verification_source=l.source_system AND s.legal_verification_checked_at=l.checked_at AND s.legal_verification_valid_until=l.valid_until FOR SHARE OF s,m,a,i,l",
+        [input.supplierId,input.actorUserId,now],
+      );
+      if(!permission.rows[0])throw new Error("Forbidden: current supplier identity, legal verification, membership and commercial authority are required");
+      const replay=await client.query<Row>(
+        "SELECT offer_id,action,payload_sha256 FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 AND actor_user_id=$2 AND idempotency_key=$3 FOR UPDATE",
+        [input.supplierId,input.actorUserId,input.idempotencyKey],
+      );
+      if(replay.rows[0]){
+        if(String(replay.rows[0].action)!=="supplier.offer.supplier_confirmed"||String(replay.rows[0].payload_sha256).trim()!==input.payloadSha256)throw new Error("Supplier offer confirmation idempotency conflict");
+        const saved=await client.query<Row>("SELECT * FROM buildverse_market_offers WHERE id=$1 AND supplier_id=$2",[String(replay.rows[0].offer_id),input.supplierId]);
+        if(!saved.rows[0])throw new Error("Supplier offer confirmation replay has no offer");
+        await client.query("COMMIT");
+        return {offer:mapOffer(saved.rows[0]),replayed:true};
+      }
+      const selected=await client.query<Row>(
+        "SELECT o.*,p.declared_unit AS product_declared_unit FROM buildverse_market_offers o "+
+        "JOIN buildverse_market_products p ON p.id=o.product_id AND p.publication_status='published' "+
+        "JOIN buildverse_supplier_catalogue_entries e ON e.supplier_id=o.supplier_id AND e.product_id=o.product_id AND e.catalogue_status='published' "+
+        "WHERE o.id=$1 AND o.supplier_id=$2 AND o.publication_status='draft' AND o.verification_status='unverified' AND o.revoked_at IS NULL AND o.valid_until>$3 AND o.observed_at<=$3 FOR UPDATE OF o,p,e",
+        [input.offerId,input.supplierId,now],
+      );
+      if(!selected.rows[0])throw new Error("Supplier offer confirmation conflict: draft, catalogue product or validity is no longer eligible");
+      const offer=selected.rows[0];
+      if(String(offer.unit).trim()!==String(offer.product_declared_unit).trim())throw new Error("Supplier offer unit no longer matches the canonical product");
+      const snapshot={
+        offerId:String(offer.id),supplierId:String(offer.supplier_id),productId:String(offer.product_id),
+        sourceType:String(offer.source_type),sourceReference:String(offer.source_reference),
+        observedAt:iso(offer.observed_at),validUntil:iso(offer.valid_until),
+        priceMinor:String(offer.price_minor),currency:String(offer.currency).trim(),unit:String(offer.unit).trim(),
+        taxRatePercent:offer.tax_rate_percent==null?null:String(offer.tax_rate_percent),taxIncluded:Boolean(offer.tax_included),
+        availability:String(offer.availability),leadTimeDays:offer.lead_time_days==null?null:Number(offer.lead_time_days),
+        deliveryRegion:String(offer.delivery_region),deliveryTerms:offer.delivery_terms==null?null:String(offer.delivery_terms),
+      };
+      const snapshotJson=JSON.stringify(snapshot);
+      const snapshotSha256=createHash("sha256").update(snapshotJson).digest("hex");
+      const confirmationId=randomUUID();
+      const confirmationValidUntil=new Date(Math.min(new Date(String(offer.valid_until)).getTime(),new Date(String(permission.rows[0].authority_valid_until)).getTime(),new Date(String(permission.rows[0].identity_valid_until)).getTime(),new Date(String(permission.rows[0].legal_valid_until)).getTime()));
+      if(confirmationValidUntil<=now)throw new Error("Supplier offer confirmation evidence is expired");
+      await client.query(
+        "INSERT INTO buildverse_supplier_offer_confirmations (confirmation_id,supplier_id,offer_id,representative_user_id,identity_verification_id,authority_id,supplier_legal_verification_id,confirmation_method,offer_snapshot,snapshot_sha256,confirmed_at,valid_until) "+
+        "VALUES($1,$2,$3,$4,$5,$6,$7,'authorized_supplier_representative_attestation',$8::jsonb,$9,$10,$11)",
+        [confirmationId,input.supplierId,input.offerId,input.actorUserId,String(permission.rows[0].identity_verification_id),String(permission.rows[0].authority_id),String(permission.rows[0].supplier_legal_verification_id),snapshotJson,snapshotSha256,now,confirmationValidUntil],
+      );
+      const updated=await client.query<Row>(
+        "UPDATE buildverse_market_offers SET verification_status='supplier_confirmed',evidence_document_id=$3,evidence_sha256=$4,updated_at=$5 "+
+        "WHERE id=$1 AND supplier_id=$2 AND publication_status='draft' AND verification_status='unverified' AND revoked_at IS NULL RETURNING *",
+        [input.offerId,input.supplierId,confirmationId,snapshotSha256,now],
+      );
+      if(updated.rowCount!==1)throw new Error("Supplier offer confirmation conflict");
+      await client.query(
+        "INSERT INTO buildverse_supplier_offer_audit_events (supplier_id,offer_id,actor_user_id,action,details,idempotency_key,payload_sha256,occurred_at) "+
+        "VALUES($1,$2,$3,'supplier.offer.supplier_confirmed',$4::jsonb,$5,$6,$7)",
+        [input.supplierId,input.offerId,input.actorUserId,JSON.stringify({confirmationId,snapshotSha256,identityVerificationId:permission.rows[0].identity_verification_id,authorityId:permission.rows[0].authority_id,supplierLegalVerificationId:permission.rows[0].supplier_legal_verification_id,attestation:"authorized supplier representative attested to this exact commercial snapshot"}),input.idempotencyKey,input.payloadSha256,now],
+      );
+      await client.query("COMMIT");
+      return {offer:mapOffer(updated.rows[0]),replayed:false};
+    }catch(error){
+      try{await client.query("ROLLBACK")}catch(rollbackError){void rollbackError}
+      if(error&&typeof error==="object"&&"code"in error&&error.code==="23505")throw new Error("Supplier offer confirmation conflict");
+      throw error;
+    }finally{client.release()}
   }
 
   async createDraft(input:Parameters<SupplierOfferRepository["createDraft"]>[0]):Promise<{offer:SupplierOfferDraft;replayed:boolean}>{

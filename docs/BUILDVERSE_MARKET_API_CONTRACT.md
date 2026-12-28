@@ -99,3 +99,14 @@ The verifier is provider-specific and remains a deployment responsibility. Until
 ### Supplier route identity pinning
 
 Migration `20261226_022_supplier_route_provider_identity.sql` adds nullable `provider_identity` to supplier delivery routes. It represents the expected authenticated identity of the remote supplier endpoint, not a user-editable label or a value inferred from an email address. Legacy routes with no identity remain available only to legacy RFQ workflows and are excluded from the purchase-order route picker and dispatch eligibility. A purchase-order route must have a non-empty identity established during a controlled supplier onboarding process and independently verified against the actual endpoint. The receipt verifier must compare the authenticated receipt identity to this exact pinned route identity. The schema field and runtime checks are implemented; a controlled route-onboarding/provisioning workflow and real protocol-specific identity verification are still outstanding.
+
+
+## Supplier offer attestation and publication boundary
+
+A supplier offer is created as `unverified/draft`. It cannot be made buyer-visible by client-supplied status fields.
+
+The authenticated supplier confirmation operation records a point-in-time attestation by a representative whose account identity, supplier legal verification, active membership, and `commercial_offers` (or `organization_admin`) authority are current at confirmation time. The server snapshots the complete commercial terms, calculates SHA-256, binds the record to the representative and the exact identity, authority, and legal-verification records, and appends an idempotency-backed audit event.
+
+This status means **the authorized supplier representative attested to the snapshot**. It is not independent proof that an external feed, document, stock count, or price source is authentic. The confirmation record and confirmed commercial fields are immutable. Its validity is bounded by the earliest of offer expiry, identity evidence expiry, supplier legal evidence expiry, and authority expiry.
+
+Buyer discovery accepts `supplier_confirmed` offers only when the confirmation record exists, matches the offer's evidence document identifier and snapshot digest, and remains current. `transaction_verified` remains a separate status for future independently verified transaction/provider evidence. Confirmation does not publish an offer; publication is a separate operation and must be implemented with its own checks and audit.

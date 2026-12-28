@@ -15,12 +15,13 @@ export interface SupplierOfferDraft {
   leadTimeDays: number | null;
   deliveryRegion: string;
   deliveryTerms: string | null;
-  verificationStatus: "unverified";
-  publicationStatus: "draft";
+  verificationStatus: "unverified" | "supplier_confirmed" | "transaction_verified";
+  publicationStatus: "draft" | "published" | "withdrawn";
 }
 
 export interface SupplierOfferRepository {
   listDrafts(supplierId: string, actorUserId: string): Promise<SupplierOfferDraft[]>;
+  confirmDraft(input: { supplierId:string; offerId:string; actorUserId:string; idempotencyKey:string; payloadSha256:string; now:string }): Promise<{offer:SupplierOfferDraft;replayed:boolean}>;
   createDraft(input: {
     supplierId: string; productId: string;
     sourceType: SupplierOfferDraft["sourceType"]; sourceReference: string;

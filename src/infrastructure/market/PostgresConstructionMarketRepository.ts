@@ -56,6 +56,14 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
         )
         AND o.publication_status='published'
         AND o.verification_status IN ('supplier_confirmed','transaction_verified')
+        AND (o.verification_status='transaction_verified' OR EXISTS (
+          SELECT 1 FROM buildverse_supplier_offer_confirmations c
+           WHERE c.offer_id=o.id AND c.supplier_id=o.supplier_id
+             AND c.confirmation_id=o.evidence_document_id
+             AND c.snapshot_sha256=o.evidence_sha256
+             AND c.confirmation_method='authorized_supplier_representative_attestation'
+             AND c.valid_until>$1
+        ))
         AND o.valid_until IS NOT NULL AND o.valid_until>$1 AND o.observed_at<=$1 AND o.observed_at>=$3 AND o.revoked_at IS NULL
         AND ($2::text IS NULL OR o.delivery_region=$2) ORDER BY s.display_name,s.id`,[now,region?.trim()||null,new Date(now.getTime()-this.maxObservationAgeMs)]);
       return r.rows.map(mapSupplier);
@@ -95,6 +103,14 @@ export class PostgresConstructionMarketRepository implements ConstructionMarketR
         )
         AND o.product_id=$1 AND o.delivery_region=$2 AND o.publication_status='published'
         AND o.verification_status IN ('supplier_confirmed','transaction_verified')
+        AND (o.verification_status='transaction_verified' OR EXISTS (
+          SELECT 1 FROM buildverse_supplier_offer_confirmations c
+           WHERE c.offer_id=o.id AND c.supplier_id=o.supplier_id
+             AND c.confirmation_id=o.evidence_document_id
+             AND c.snapshot_sha256=o.evidence_sha256
+             AND c.confirmation_method='authorized_supplier_representative_attestation'
+             AND c.valid_until>$3
+        ))
         AND o.valid_until IS NOT NULL AND o.valid_until>$3 AND o.observed_at<=$3 AND o.observed_at>=$4 AND o.revoked_at IS NULL
         ORDER BY o.observed_at DESC,o.price_minor ASC LIMIT 200`,[productId,region,now,oldestAcceptedObservation]);
       return r.rows

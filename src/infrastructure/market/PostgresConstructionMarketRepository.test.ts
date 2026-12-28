@@ -26,6 +26,9 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(query.mock.calls[0][0]).toContain("v.revoked_at IS NULL");
     expect(query.mock.calls[0][0]).toContain("v.source_system=s.legal_verification_source");
     expect(query.mock.calls[0][0]).toContain("o.publication_status='published'");
+    expect(query.mock.calls[0][0]).toContain("buildverse_supplier_offer_confirmations");
+    expect(query.mock.calls[0][0]).toContain("c.confirmation_id=o.evidence_document_id");
+    expect(query.mock.calls[0][0]).toContain("c.snapshot_sha256=o.evidence_sha256");
     expect(query.mock.calls[0][0]).toContain("o.observed_at>=$4");
     expect(query.mock.calls[0][0]).toContain("o.revoked_at IS NULL");
     expect(query.mock.calls[0][1]?.[3]).toEqual(new Date("2026-12-19T12:00:00.000Z"));
@@ -244,6 +247,8 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(sql).toContain("v.source_system=s.legal_verification_source");
     expect(sql).toContain("v.checked_at=s.legal_verification_checked_at");
     expect(sql).toContain("v.valid_until=s.legal_verification_valid_until");
+    expect(sql).toContain("buildverse_supplier_offer_confirmations");
+    expect(sql).toContain("c.valid_until>$1");
     expect(query.mock.calls[0][1]?.[0]).toBe(now);
   });
 
@@ -260,6 +265,8 @@ describe("PostgresConstructionMarketRepository", () => {
     expect(sql).toContain("v.source_system=s.legal_verification_source");
     expect(sql).toContain("v.checked_at=s.legal_verification_checked_at");
     expect(sql).toContain("v.valid_until=s.legal_verification_valid_until");
+    expect(sql).toContain("buildverse_supplier_offer_confirmations");
+    expect(sql).toContain("c.valid_until>$3");
     expect(query.mock.calls[0][1]?.[2]).toBe(now);
   });
 

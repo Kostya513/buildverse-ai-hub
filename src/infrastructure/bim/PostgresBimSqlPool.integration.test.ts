@@ -71,6 +71,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261228_037_supplier_catalogue_update_audit.sql",
     "20261228_038_supplier_catalogue_publish_audit.sql",
     "20261228_039_supplier_offer_draft_audit.sql",
+    "20261228_040_supplier_offer_confirmation_evidence.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -184,9 +185,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261228_037_supplier_catalogue_update_audit",
       "20261228_038_supplier_catalogue_publish_audit",
       "20261228_039_supplier_offer_draft_audit",
+      "20261228_040_supplier_offer_confirmation_evidence",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(38);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(39);
   });
 
 
@@ -2198,16 +2200,35 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         verificationStatus:"unverified",publicationStatus:"draft",
       });
       await expect(offerRepository.createDraft(offerInput)).resolves.toMatchObject({replayed:true,offer:{id:offerA.offer.id}});
+      const confirmationInput={supplierId,offerId:offerA.offer.id,actorUserId:userId,
+        idempotencyKey:"supplier-offer-confirm-"+suffix,
+        payloadSha256:sha256(new TextEncoder().encode("supplier-offer-confirm:"+offerA.offer.id)),
+        now:new Date().toISOString()};
+      const [confirmedA,confirmedB]=await Promise.all([
+        offerRepository.confirmDraft(confirmationInput),offerRepository.confirmDraft(confirmationInput),
+      ]);
+      expect([confirmedA.replayed,confirmedB.replayed].sort()).toEqual([false,true]);
+      expect(confirmedA.offer).toMatchObject({id:offerA.offer.id,verificationStatus:"supplier_confirmed",publicationStatus:"draft"});
+      const confirmation=await pool!.query<{snapshot_sha256:string;offer_snapshot:Record<string,unknown>;representative_user_id:string}>(
+        "SELECT snapshot_sha256,offer_snapshot,representative_user_id FROM buildverse_supplier_offer_confirmations WHERE offer_id=$1",
+        [offerA.offer.id],
+      );
+      expect(confirmation.rows).toHaveLength(1);
+      expect(confirmation.rows[0].snapshot_sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(confirmation.rows[0].offer_snapshot).toMatchObject({offerId:offerA.offer.id,supplierId,productId,priceMinor:"125000",currency:"EUR"});
+      expect(confirmation.rows[0].representative_user_id).toBe(userId);
+      await expect(pool!.query("UPDATE buildverse_supplier_offer_confirmations SET snapshot_sha256=$2 WHERE offer_id=$1",[offerA.offer.id,"0".repeat(64)])).rejects.toThrow("immutable");
+      await expect(pool!.query("UPDATE buildverse_market_offers SET price_minor=price_minor+1 WHERE id=$1",[offerA.offer.id])).rejects.toThrow("immutable");
       const offerDrafts=await offerRepository.listDrafts(supplierId,userId);
       expect(offerDrafts).toHaveLength(1);
-      expect(offerDrafts[0]).toMatchObject({id:offerA.offer.id,unit:"piece",deliveryRegion:"DE-Hessen"});
+      expect(offerDrafts[0]).toMatchObject({id:offerA.offer.id,unit:"piece",deliveryRegion:"DE-Hessen",verificationStatus:"supplier_confirmed"});
       await expect(offerRepository.createDraft({...offerInput,idempotencyKey:"bad-unit-"+suffix,unit:"kg"}))
         .rejects.toThrow("canonical product unit");
       const offerAudit=await pool!.query<{action:string;count:string}>(
-        "SELECT action,count(*)::text AS count FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 GROUP BY action",
+        "SELECT action,count(*)::text AS count FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1 GROUP BY action ORDER BY action",
         [supplierId],
       );
-      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"1"}]);
+      expect(offerAudit.rows).toEqual([{action:"supplier.offer.draft_created",count:"1"},{action:"supplier.offer.supplier_confirmed",count:"1"}]);
 
       await pool!.query(
         "UPDATE buildverse_supplier_representative_identity_verifications SET revoked_at=$2 WHERE verification_id=$1",
@@ -2215,6 +2236,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       );
       await expect(repository.listEntries(supplierId,userId)).rejects.toThrow("current supplier identity");
       await expect(offerRepository.listDrafts(supplierId,userId)).rejects.toThrow("current supplier identity");
+      await expect(offerRepository.confirmDraft({...confirmationInput,idempotencyKey:"confirm-after-revocation-"+suffix,payloadSha256:sha256(new TextEncoder().encode("confirm-after-revocation"))})).rejects.toThrow("current supplier identity");
       await expect(offerRepository.createDraft({...offerInput,idempotencyKey:"offer-after-revocation-"+suffix,payloadSha256:sha256(new TextEncoder().encode("offer-after-revocation"))})).rejects.toThrow("current supplier identity");
       await expect(repository.publishDraft({...publishInput,idempotencyKey:"publish-after-revocation-"+suffix,payloadSha256:sha256(new TextEncoder().encode("publish-after-revocation"))})).rejects.toThrow("current supplier identity");
       await expect(repository.updateDraft({
@@ -2226,6 +2248,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         payloadSha256:sha256(new TextEncoder().encode("after-revocation")),
       })).rejects.toThrow("current supplier identity");
     } finally {
+      await pool!.query("TRUNCATE TABLE buildverse_supplier_offer_confirmations");
       await pool!.query("DELETE FROM buildverse_supplier_offer_audit_events WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_market_offers WHERE supplier_id=$1",[supplierId]);
       await pool!.query("DELETE FROM buildverse_supplier_catalogue_audit_events WHERE supplier_id=$1",[supplierId]);

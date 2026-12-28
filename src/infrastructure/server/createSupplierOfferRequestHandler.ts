@@ -26,14 +26,28 @@ export const createSupplierOfferRequestHandler=(options:{
   authenticator:BimSessionAuthenticator;repository:SupplierOfferRepository;now?:()=>Date;
 })=>async(request:Request):Promise<Response>=>{
   const url=new URL(request.url);
-  const match=url.pathname.match(/^\/api\/v1\/market\/suppliers\/([^/]+)\/offers$/);
+  const match=url.pathname.match(/^\/api\/v1\/market\/suppliers\/([^/]+)\/offers(?:\/([^/]+)\/confirm)?$/);
   if(!match)return json({code:"SUPPLIER_OFFER_ROUTE_NOT_FOUND"},404);
   const supplierId=decodeURIComponent(match[1]);
+  const offerId=match[2]?decodeURIComponent(match[2]):null;
   const write=request.method!=="GET";
   const identity=await options.authenticator.authenticate(request,write?"write":"read");
   if(!identity?.ownerId)return json({code:"UNAUTHENTICATED"},401);
   try{
-    if(request.method==="GET")return json(await options.repository.listDrafts(supplierId,identity.ownerId));
+    if(request.method==="GET"){if(offerId)return json({code:"METHOD_NOT_ALLOWED"},405);return json(await options.repository.listDrafts(supplierId,identity.ownerId));}
+    if(offerId){
+      if(request.method!=="POST")return json({code:"METHOD_NOT_ALLOWED"},405);
+      if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
+      const idempotencyKey=request.headers.get("idempotency-key")?.trim()??"";
+      if(!idempotencyKey||idempotencyKey.length>128)return json({code:"IDEMPOTENCY_KEY_REQUIRED"},400);
+      let body:unknown;try{body=await request.json()}catch{return json({code:"SUPPLIER_OFFER_CONFIRMATION_INVALID"},400)}
+      const parsed=z.object({}).strict().safeParse(body);
+      if(!parsed.success)return json({code:"SUPPLIER_OFFER_CONFIRMATION_INVALID"},400);
+      const canonical={supplierId,offerId,action:"supplier.offer.supplier_confirmed"};
+      const payloadSha256=createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+      const result=await options.repository.confirmDraft({supplierId,offerId,actorUserId:identity.ownerId,idempotencyKey,payloadSha256,now:(options.now??(()=>new Date()))().toISOString()});
+      return json(result,200);
+    }
     if(request.method!=="POST")return json({code:"METHOD_NOT_ALLOWED"},405);
     if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
     const idempotencyKey=request.headers.get("idempotency-key")?.trim()??"";
