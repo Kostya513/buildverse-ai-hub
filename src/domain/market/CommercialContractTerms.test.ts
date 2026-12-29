@@ -44,8 +44,8 @@ describe("deriveCommercialContractTerms",()=>{
   expect(()=>deriveCommercialContractTerms(excessiveTax)).toThrow("exceeds supported decimal precision");
   const negativeLead=structuredClone(order);negativeLead.quoteSnapshot.lines[0].leadTimeDays=-1;
   expect(()=>deriveCommercialContractTerms(negativeLead)).toThrow("non-negative integer");
-  const malformedTaxFlag=structuredClone(order) as PurchaseOrder & {quoteSnapshot:{lines:Array<{taxIncluded:unknown}>}};
-  malformedTaxFlag.quoteSnapshot.lines[0].taxIncluded="false";
+  const malformedTaxFlag=structuredClone(order) as unknown as PurchaseOrder;
+  (malformedTaxFlag.quoteSnapshot.lines[0] as unknown as {taxIncluded:unknown}).taxIncluded="false";
   expect(()=>deriveCommercialContractTerms(malformedTaxFlag)).toThrow("explicitly true or false");
  });
  it("rejects a purchase order whose RFQ and quote snapshots have inconsistent supplier identity",()=>{
