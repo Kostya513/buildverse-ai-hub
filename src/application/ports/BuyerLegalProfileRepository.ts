@@ -16,6 +16,10 @@ export interface BuyerLegalProfileRepository {
     idempotencyKey: string;
     payloadSha256: string;
   }): Promise<{ verificationId: string; result: BuyerLegalProfileVerification["result"]; replayed: boolean }>;
+  revokeVerification(input: {
+    ownerId: string; projectId: string; profileId: string; verificationId: string;
+    actorId: string; reason: string; revokedAt: string; idempotencyKey: string; payloadSha256: string;
+  }): Promise<{ verificationId: string; revoked: true; replayed: boolean }>;
   selectVerifiedProfile(input: {
     ownerId: string;
     projectId: string;
