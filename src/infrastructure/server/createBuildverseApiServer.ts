@@ -9,6 +9,7 @@ import { PostgresSupplierQuoteRepository } from "../market/PostgresSupplierQuote
 import { PostgresPurchaseOrderRepository } from "../market/PostgresPurchaseOrderRepository";
 import { PostgresCommercialContractRepository } from "../market/PostgresCommercialContractRepository";
 import { PostgresBuyerLegalProfileRepository } from "../market/PostgresBuyerLegalProfileRepository";
+import type { BuyerLegalVerificationProvider } from "@/application/ports/BuyerLegalVerificationProvider";
 import { createBuyerLegalProfileRequestHandler } from "./createBuyerLegalProfileRequestHandler";
 import { createCommercialContractRequestHandler } from "./createCommercialContractRequestHandler";
 import { PostgresPurchaseOrderDispatchRepository } from "../market/PostgresPurchaseOrderDispatchRepository";
@@ -56,6 +57,7 @@ export interface CreateBuildverseApiServerOptions {
   supplierLegalVerificationRevocationAuthorizer?: SupplierLegalVerificationRevocationAuthorizer;
   supplierRepresentativeAuthorityReviewer?: SupplierRepresentativeAuthorityReviewerAuthorizer;
   supplierRepresentativeAuthorityProvider?: SupplierRepresentativeAuthorityProposalProvider;
+  buyerLegalVerificationProvider?: BuyerLegalVerificationProvider;
 }
 const sha256Hex = async (value: string): Promise<string> => {
   if (!globalThis.crypto?.subtle) throw new Error("Web Crypto SHA-256 is required by the BUILDVERSE API runtime");
@@ -87,7 +89,7 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const purchaseOrders = new PostgresPurchaseOrderRepository(options.pool);
   const commercialContracts = new PostgresCommercialContractRepository(options.pool);
   const buyerLegalProfiles = new PostgresBuyerLegalProfileRepository(options.pool);
-  const buyerLegalProfilesHandler = createBuyerLegalProfileRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, repository: buyerLegalProfiles, now: options.now });
+  const buyerLegalProfilesHandler = createBuyerLegalProfileRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, repository: buyerLegalProfiles, verificationProvider: options.buyerLegalVerificationProvider, now: options.now });
   const commercialContractsHandler = createCommercialContractRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, repository: commercialContracts, now: options.now });
   const purchaseOrderDispatches = new PostgresPurchaseOrderDispatchRepository(options.pool);
   const supplierOnboarding = new PostgresSupplierOnboardingRepository(options.pool);
