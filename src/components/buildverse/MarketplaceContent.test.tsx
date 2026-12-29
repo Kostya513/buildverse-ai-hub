@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   listAssignments: vi.fn().mockResolvedValue([]), proposeAssignment: vi.fn(), reviewAssignment: vi.fn(),
   listAuditEvents: vi.fn(), createRfqDraft: vi.fn(), listProcurementRequests: vi.fn().mockResolvedValue([]), listSupplierQuotes: vi.fn().mockResolvedValue([]), listPurchaseOrders: vi.fn().mockResolvedValue([]), approveSupplierQuote: vi.fn(),
   listPurchaseOrderDispatches: vi.fn().mockResolvedValue([]), listPurchaseOrderDeliveryRoutes: vi.fn().mockResolvedValue([]), dispatchPurchaseOrder: vi.fn(),
+  listCommercialContracts: vi.fn().mockResolvedValue([]), createCommercialContractDraft: vi.fn(),
   user: { id: "user-1" }, activeProjectId: "project-1",
 }));
 vi.mock("@/hooks/useAuth", () => ({ getCurrentCsrfToken: () => "csrf-token", useAuth: () => ({ user: mocks.user }) }));
@@ -27,6 +28,8 @@ vi.mock("@/infrastructure/http/HttpBimMarketDecisionRepository", () => ({
     listPurchaseOrderDispatches = mocks.listPurchaseOrderDispatches;
     listPurchaseOrderDeliveryRoutes = mocks.listPurchaseOrderDeliveryRoutes;
     dispatchPurchaseOrder = mocks.dispatchPurchaseOrder;
+    listCommercialContracts = mocks.listCommercialContracts;
+    createCommercialContractDraft = mocks.createCommercialContractDraft;
   },
   BimMarketDecisionApiError: class extends Error { status = 409; },
 }));
