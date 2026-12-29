@@ -35,6 +35,23 @@ describe("deriveCommercialContractTerms",()=>{
   const y=structuredClone(order);y.rfqSnapshot.lines[0].quantity=0.0000001;y.quoteSnapshot.lines[0].quantity=0.0000001;
   expect(()=>deriveCommercialContractTerms(y)).toThrow("precision");
  });
+ it("rejects negative or malformed commercial inputs before arithmetic",()=>{
+  const negativePrice=structuredClone(order);negativePrice.quoteSnapshot.lines[0].unitPriceMinor=-1;
+  expect(()=>deriveCommercialContractTerms(negativePrice)).toThrow("non-negative safe integer");
+  const zeroQuantity=structuredClone(order);zeroQuantity.quoteSnapshot.lines[0].quantity=0;
+  expect(()=>deriveCommercialContractTerms(zeroQuantity)).toThrow("positive and finite");
+  const excessiveTax=structuredClone(order);excessiveTax.quoteSnapshot.lines[0].taxRatePercent=100.01;
+  expect(()=>deriveCommercialContractTerms(excessiveTax)).toThrow("exceeds supported decimal precision");
+  const negativeLead=structuredClone(order);negativeLead.quoteSnapshot.lines[0].leadTimeDays=-1;
+  expect(()=>deriveCommercialContractTerms(negativeLead)).toThrow("non-negative integer");
+  const malformedTaxFlag=structuredClone(order) as PurchaseOrder & {quoteSnapshot:{lines:Array<{taxIncluded:unknown}>}};
+  malformedTaxFlag.quoteSnapshot.lines[0].taxIncluded="false";
+  expect(()=>deriveCommercialContractTerms(malformedTaxFlag)).toThrow("explicitly true or false");
+ });
+ it("rejects a purchase order whose RFQ and quote snapshots have inconsistent supplier identity",()=>{
+  const x=structuredClone(order);x.quoteSnapshot.supplierId="another-supplier";
+  expect(()=>deriveCommercialContractTerms(x)).toThrow("identities or currencies do not agree");
+ });
  it("rejects unsafe totals and extra quote lines",()=>{
   const x=structuredClone(order);x.quoteSnapshot.lines[0].unitPriceMinor=Number.MAX_SAFE_INTEGER;
   expect(()=>deriveCommercialContractTerms(x)).toThrow("safe minor-unit range");
