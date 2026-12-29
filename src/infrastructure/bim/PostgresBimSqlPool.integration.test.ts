@@ -24,6 +24,7 @@ import { PostgresSupplierLegalVerificationRepository } from "@/infrastructure/ma
 import { PostgresSupplierRepresentativeAuthorityRepository } from "@/infrastructure/market/PostgresSupplierRepresentativeAuthorityRepository";
 import { PostgresSupplierCatalogueRepository } from "@/infrastructure/market/PostgresSupplierCatalogueRepository";
 import { PostgresSupplierOfferRepository } from "@/infrastructure/market/PostgresSupplierOfferRepository";
+import { PostgresBuyerLegalProfileRepository } from "@/infrastructure/market/PostgresBuyerLegalProfileRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -809,6 +810,90 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       await pool!.query("DELETE FROM buildverse_projects WHERE id = $1", [projectId]);
       await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id = $1", [ownerId]);
     }
+  });
+
+  it("persists buyer legal profiles, verifies evidence, selects and revokes it atomically in PostgreSQL", async () => {
+    const suffix = randomUUID();
+    const ownerId = `buyer-legal-owner-${suffix}`;
+    const projectId = `buyer-legal-project-${suffix}`;
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials
+        (user_id,email_normalized,password_hash,status)
+       VALUES($1,$2,$3,'active')`,
+      [ownerId,`${suffix}@buyer-legal.integration`,"a".repeat(64)],
+    );
+    const projectRepository = new PostgresProjectRepository(pool!,() => projectId);
+    await projectRepository.create({ownerId,name:"Buyer legal integration",type:"private_house",areaSqm:100});
+    const repository = new PostgresBuyerLegalProfileRepository(pool!);
+    const now = new Date();
+    const profile = {
+      profileId:`buyer-profile-${suffix}`,ownerId,projectId,revisionNumber:1,
+      countryCode:"DE",legalName:"Buyer Integration GmbH",
+      registrationIdentifierType:"Handelsregister",registrationIdentifier:`HRB-${suffix}`,
+      taxIdentifierType:"USt-IdNr",taxIdentifier:"DE123456789",legalForm:"GmbH",
+      createdBy:ownerId,createdAt:now.toISOString(),
+    };
+    const digest = (value:string) => createHash("sha256").update(value).digest("hex");
+    const createPayload = digest(JSON.stringify(profile));
+    const created = await repository.createProfile({profile,idempotencyKey:`create-${suffix}`,payloadSha256:createPayload});
+    expect(created.replayed).toBe(false);
+    const replay = await repository.createProfile({profile,idempotencyKey:`create-${suffix}`,payloadSha256:createPayload});
+    expect(replay.replayed).toBe(true);
+    expect(replay.profile.profileId).toBe(profile.profileId);
+    await expect(pool!.query(
+      "UPDATE buildverse_buyer_legal_profiles SET legal_name='Tampered' WHERE profile_id=$1",
+      [profile.profileId],
+    )).rejects.toThrow("immutable");
+    const verificationId = `buyer-verification-${suffix}`;
+    const checkedAt = new Date(Date.now()-1000);
+    const validUntil = new Date(Date.now()+86400000);
+    const verification = {
+      verificationId,profileId:profile.profileId,sourceSystem:"test-registry",
+      sourceRecordReference:`registry-record-${suffix}`,verificationMethod:"registry-lookup",
+      result:"verified" as const,evidenceReference:`evidence://${suffix}`,
+      evidenceSha256:digest("evidence-"+suffix),verifiedBySystem:"integration-verifier",
+      checkedAt:checkedAt.toISOString(),validUntil:validUntil.toISOString(),
+    };
+    const recorded = await repository.recordVerification({
+      ownerId,projectId,profileId:profile.profileId,verification,actorId:ownerId,
+      idempotencyKey:`verify-${suffix}`,payloadSha256:digest(JSON.stringify(verification)),
+    });
+    expect(recorded).toMatchObject({verificationId,result:"verified",replayed:false});
+    const selected = await repository.selectVerifiedProfile({
+      ownerId,projectId,profileId:profile.profileId,verificationId,actorId:ownerId,
+      selectedAt:new Date().toISOString(),idempotencyKey:`select-${suffix}`,
+      payloadSha256:digest("select-"+suffix),
+    });
+    expect(selected.replayed).toBe(false);
+    const activeSelection = await pool!.query(
+      "SELECT profile_id,verification_id FROM buildverse_project_buyer_legal_profile_selections WHERE owner_id=$1 AND project_id=$2",
+      [ownerId,projectId],
+    );
+    expect(activeSelection.rows).toEqual([{profile_id:profile.profileId,verification_id:verificationId}]);
+    const revoked = await repository.revokeVerification({
+      ownerId,projectId,profileId:profile.profileId,verificationId,actorId:ownerId,
+      reason:"Independent source withdrew evidence",revokedAt:new Date().toISOString(),
+      idempotencyKey:`revoke-${suffix}`,payloadSha256:digest("revoke-"+suffix),
+    });
+    expect(revoked).toMatchObject({verificationId,revoked:true,replayed:false});
+    const clearedSelection = await pool!.query(
+      "SELECT profile_id FROM buildverse_project_buyer_legal_profile_selections WHERE owner_id=$1 AND project_id=$2",
+      [ownerId,projectId],
+    );
+    expect(clearedSelection.rows).toHaveLength(0);
+    await expect(repository.selectVerifiedProfile({
+      ownerId,projectId,profileId:profile.profileId,verificationId,actorId:ownerId,
+      selectedAt:new Date().toISOString(),idempotencyKey:`select-again-${suffix}`,
+      payloadSha256:digest("select-again-"+suffix),
+    })).rejects.toThrow("Current unrevoked verified");
+    const audit = await pool!.query<{action:string}>(
+      "SELECT action FROM buildverse_buyer_legal_profile_audit_events WHERE owner_id=$1 AND project_id=$2 ORDER BY event_id",
+      [ownerId,projectId],
+    );
+    expect(audit.rows.map(row=>row.action)).toEqual([
+      "buyer_legal_profile.created","buyer_legal_profile.verification_recorded",
+      "buyer_legal_profile.selected","buyer_legal_profile.verification_revoked",
+    ]);
   });
 
   it("enforces project and model BIM roles and serializes access with membership changes", async () => {
