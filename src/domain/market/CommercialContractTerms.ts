@@ -39,8 +39,6 @@ export const deriveCommercialContractTerms=(order:PurchaseOrder):CommercialContr
     if(!line.id)throw new Error("RFQ line identity is required for contract terms");
     const q=quoteByLine.get(line.id);
     if(!q)throw new Error("Supplier quote is missing an approved RFQ line");
-    if(q.productId!==line.productId||q.quantity!==line.quantity||q.unit.trim().toLowerCase()!==line.unit.trim().toLowerCase()||order.quoteSnapshot.currency!==order.currency)
-      throw new Error("Approved quote line no longer matches the RFQ commercial scope");
     if (typeof q.id !== "string" || !q.id.trim() || typeof q.unit !== "string" || !q.unit.trim()) {
       throw new Error("Supplier quote line identity and unit are required");
     }
@@ -53,6 +51,8 @@ export const deriveCommercialContractTerms=(order:PurchaseOrder):CommercialContr
       throw new Error("Contract lead time must be a non-negative integer");
     }
     const qty=fraction(q.quantity,"Contract quantity",6), rate=fraction(q.taxRatePercent,"Tax rate",2);
+    if(q.productId!==line.productId||q.quantity!==line.quantity||q.unit.trim().toLowerCase()!==line.unit.trim().toLowerCase()||order.quoteSnapshot.currency!==order.currency)
+      throw new Error("Approved quote line no longer matches the RFQ commercial scope");
     if(rate.numerator>100n*rate.denominator)throw new Error("Contract tax rate exceeds 100 percent");
     const subtotal=roundHalfUp(BigInt(q.unitPriceMinor)*qty.numerator,qty.denominator);
     const rateBps=rate.numerator*100n;
