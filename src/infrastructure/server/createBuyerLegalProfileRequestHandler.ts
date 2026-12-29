@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { BuyerLegalProfileRepository } from "@/application/ports/BuyerLegalProfileRepository";
-import { createBuyerLegalProfile } from "@/domain/market/BuyerLegalProfile";
+import { createBuyerLegalProfile, type BuyerLegalProfileIdentity } from "@/domain/market/BuyerLegalProfile";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 
@@ -50,7 +50,7 @@ export const createBuyerLegalProfileRequestHandler=(options:{
     if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
     let body:unknown;try{body=await request.json();}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
     const parsed=identitySchema.safeParse(body);if(!parsed.success)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
-    const normalized={...parsed.data,countryCode:parsed.data.countryCode.toUpperCase()};
+    const normalized: BuyerLegalProfileIdentity = {...parsed.data,countryCode:parsed.data.countryCode.toUpperCase()} as BuyerLegalProfileIdentity;
     const payloadSha256=createHash("sha256").update(JSON.stringify({ownerId,projectId,identity:normalized})).digest("hex");
     const profile=createBuyerLegalProfile({profileId:createId(),ownerId,projectId,revisionNumber:nextRevision,identity:normalized,createdBy:session.ownerId,createdAt:now().toISOString()});
     const saved=await options.repository.createProfile({profile,idempotencyKey:key,payloadSha256});
