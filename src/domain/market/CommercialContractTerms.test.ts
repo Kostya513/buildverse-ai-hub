@@ -32,7 +32,7 @@ describe("deriveCommercialContractTerms",()=>{
  it("rejects quote scope mismatch and unsupported quantity precision",()=>{
   const x=structuredClone(order);x.quoteSnapshot.lines[0].productId="other";
   expect(()=>deriveCommercialContractTerms(x)).toThrow("matches the RFQ commercial scope");
-  const y=structuredClone(order);y.quoteSnapshot.lines[0].quantity=0.0000001;
+  const y=structuredClone(order);y.rfqSnapshot.lines[0].quantity=0.0000001;y.quoteSnapshot.lines[0].quantity=0.0000001;
   expect(()=>deriveCommercialContractTerms(y)).toThrow("precision");
  });
  it("rejects unsafe totals and extra quote lines",()=>{
