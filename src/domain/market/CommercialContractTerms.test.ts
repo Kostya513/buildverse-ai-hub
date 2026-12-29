@@ -41,7 +41,7 @@ describe("deriveCommercialContractTerms",()=>{
   const zeroQuantity=structuredClone(order);zeroQuantity.quoteSnapshot.lines[0].quantity=0;
   expect(()=>deriveCommercialContractTerms(zeroQuantity)).toThrow("positive and finite");
   const excessiveTax=structuredClone(order);excessiveTax.quoteSnapshot.lines[0].taxRatePercent=100.01;
-  expect(()=>deriveCommercialContractTerms(excessiveTax)).toThrow("exceeds supported decimal precision");
+  expect(()=>deriveCommercialContractTerms(excessiveTax)).toThrow("exceeds 100 percent");
   const negativeLead=structuredClone(order);negativeLead.quoteSnapshot.lines[0].leadTimeDays=-1;
   expect(()=>deriveCommercialContractTerms(negativeLead)).toThrow("non-negative integer");
   const malformedTaxFlag=structuredClone(order) as unknown as PurchaseOrder;
