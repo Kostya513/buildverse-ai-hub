@@ -2,6 +2,7 @@ import type { BimProductAssignment } from "@/domain/bim/BimProductAssignment";
 import type { BimProductAssignmentAuditEvent, BimAssignmentDecision } from "@/application/ports/BimProductAssignmentReviewRepository";
 import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
 import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
+import type { CommercialContract } from "@/domain/market/CommercialContract";
 import type { VerifiedSupplierDeliveryRoute } from "@/application/ports/ProcurementDispatchRepository";
 
 export interface PurchaseOrderDeliveryRouteOption {
@@ -116,6 +117,30 @@ export class HttpBimMarketDecisionRepository {
     const params = new URLSearchParams({ projectId });
     const result = await this.request<{ requests: ProcurementRequest[] }>(`/procurement-requests?${params}`);
     return result.requests;
+  }
+
+  async listCommercialContracts(projectId: string): Promise<CommercialContract[]> {
+    const params = new URLSearchParams({ projectId });
+    const result = await this.request<{ contracts: CommercialContract[] }>(`/commercial-contracts?${params}`);
+    return result.contracts;
+  }
+
+  async createCommercialContractDraft(input: {
+    projectId: string; purchaseOrderId: string; idempotencyKey: string;
+  }): Promise<CommercialContract> {
+    const { projectId, purchaseOrderId, idempotencyKey } = input;
+    if (!idempotencyKey.trim() || idempotencyKey.length > 128) {
+      throw new BimMarketDecisionApiError("A valid idempotency key is required.", 400, "IDEMPOTENCY_KEY_REQUIRED");
+    }
+    const params = new URLSearchParams({ projectId });
+    const result = await this.request<{ contract: CommercialContract; executed: false; signed: false }>(
+      `/purchase-orders/${encodeURIComponent(purchaseOrderId)}/contracts?${params}`,
+      { method: "POST", headers: { "idempotency-key": idempotencyKey }, body: JSON.stringify({}) },
+    );
+    if (result.executed !== false || result.signed !== false || result.contract.status !== "draft") {
+      throw new Error("Commercial contract API returned an unexpected lifecycle state");
+    }
+    return result.contract;
   }
 
   async listPurchaseOrders(projectId: string): Promise<PurchaseOrder[]> {

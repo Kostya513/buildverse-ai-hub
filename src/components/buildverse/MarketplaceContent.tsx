@@ -13,6 +13,7 @@ import type { ProcurementRequest } from "@/domain/market/ProcurementRequest";
 import { HttpBimMarketDecisionRepository, BimMarketDecisionApiError, type PurchaseOrderDeliveryRouteOption, type PurchaseOrderDispatchSummary } from "@/infrastructure/http/HttpBimMarketDecisionRepository";
 import type { SupplierQuoteAssessmentRecord } from "@/application/ports/SupplierQuoteRepository";
 import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
+import type { CommercialContract } from "@/domain/market/CommercialContract";
 import SupplierWorkspace from "@/components/buildverse/SupplierWorkspace";
 
 const availabilityLabel: Record<MarketOffer["availability"], string> = {
@@ -71,6 +72,9 @@ const MarketplaceContent = () => {
   const [rfqBusy, setRfqBusy] = useState<string | null>(null);
   const [rfqError, setRfqError] = useState<string | null>(null);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [commercialContracts, setCommercialContracts] = useState<CommercialContract[]>([]);
+  const [contractBusy, setContractBusy] = useState<string | null>(null);
+  const [contractError, setContractError] = useState<string | null>(null);
   const [purchaseOrderError, setPurchaseOrderError] = useState<string | null>(null);
   const [approvalRationales, setApprovalRationales] = useState<Record<string, string>>({});
   const [approvalErrors, setApprovalErrors] = useState<Record<string, string>>({});
@@ -244,6 +248,21 @@ const MarketplaceContent = () => {
     } finally { setApprovalBusy(null); }
   };
 
+  const createCommercialContract = async (order: PurchaseOrder) => {
+    if (!activeProjectId || contractBusy) return;
+    setContractBusy(order.id);
+    setContractError(null);
+    try {
+      const contract = await decisions.createCommercialContractDraft({
+        projectId: activeProjectId, purchaseOrderId: order.id,
+        idempotencyKey: `commercial-contract:${order.id}:draft:v1`,
+      });
+      setCommercialContracts((items) => [contract, ...items.filter((item) => item.id !== contract.id)]);
+    } catch (error) {
+      setContractError(error instanceof Error ? error.message : "Не удалось создать договорный черновик.");
+    } finally { setContractBusy(null); }
+  };
+
   const loadPurchaseOrderDeliveryRoutes = async (order: PurchaseOrder) => {
     if (!activeProjectId || deliveryRouteLoading) return;
     setDeliveryRouteLoading(order.id);
@@ -361,6 +380,7 @@ const MarketplaceContent = () => {
         <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold text-foreground">Согласованные заказы проекта</h3><span className="text-xs text-muted-foreground">{purchaseOrders.length}</span></div>
         <p className="text-xs text-muted-foreground">Это внутренние утверждения заказов. Они ещё не отправлены поставщикам и не означают принятие заказа, оплату или поставку.</p>
         {purchaseOrderError && <p role="alert" className="text-xs text-red-300">{purchaseOrderError}</p>}
+        {contractError && <p role="alert" className="text-xs text-red-300">{contractError}</p>}
         {purchaseOrders.map((order) => {
           const dispatch = purchaseOrderDispatches.find((item) => item.purchaseOrderId === order.id);
           const routes = deliveryRoutesByOrder[order.id];
@@ -376,6 +396,21 @@ const MarketplaceContent = () => {
             <p className="text-muted-foreground">Поставщик: {order.supplierId} · {order.currency} · статус: {order.status}</p>
             <p className="text-muted-foreground">Согласован: {new Date(order.approvedAt).toLocaleString()} · пользователь: {order.approvedBy}</p>
             <p className="text-muted-foreground">Обоснование: {order.approvalRationale}</p>
+            {(() => {
+              const contract = commercialContracts.find((item) => item.purchaseOrderId === order.id);
+              return contract ? (
+                <div className="rounded-md border border-white/10 bg-white/[0.03] p-2 space-y-1">
+                  <p className="font-semibold text-foreground">Договор {contract.id} · версия {contract.currentVersion} · {contract.status}</p>
+                  <p className="text-muted-foreground">SHA-256 снимка: {contract.version.snapshotSha256}</p>
+                  <p className="text-amber-300">Черновик договора не подписан и не означает исполнения заказа.</p>
+                </div>
+              ) : (
+                <Button type="button" size="sm" variant="outline" disabled={contractBusy !== null || order.status !== "approved_pending_dispatch"}
+                  onClick={() => void createCommercialContract(order)}>
+                  {contractBusy === order.id ? "Создаём договор…" : "Создать черновик договора"}
+                </Button>
+              );
+            })()}
             {dispatch ? (
               <div className="space-y-1">
                 <p className={dispatch.state === "delivery_unknown" || dispatch.state === "permanent_failed" ? "text-amber-300" : "text-emerald-300"}>
