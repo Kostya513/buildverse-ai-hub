@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { CommercialContractRepository } from "@/application/ports/CommercialContractRepository";
 import type { CommercialContract, CommercialContractVersion } from "@/domain/market/CommercialContract";
 import type { PurchaseOrder } from "@/domain/market/PurchaseOrder";
+import { deriveCommercialContractTerms } from "@/domain/market/CommercialContractTerms";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 
 type Row = Record<string, unknown>;
@@ -76,7 +77,8 @@ export class PostgresCommercialContractRepository implements CommercialContractR
         rfqSnapshot:json(orderRow.rfq_snapshot_json), quoteSnapshot:json(orderRow.quote_snapshot_json),
         assessmentSnapshot:json(orderRow.assessment_snapshot_json),
       };
-      const snapshotJson = JSON.stringify(order);
+      const snapshot = { ...order, commercialTerms: deriveCommercialContractTerms(order) };
+      const snapshotJson = JSON.stringify(snapshot);
       const snapshotSha256 = digest(snapshotJson);
       const inserted = await client.query<Row>(
         `INSERT INTO buildverse_commercial_contracts
@@ -90,7 +92,7 @@ export class PostgresCommercialContractRepository implements CommercialContractR
         `INSERT INTO buildverse_commercial_contract_versions
           (contract_id,version_number,source_purchase_order_id,snapshot_json,snapshot_sha256,created_by,created_at)
          VALUES($1,1,$2,$3::jsonb,$4,$5,$6) RETURNING *`,
-        [input.id,input.purchaseOrderId,order,snapshotSha256,input.actorId,input.createdAt],
+        [input.id,input.purchaseOrderId,snapshot,snapshotSha256,input.actorId,input.createdAt],
       );
       await client.query(
         `INSERT INTO buildverse_market_audit_events
