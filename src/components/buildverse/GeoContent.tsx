@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { Search, MapPin, Sparkles, Download, Bot } from "lucide-react";
+import {
+  Search, MapPin, Sparkles, Cloud, Layers, Mountain, TreePine, Sun,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/* ═══════════════════════════════════════════
-   GEO INTELLIGENCE
-   ═══════════════════════════════════════════ */
 const geoTabs = [
   { id: "climate", label: "Климат", icon: Cloud },
   { id: "soil", label: "Грунт", icon: Layers },
@@ -14,7 +13,11 @@ const geoTabs = [
   { id: "sun", label: "Солнце", icon: Sun },
 ];
 
-export const GeoContent = ({ onNavigate }) => {
+interface GeoContentProps {
+  onNavigate: (id: string) => void;
+}
+
+export const GeoContent = ({ onNavigate }: GeoContentProps) => {
   const [activeTab, setActiveTab] = useState("climate");
   const [query, setQuery] = useState("");
 
@@ -40,7 +43,11 @@ export const GeoContent = ({ onNavigate }) => {
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${activeTab === tab.id ? "bg-primary/20 text-primary border border-primary/30" : "glass-card text-muted-foreground hover:text-foreground"}`}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all duration-300 ${
+              activeTab === tab.id
+                ? "bg-primary/20 text-primary border border-primary/30"
+                : "glass-card text-muted-foreground hover:text-foreground"
+            }`}
           >
             <tab.icon className="w-3.5 h-3.5" />
             {tab.label}
@@ -60,16 +67,22 @@ export const GeoContent = ({ onNavigate }) => {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="glass-card rounded-xl p-4 space-y-2">
-          <h4 className="text-sm font-semibold text-foreground">Климат</h4>
-          <p className="text-xs text-muted-foreground leading-relaxed">Температура, осадки, ветровая нагрузка, снеговой район.</p>
+          <h4 className="text-sm font-medium text-foreground">Климат</h4>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Температура, осадки, ветровая нагрузка, снеговой район.
+          </p>
         </div>
         <div className="glass-card rounded-xl p-4 space-y-2">
-          <h4 className="text-sm font-semibold text-foreground">Грунт</h4>
-          <p className="text-xs text-muted-foreground leading-relaxed">Тип почвы, УГВ, несущая способность, пучинистость.</p>
+          <h4 className="text-sm font-medium text-foreground">Грунт</h4>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Тип почвы, УГВ, несущая способность, пучинистость.
+          </p>
         </div>
         <div className="glass-card rounded-xl p-4 space-y-2">
-          <h4 className="text-sm font-semibold text-foreground">Рельеф</h4>
-          <p className="text-xs text-muted-foreground leading-relaxed">Уклоны, высотные отметки, ориентация по сторонам света.</p>
+          <h4 className="text-sm font-medium text-foreground">Рельеф</h4>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Уклоны, высотные отметки, ориентация по сторонам света.
+          </p>
         </div>
       </div>
     </div>

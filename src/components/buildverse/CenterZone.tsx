@@ -1,22 +1,22 @@
 import { Bot } from "lucide-react";
-import StaticPage from "./СтaticPage";
-import ProfilePage from "./ПrofilePage";
-import SettingsPage from "./СettingsPage";
-import PartnersPage from "./ПartnersPage";
-import PrivacyPage from "./ПrivacyPage";
-import HelpPage from "./НpPage";
-import PricingPage from "./ПricingPage";
-import EstimatePage from "./ЕstimatePage";
-import DigitalPassportPage from "./ДigitalPassportPage";
-import ProjectsPage from "./ПrojectsPage";
-import DocumentsPage from "./ДocumentsPage";
-import NotificationsPage from "./НotificationsPage";
-import { AIChatContent } from "./АIChatContent";
-import { GeoContent } from "./ГeoContent";
-import { StroynetContent } from "./СtroynetContent";
-import { MarketplaceContent } from "./МarketplaceContent";
-import { InvestContent } from "./ИnvestContent";
-import { ContractorsContent } from "./СontractorsContent";
+import StaticPage from "./StaticPage";
+import ProfilePage from "./ProfilePage";
+import SettingsPage from "./SettingsPage";
+import PartnersPage from "./PartnersPage";
+import PrivacyPage from "./PrivacyPage";
+import HelpPage from "./HelpPage";
+import PricingPage from "./PricingPage";
+import EstimatePage from "./EstimatePage";
+import DigitalPassportPage from "./DigitalPassportPage";
+import ProjectsPage from "./ProjectsPage";
+import DocumentsPage from "./DocumentsPage";
+import NotificationsPage from "./NotificationsPage";
+import { AIChatContent } from "./AIChatContent";
+import { GeoContent } from "./GeoContent";
+import { StroynetContent } from "./StroynetContent";
+import { MarketplaceContent } from "./MarketplaceContent";
+import { InvestContent } from "./InvestContent";
+import { ContractorsContent } from "./ContractorsContent";
 import type { useChats } from "@/hooks/useChats";
 
 interface CenterZoneProps {
@@ -47,7 +47,7 @@ const sectionTitles: Record<string, string> = {
   help: "Помощь",
 };
 
-const CenterZone = ({ activeSection, onRequestAuth, onNavigate, userRole, chatHook }) => {
+const CenterZone = ({ activeSection, onRequestAuth, onNavigate, userRole, chatHook }: CenterZoneProps) => {
   const staticPages = ["about"];
 
   const renderContent = () => {
@@ -63,15 +63,24 @@ const CenterZone = ({ activeSection, onRequestAuth, onNavigate, userRole, chatHo
     if (activeSection === "settings") return <SettingsPage />;
 
     switch (activeSection) {
-      case "chat": return <AIChatContent onNavigate={onNavigate} userRole={userRole} chatHook={chatHook} />;
-      case "geo": return <GeoContent onNavigate={onNavigate} />;
-      case "projects": return <ProjectsPage onNavigate={onNavigate} />;
-      case "documents": return <DocumentsPage onNavigate={onNavigate} />;
-      case "stroynet": return <StroynetContent onRequestAuth={onRequestAuth} />;
-      case "market": return <MarketplaceContent />;
-      case "invest": return <InvestContent />;
-      case "contractors": return <ContractorsContent />;
-      default: return null;
+      case "chat":
+        return <AIChatContent onNavigate={onNavigate} userRole={userRole} chatHook={chatHook} />;
+      case "geo":
+        return <GeoContent onNavigate={onNavigate} />;
+      case "projects":
+        return <ProjectsPage onNavigate={onNavigate} />;
+      case "documents":
+        return <DocumentsPage onNavigate={onNavigate} />;
+      case "stroynet":
+        return <StroynetContent onRequestAuth={onRequestAuth} />;
+      case "market":
+        return <MarketplaceContent />;
+      case "invest":
+        return <InvestContent />;
+      case "contractors":
+        return <ContractorsContent />;
+      default:
+        return null;
     }
   };
 
@@ -79,12 +88,12 @@ const CenterZone = ({ activeSection, onRequestAuth, onNavigate, userRole, chatHo
     <div className="flex-1 min-w-0 flex flex-col gap-2">
       {activeSection !== "chat" && (
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-lg font-bold text-foreground">
+          <h2 className="text-lg font-light text-foreground tracking-wide">
             {sectionTitles[activeSection] || activeSection}
           </h2>
           <button
             onClick={() => onNavigate("chat")}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors duration-300"
           >
             <Bot className="w-3.5 h-3.5" />
             ← Вернуться в чат
@@ -92,11 +101,11 @@ const CenterZone = ({ activeSection, onRequestAuth, onNavigate, userRole, chatHo
         </div>
       )}
 
-      <div className={`flex-1 ${activeSection === "chat" ? "" : "overflow-y-auto scrollbar-none"}`}
-      >
+      <div className={`flex-1 ${activeSection === "chat" ? "" : "overflow-y-auto scrollbar-none"}`}>
         {renderContent()}
       </div>
     </div>
   );
+};
 
 export default CenterZone;

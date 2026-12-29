@@ -10,7 +10,7 @@
    Глубокий графит, ювелирная точность, один акцент.
    ═══════════════════════════════════════════ */
 
-Layer base {
+@layer base {
   :root {
     /* ── База: глубокий графит с холодным подтоном ── */
     --background: 210 45% 8%;
@@ -75,9 +75,7 @@ Layer base {
     --tracking-display: 0.02em;
     --tracking-label: 0.12em;
   }
-}
 
-Layer base {
   * {
     @apply border-border;
   }
@@ -89,7 +87,7 @@ Layer base {
   body {
     @apply bg-background text-foreground;
     background: radial-gradient(ellipse 120% 80% at 50% -10%, hsl(210 50% 14%) 0%, transparent 50%),
-                linear-gradient(165deg,hsl(210 50% 7%) 0%,hsl(210 45% 5%) 100%);
+                linear-gradient(165deg, hsl(210 50% 7%) 0%, hsl(210 45% 5%) 100%);
     background-attachment: fixed;
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
@@ -109,7 +107,7 @@ Layer base {
   }
 }
 
-Layer components {
+@layer components {
   /* ── Базовое стекло ── */
   .glass-card {
     background: hsla(var(--glass-bg) / 0.08);

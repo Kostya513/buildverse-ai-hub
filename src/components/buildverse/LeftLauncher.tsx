@@ -23,21 +23,21 @@ interface LeftLauncherProps {
   onSelect: (id: string) => void;
 }
 
-const LeftLauncher = ({ activeId, onSelect}: LeftLauncherProps) => {
-  const [hoveredId, set hoveredId] = useState<string | null>(null);
+const LeftLauncher = ({ activeId, onSelect }: LeftLauncherProps) => {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   return (
     <aside className="glass-panel-left flex flex-col items-center gap-2 w-16 py-4 h-full">
       {tiles.map((tile) => {
         const isActive = activeId === tile.id;
-        const is hovered = hoveredId === tile.id;
+        const isHovered = hoveredId === tile.id;
 
         return (
           <div
             key={tile.id}
             className="relative"
-            onMouseEnter={() => set hoveredId(tile.id)}
-            onMouseLeave={() => set hoveredId(null)}
+            onMouseEnter={() => setHoveredId(tile.id)}
+            onMouseLeave={() => setHoveredId(null)}
           >
             <button
               onClick={() => onSelect(tile.id)}
@@ -47,20 +47,20 @@ const LeftLauncher = ({ activeId, onSelect}: LeftLauncherProps) => {
                   : "glass-card hover:bg-white/10 hover:scale-110"
                 }`}
             >
-              <tile.icon className={`w-5 h-5 transition-colors ${isActive ? "text-primary" : "text-muted-foreground"}`)} />
+              <tile.icon className={`w-5 h-5 transition-colors ${isActive ? "text-primary" : "text-muted-foreground"}`} />
             </button>
 
-            {is hovered && (
+            {isHovered && (
               <div
                 className="absolute left-full top-1/2 -translate-y-1/2 ml-3 z-50 pointer-events-none animate-scale-in"
-                style={{ transformOrigin: "left center"}}
+                style={{ transformOrigin: "left center" }}
               >
                 <div className="glass-card glass-glow rounded-2xl px-5 py-4 min-w-[220px] border border-white/15">
                   <div className="flex items-center gap-3 mb-2">
                     <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center shrink-0">
                       <tile.icon className="w-5 h-5 text-primary" />
                     </div>
-                    <span className="text-sm font-bold text-foreground">{tile.label}</span>
+                    <span className="text-sm font-medium text-foreground">{tile.label}</span>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">{tile.desc}</p>
                 </div>
@@ -71,7 +71,7 @@ const LeftLauncher = ({ activeId, onSelect}: LeftLauncherProps) => {
       })}
     </aside>
   );
-}
+};
 
 export { tiles };
 export default LeftLauncher;
