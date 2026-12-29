@@ -1,0 +1,29 @@
+import type { BuyerLegalProfile, BuyerLegalProfileIdentity, BuyerLegalProfileVerification } from "@/domain/market/BuyerLegalProfile";
+
+export interface BuyerLegalProfileRepository {
+  createProfile(input: {
+    profile: BuyerLegalProfile;
+    idempotencyKey: string;
+    payloadSha256: string;
+  }): Promise<{ profile: BuyerLegalProfile; replayed: boolean }>;
+  listProfiles(input: { ownerId: string; projectId: string; actorId: string }): Promise<BuyerLegalProfile[]>;
+  recordVerification(input: {
+    ownerId: string;
+    projectId: string;
+    profileId: string;
+    verification: BuyerLegalProfileVerification;
+    actorId: string;
+    idempotencyKey: string;
+    payloadSha256: string;
+  }): Promise<{ verificationId: string; result: BuyerLegalProfileVerification["result"]; replayed: boolean }>;
+  selectVerifiedProfile(input: {
+    ownerId: string;
+    projectId: string;
+    profileId: string;
+    verificationId: string;
+    actorId: string;
+    selectedAt: string;
+    idempotencyKey: string;
+    payloadSha256: string;
+  }): Promise<{ profileId: string; verificationId: string; replayed: boolean }>;
+}
