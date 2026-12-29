@@ -24,7 +24,7 @@ describe("buyer legal profile domain", () => {
   });
   it("requires a valid country code and registration identity", () => {
     expect(() => normalizeBuyerLegalProfileIdentity({ ...base.identity, countryCode: "DEU" }))
-      .toThrow("ISO alpha-2");
+      .toThrow("country code is invalid");
     expect(() => normalizeBuyerLegalProfileIdentity({ ...base.identity, legalName: " " }))
       .toThrow("legal name");
     expect(() => normalizeBuyerLegalProfileIdentity({ ...base.identity, registrationIdentifier: " " }))
