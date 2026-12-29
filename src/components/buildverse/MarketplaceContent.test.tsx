@@ -242,6 +242,30 @@ describe("MarketplaceContent", () => {
     expect(await screen.findByText("В очереди на отправку")).toBeInTheDocument();
   });
 
+  it("creates and restores a commercial contract draft from an approved purchase order", async () => {
+    const order = { id: "po-contract-ui", ownerId: "user-1", projectId: "project-1", rfqId: "rfq-contract",
+      quoteId: "quote-contract", supplierId: "supplier-contract", currency: "EUR", status: "approved_pending_dispatch",
+      approvedAt: "2026-12-26T09:00:00.000Z", approvedBy: "user-1",
+      approvalRationale: "Коммерческие условия проверены.",
+      rfqSnapshot: {}, quoteSnapshot: {}, assessmentSnapshot: {} };
+    const contract = { id: "contract-ui", ownerId: "user-1", projectId: "project-1", purchaseOrderId: order.id,
+      supplierId: order.supplierId, status: "draft", currentVersion: 1, createdBy: "user-1",
+      createdAt: "2026-12-26T10:00:00.000Z",
+      version: { contractId: "contract-ui", versionNumber: 1, sourcePurchaseOrderId: order.id,
+        snapshot: order, snapshotSha256: "a".repeat(64), createdBy: "user-1", createdAt: "2026-12-26T10:00:00.000Z" } };
+    mocks.listPurchaseOrders.mockResolvedValue([order]);
+    mocks.listCommercialContracts.mockResolvedValue([]);
+    mocks.createCommercialContractDraft.mockResolvedValue(contract);
+    render(<MarketplaceContent />);
+    fireEvent.click(await screen.findByRole("button", { name: "Создать черновик договора" }));
+    await waitFor(() => expect(mocks.createCommercialContractDraft).toHaveBeenCalledWith({
+      projectId: "project-1", purchaseOrderId: order.id,
+      idempotencyKey: `commercial-contract:${order.id}:draft:v1`,
+    }));
+    expect(await screen.findByText(/Договор contract-ui · версия 1 · draft/)).toBeInTheDocument();
+    expect(screen.getByText(/Черновик договора не подписан/)).toBeInTheDocument();
+  });
+
   it("restores queued purchase order dispatch status when reopening a project", async () => {
     const order = { id: "po-restore", ownerId: "user-1", projectId: "project-1", rfqId: "rfq-restore",
       quoteId: "quote-restore", supplierId: "supplier-restore", currency: "EUR", status: "approved_pending_dispatch",
