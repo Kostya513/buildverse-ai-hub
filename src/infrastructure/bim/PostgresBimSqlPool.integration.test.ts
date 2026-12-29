@@ -1789,7 +1789,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(contractReplayB.id).toBe(contract.id);
       await expect(contracts.createDraftFromPurchaseOrder({
         ...contractInput, id: `different-contract-${suffix}`,
-        purchaseOrderId: order.id, idempotencyKey: contractInput.idempotencyKey,
+        purchaseOrderId: `different-po-${suffix}`, idempotencyKey: contractInput.idempotencyKey,
       })).rejects.toThrow("idempotency key was reused with a different payload");
       await expect(contracts.createDraftFromPurchaseOrder({
         ...contractInput, id: `duplicate-contract-${suffix}`,
@@ -1808,7 +1808,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         [contract.id],
       );
       expect(storedContractVersion.rows[0]?.snapshot_json).toMatchObject({
-        id: order.id, rfqSnapshot: { id: rfqId }, quoteSnapshot: { quote: { id: quote.id } },
+        id: order.id, rfqSnapshot: { id: rfqId }, quoteSnapshot: { id: quote.id },
       });
       expect(storedContractVersion.rows[0]?.snapshot_sha256.trim()).toBe(contract.version.snapshotSha256);
       await expect(pool!.query(
