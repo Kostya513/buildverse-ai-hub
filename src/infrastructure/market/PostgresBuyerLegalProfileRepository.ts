@@ -72,8 +72,10 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
+      // Serialize all profile creations within one project. The revision is
+      // assigned from PostgreSQL while this transaction-level lock is held.
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[
-        "buyer-legal-profile:"+p.ownerId+":"+p.projectId+":"+p.createdBy+":"+input.idempotencyKey,
+        "buyer-legal-profile-project:"+p.ownerId+":"+p.projectId,
       ]);
       await this.assertProjectAccess(client,{ownerId:p.ownerId,projectId:p.projectId,actorId:p.createdBy,write:true});
       const replay = await client.query<Row>(
@@ -95,6 +97,16 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
         await client.query("COMMIT");
         return {profile:mapProfile(saved.rows[0]),replayed:true};
       }
+      const revision=await client.query<{next_revision:number|string}>(
+        `SELECT COALESCE(MAX(revision_number)+1,1) AS next_revision
+           FROM buildverse_buyer_legal_profiles
+          WHERE owner_id=$1 AND project_id=$2`,
+        [p.ownerId,p.projectId],
+      );
+      const revisionNumber=Number(revision.rows[0]?.next_revision);
+      if(!Number.isSafeInteger(revisionNumber)||revisionNumber<1) {
+        throw new Error("Buyer legal profile revision could not be allocated");
+      }
       const inserted=await client.query<Row>(
         `INSERT INTO buildverse_buyer_legal_profiles
           (profile_id,owner_id,project_id,revision_number,country_code,legal_name,
@@ -102,7 +114,7 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
            legal_form,created_by,idempotency_key,payload_sha256,created_at)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
          RETURNING *`,
-        [p.profileId,p.ownerId,p.projectId,p.revisionNumber,p.countryCode,p.legalName,
+        [p.profileId,p.ownerId,p.projectId,revisionNumber,p.countryCode,p.legalName,
          p.registrationIdentifierType,p.registrationIdentifier,p.taxIdentifierType??null,
          p.taxIdentifier??null,p.legalForm??null,p.createdBy,input.idempotencyKey,
          input.payloadSha256,p.createdAt],
@@ -112,7 +124,7 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
           (owner_id,project_id,profile_id,actor_user_id,action,details,idempotency_key,payload_sha256)
          VALUES($1,$2,$3,$4,'buyer_legal_profile.created',$5::jsonb,$6,$7)`,
         [p.ownerId,p.projectId,p.profileId,p.createdBy,JSON.stringify({
-          revisionNumber:p.revisionNumber,countryCode:p.countryCode,
+          revisionNumber,countryCode:p.countryCode,
           registrationIdentifierType:p.registrationIdentifierType,
         }),input.idempotencyKey,input.payloadSha256],
       );

@@ -840,6 +840,31 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const replay = await repository.createProfile({profile,idempotencyKey:`create-${suffix}`,payloadSha256:createPayload});
     expect(replay.replayed).toBe(true);
     expect(replay.profile.profileId).toBe(profile.profileId);
+
+    // Distinct idempotency keys racing in the same project must receive
+    // sequential revisions instead of both attempting the same number.
+    const concurrentProfiles = await Promise.all([
+      repository.createProfile({
+        profile:{...profile,profileId:`buyer-profile-a-${suffix}`,revisionNumber:2,
+          registrationIdentifier:`HRB-A-${suffix}`},
+        idempotencyKey:`create-a-${suffix}`,
+        payloadSha256:digest(`create-a-${suffix}`),
+      }),
+      repository.createProfile({
+        profile:{...profile,profileId:`buyer-profile-b-${suffix}`,revisionNumber:2,
+          registrationIdentifier:`HRB-B-${suffix}`},
+        idempotencyKey:`create-b-${suffix}`,
+        payloadSha256:digest(`create-b-${suffix}`),
+      }),
+    ]);
+    expect(concurrentProfiles.every(result=>!result.replayed)).toBe(true);
+    expect(concurrentProfiles.map(result=>result.profile.revisionNumber).sort((x,y)=>x-y)).toEqual([2,3]);
+    const persistedRevisions=await pool!.query<{revision_number:number}>(
+      "SELECT revision_number FROM buildverse_buyer_legal_profiles WHERE owner_id=$1 AND project_id=$2 ORDER BY revision_number",
+      [ownerId,projectId],
+    );
+    expect(persistedRevisions.rows.map(row=>row.revision_number)).toEqual([1,2,3]);
+
     await expect(pool!.query(
       "UPDATE buildverse_buyer_legal_profiles SET legal_name='Tampered' WHERE profile_id=$1",
       [profile.profileId],
@@ -891,7 +916,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       [ownerId,projectId],
     );
     expect(audit.rows.map(row=>row.action)).toEqual([
-      "buyer_legal_profile.created","buyer_legal_profile.verification_recorded",
+      "buyer_legal_profile.created","buyer_legal_profile.created","buyer_legal_profile.created",
+      "buyer_legal_profile.verification_recorded",
       "buyer_legal_profile.selected","buyer_legal_profile.verification_revoked",
     ]);
   });

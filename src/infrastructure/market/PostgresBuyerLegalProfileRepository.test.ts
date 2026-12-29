@@ -34,6 +34,7 @@ describe("PostgresBuyerLegalProfileRepository",()=>{
       statements.push(sql);
       if(sql.includes("FROM buildverse_projects"))return {rows:[{owner_id:"owner-1",role:"owner"}],rowCount:1};
       if(sql.includes("FROM buildverse_buyer_legal_profile_audit_events"))return {rows:[],rowCount:0};
+      if(sql.includes("COALESCE(MAX(revision_number)+1,1)"))return {rows:[{next_revision:1}],rowCount:1};
       if(sql.includes("INSERT INTO buildverse_buyer_legal_profiles"))return {rows:[profileRow],rowCount:1};
       return {rows:[],rowCount:1};
     });
@@ -42,7 +43,8 @@ describe("PostgresBuyerLegalProfileRepository",()=>{
       profile,idempotencyKey:"create-1",payloadSha256:"a".repeat(64),
     });
     expect(result).toMatchObject({profile:{profileId:"buyer-1",ownerId:"owner-1",countryCode:"DE"},replayed:false});
-    expect(statements.some(sql=>sql.includes("pg_advisory_xact_lock"))).toBe(true);
+    expect(statements.some(sql=>sql.includes("buyer-legal-profile-project:owner-1:project-1"))).toBe(true);
+    expect(statements.some(sql=>sql.includes("COALESCE(MAX(revision_number)+1,1)"))).toBe(true);
     expect(statements.some(sql=>sql.includes("m.role IN ('owner','admin','editor','viewer')"))).toBe(true);
     expect(statements.some(sql=>sql.includes("buyer_legal_profile.created"))).toBe(true);
     expect(statements.at(-1)).toBe("COMMIT");
