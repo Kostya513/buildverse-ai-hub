@@ -11,6 +11,7 @@ export interface BuildverseApiRequestHandlerOptions {
   market?: BuildverseApiRouteHandler;
   marketDecisions?: BuildverseApiRouteHandler;
   commercialContracts?: BuildverseApiRouteHandler;
+  buyerLegalProfiles?: BuildverseApiRouteHandler;
   stroymax?: BuildverseApiRouteHandler;
 }
 
@@ -26,6 +27,9 @@ export const createBuildverseApiRequestHandler = (
   if (path === "/api/v1/agent/stroymax/chat") {
     if (options.stroymax) return options.stroymax(request);
     return new Response(JSON.stringify({ code: "STROYMAX_NOT_CONFIGURED" }), { status: 503, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private" } });
+  }
+  if (path === "/api/v1/market/buyer-legal-profiles" || path.startsWith("/api/v1/market/buyer-legal-profiles/")) {
+    if (options.buyerLegalProfiles) return options.buyerLegalProfiles(request);
   }
   if ((path === "/api/v1/market/commercial-contracts" || path.startsWith("/api/v1/market/purchase-orders/") && path.endsWith("/contracts")) && options.commercialContracts) {
     return options.commercialContracts(request);

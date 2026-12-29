@@ -89,4 +89,14 @@ describe("createBuildverseApiRequestHandler", () => {
     expect(market).not.toHaveBeenCalled();
   });
 
+
+  it("dispatches buyer legal profile routes to the project-scoped identity handler", async () => {
+    const buyerLegalProfiles = vi.fn(async () => new Response("buyer-legal", { status: 201 }));
+    const handler = createBuildverseApiRequestHandler({ auth: async () => new Response("auth"), bim: async () => new Response("bim"), buyerLegalProfiles });
+    const response = await handler(new Request("https://buildverse.test/api/v1/market/buyer-legal-profiles?projectId=p1", { method: "POST" }));
+    expect(response.status).toBe(201);
+    expect(await response.text()).toBe("buyer-legal");
+    expect(buyerLegalProfiles).toHaveBeenCalledOnce();
+  });
+
 });

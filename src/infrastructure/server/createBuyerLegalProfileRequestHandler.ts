@@ -1,0 +1,89 @@
+import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { BuyerLegalProfileRepository } from "@/application/ports/BuyerLegalProfileRepository";
+import { createBuyerLegalProfile } from "@/domain/market/BuyerLegalProfile";
+import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
+
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store, private",Pragma:"no-cache"}});
+const identitySchema=z.object({
+ countryCode:z.string().trim().length(2),legalName:z.string().trim().min(1).max(300),
+ registrationIdentifierType:z.string().trim().min(1).max(80),registrationIdentifier:z.string().trim().min(1).max(160),
+ taxIdentifierType:z.string().trim().max(80).optional().nullable(),taxIdentifier:z.string().trim().max(160).optional().nullable(),
+ legalForm:z.string().trim().max(120).optional().nullable(),
+}).strict();
+const selectionSchema=z.object({verificationId:z.string().trim().min(1).max(128)}).strict();
+const revocationSchema=z.object({reason:z.string().trim().min(1).max(1000)}).strict();
+
+/** Buyer legal identity API. Verification evidence can only be recorded by a separately trusted verifier, never by this client-facing handler. */
+export const createBuyerLegalProfileRequestHandler=(options:{
+ authenticator:BimSessionAuthenticator;pool:BimSqlPool;repository:BuyerLegalProfileRepository;now?:()=>Date;createId?:()=>string;
+})=>{
+ const now=options.now??(()=>new Date()),createId=options.createId??randomUUID;
+ return async(request:Request):Promise<Response>=>{
+  const url=new URL(request.url),path=url.pathname,collection="/api/v1/market/buyer-legal-profiles";
+  const tail=path.startsWith(collection+"/")?path.slice(collection.length+1).split("/"):[ ];
+  const selectMatch=tail.length===2&&tail[1]==="select"?tail:null;
+  const revokeMatch=tail.length===4&&tail[1]==="verifications"&&tail[3]==="revoke"?tail:null;
+  if(path!==collection&&!selectMatch&&!revokeMatch)return json({code:"BUYER_LEGAL_PROFILE_ROUTE_NOT_FOUND"},404);
+  if(!["GET","POST"].includes(request.method))return json({code:"METHOD_NOT_ALLOWED"},405);
+  const write=request.method==="POST";
+  const session=await options.authenticator.authenticate(request,write?"write":"read");
+  if(!session?.ownerId)return json({code:"UNAUTHENTICATED"},401);
+  const projectId=url.searchParams.get("projectId")?.trim()??"";
+  if(!projectId||projectId.length>128)return json({code:"MARKET_PROJECT_REQUIRED"},400);
+  const key=request.headers.get("idempotency-key")?.trim()??"";
+  if(write&&(!key||key.length>128))return json({code:"IDEMPOTENCY_KEY_REQUIRED"},400);
+  try{
+   const client=await options.pool.connect();let ownerId:string|null=null,nextRevision=1;
+   try{
+    const project=await client.query<{owner_id:string;next_revision:string|number}>(
+     "SELECT p.owner_id,COALESCE((SELECT MAX(revision_number)+1 FROM buildverse_buyer_legal_profiles WHERE owner_id=p.owner_id AND project_id=p.id),1) AS next_revision FROM buildverse_projects p WHERE p.id=$1 LIMIT 1",[projectId]);
+    ownerId=project.rows[0]?.owner_id??null;nextRevision=Number(project.rows[0]?.next_revision??1);
+   }finally{client.release();}
+   if(!ownerId)return json({code:"MARKET_PROJECT_NOT_FOUND"},404);
+   if(path===collection&&request.method==="GET"){
+    const profiles=await options.repository.listProfiles({ownerId,projectId,actorId:session.ownerId});
+    return json({profiles});
+   }
+   if(path===collection&&request.method==="POST"){
+    if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
+    let body:unknown;try{body=await request.json();}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
+    const parsed=identitySchema.safeParse(body);if(!parsed.success)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
+    const normalized={...parsed.data,countryCode:parsed.data.countryCode.toUpperCase()};
+    const payloadSha256=createHash("sha256").update(JSON.stringify({ownerId,projectId,identity:normalized})).digest("hex");
+    const profile=createBuyerLegalProfile({profileId:createId(),ownerId,projectId,revisionNumber:nextRevision,identity:normalized,createdBy:session.ownerId,createdAt:now().toISOString()});
+    const saved=await options.repository.createProfile({profile,idempotencyKey:key,payloadSha256});
+    return json({profile:saved.profile,replayed:saved.replayed,verificationRequired:true},saved.replayed?200:201);
+   }
+   if(selectMatch&&request.method==="POST"){
+    if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
+    let profileId:string;try{profileId=decodeURIComponent(selectMatch[0]);}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
+    if(!profileId.trim()||profileId.length>128)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
+    let body:unknown;try{body=await request.json();}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
+    const parsed=selectionSchema.safeParse(body);if(!parsed.success)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
+    const selectedAt=now().toISOString(),payloadSha256=createHash("sha256").update(JSON.stringify({ownerId,projectId,profileId,verificationId:parsed.data.verificationId})).digest("hex");
+    const result=await options.repository.selectVerifiedProfile({ownerId,projectId,profileId,verificationId:parsed.data.verificationId,actorId:session.ownerId,selectedAt,idempotencyKey:key,payloadSha256});
+    return json({selection:result},result.replayed?200:201);
+   }
+   if(revokeMatch&&request.method==="POST"){
+    if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
+    let profileId:string,verificationId:string;try{profileId=decodeURIComponent(revokeMatch[0]);verificationId=decodeURIComponent(revokeMatch[2]);}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
+    if(!profileId.trim()||profileId.length>128||!verificationId.trim()||verificationId.length>128)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
+    let body:unknown;try{body=await request.json();}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
+    const parsed=revocationSchema.safeParse(body);if(!parsed.success)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
+    const revokedAt=now().toISOString(),payloadSha256=createHash("sha256").update(JSON.stringify({ownerId,projectId,profileId,verificationId,reason:parsed.data.reason})).digest("hex");
+    const result=await options.repository.revokeVerification({ownerId,projectId,profileId,verificationId,actorId:session.ownerId,reason:parsed.data.reason,revokedAt,idempotencyKey:key,payloadSha256});
+    return json({revocation:result},result.replayed?200:201);
+   }
+   return json({code:"METHOD_NOT_ALLOWED"},405);
+  }catch(error){
+   const message=error instanceof Error?error.message:"";
+   if(/Forbidden|not authorized|permission denied/i.test(message))return json({code:"FORBIDDEN"},403);
+   if(/idempotency|conflict|already exists|duplicate/i.test(message))return json({code:"BUYER_LEGAL_PROFILE_CONFLICT"},409);
+   if(/not found/i.test(message))return json({code:"BUYER_LEGAL_PROFILE_NOT_FOUND"},404);
+   if(/invalid|required|verified|revoked|validity/i.test(message))return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
+   return json({code:"BUYER_LEGAL_PROFILE_OPERATION_FAILED"},500);
+  }
+ };
+};
