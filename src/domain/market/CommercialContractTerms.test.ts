@@ -27,7 +27,20 @@ describe("deriveCommercialContractTerms",()=>{
  });
  it("extracts included tax without adding it twice",()=>{
   const x=structuredClone(order);x.quoteSnapshot.lines[0].taxIncluded=true;
-  expect(deriveCommercialContractTerms(x)).toMatchObject({subtotalMinor:2500,taxMinor:417,totalMinor:2500});
+  expect(deriveCommercialContractTerms(x)).toMatchObject({subtotalMinor:2083,taxMinor:417,totalMinor:2500});
+  expect(deriveCommercialContractTerms(x).subtotalMinor+deriveCommercialContractTerms(x).taxMinor)
+   .toBe(deriveCommercialContractTerms(x).totalMinor);
+ });
+ it("handles zero tax, 100 percent tax and half-up minor-unit rounding",()=>{
+  const zeroTax=structuredClone(order);zeroTax.quoteSnapshot.lines[0].taxRatePercent=0;
+  expect(deriveCommercialContractTerms(zeroTax)).toMatchObject({subtotalMinor:2500,taxMinor:0,totalMinor:2500});
+  const maxTax=structuredClone(order);maxTax.quoteSnapshot.lines[0].taxRatePercent=100;
+  expect(deriveCommercialContractTerms(maxTax)).toMatchObject({subtotalMinor:2500,taxMinor:2500,totalMinor:5000});
+  const included=structuredClone(order);included.quoteSnapshot.lines[0].taxIncluded=true;
+  included.quoteSnapshot.lines[0].unitPriceMinor=1;included.quoteSnapshot.lines[0].quantity=1.5;
+  included.rfqSnapshot.lines[0].quantity=1.5;included.rfqSnapshot.lines[0].unitPriceMinor=1;
+  included.quoteSnapshot.lines[0].taxRatePercent=100;
+  expect(deriveCommercialContractTerms(included)).toMatchObject({subtotalMinor:1,taxMinor:1,totalMinor:2});
  });
  it("rejects quote scope mismatch and unsupported quantity precision",()=>{
   const x=structuredClone(order);x.quoteSnapshot.lines[0].productId="other";

@@ -54,9 +54,12 @@ export const deriveCommercialContractTerms=(order:PurchaseOrder):CommercialContr
     if(q.productId!==line.productId||q.quantity!==line.quantity||q.unit.trim().toLowerCase()!==line.unit.trim().toLowerCase()||order.quoteSnapshot.currency!==order.currency)
       throw new Error("Approved quote line no longer matches the RFQ commercial scope");
     if(rate.numerator>100n*rate.denominator)throw new Error("Contract tax rate exceeds 100 percent");
-    const subtotal=roundHalfUp(BigInt(q.unitPriceMinor)*qty.numerator,qty.denominator);
+    const gross=roundHalfUp(BigInt(q.unitPriceMinor)*qty.numerator,qty.denominator);
     const rateBps=rate.numerator*100n;
-    const tax=q.taxIncluded?roundHalfUp(subtotal*rateBps,10000n*rate.denominator+rateBps):roundHalfUp(subtotal*rateBps,10000n*rate.denominator);
+    const tax=q.taxIncluded
+      ? roundHalfUp(gross*rateBps,10000n*rate.denominator+rateBps)
+      : roundHalfUp(gross*rateBps,10000n*rate.denominator);
+    const subtotal=q.taxIncluded?gross-tax:gross;
     const offer=line.offerSnapshot;
     if (offer && (offer.offerId !== line.offerId || offer.supplierId !== order.supplierId ||
         offer.productId !== line.productId || offer.currency !== order.currency ||
@@ -71,7 +74,7 @@ export const deriveCommercialContractTerms=(order:PurchaseOrder):CommercialContr
       productId:line.productId,offerId:line.offerId,offerRevisionRootId:offer?.revisionRootOfferId??null,
       offerRevisionNumber:offer?.revisionNumber??null,quantity:q.quantity,unit:q.unit,currency:order.currency,
       unitPriceMinor:q.unitPriceMinor,subtotalMinor:safe(subtotal,"Line subtotal"),taxRatePercent:q.taxRatePercent,
-      taxIncluded:q.taxIncluded,taxMinor:safe(tax,"Line tax"),totalMinor:safe(q.taxIncluded?subtotal:subtotal+tax,"Line total"),
+      taxIncluded:q.taxIncluded,taxMinor:safe(tax,"Line tax"),totalMinor:safe(q.taxIncluded?gross:subtotal+tax,"Line total"),
       leadTimeDays:q.leadTimeDays,deliveryRegion:offer?.deliveryRegion??null,deliveryTerms:offer?.deliveryTerms??null,
     };
   });
