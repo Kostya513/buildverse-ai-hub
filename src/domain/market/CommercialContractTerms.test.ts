@@ -3,7 +3,7 @@ import {describe,expect,it} from "vitest";
 import {deriveCommercialContractTerms} from "./CommercialContractTerms";
 import type {PurchaseOrder} from "./PurchaseOrder";
 const order:PurchaseOrder={
- id:"po-1",ownerId:"owner-1",projectId:"project-1",rfqId:"rfq-1",quoteId:"quote-1",supplierId:"supplier-1",currency:"EUR",
+ id:"po-1",ownerId:"owner-1",projectId:"project-1",rfqId:"rfq-1",quoteId:"q1",supplierId:"supplier-1",currency:"EUR",
  status:"approved_pending_dispatch",approvedAt:"2026-12-29T10:00:00Z",approvedBy:"buyer-1",approvalRationale:"Human review",
  rfqSnapshot:{id:"rfq-1",ownerId:"owner-1",projectId:"project-1",supplierId:"supplier-1",currency:"EUR",status:"sent",
  createdAt:"2026-12-29T08:00:00Z",createdBy:"buyer-1",sentAt:"2026-12-29T09:00:00Z",notes:"",
