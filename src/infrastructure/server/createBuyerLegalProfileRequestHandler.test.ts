@@ -4,7 +4,7 @@ import {createBuyerLegalProfileRequestHandler} from "./createBuyerLegalProfileRe
 
 const url="https://buildverse.test/api/v1/market/buyer-legal-profiles?projectId=project-1";
 const harness=(authenticated=true)=>{
- const query=vi.fn(async()=>({rows:[{owner_id:"project-owner",next_revision:2}],rowCount:1}));
+ const query=vi.fn(async()=>({rows:[{owner_id:"project-owner"}],rowCount:1}));
  const pool={connect:vi.fn(async()=>({query,release:vi.fn()}))};
  const authenticator={authenticate:vi.fn(async(_request:Request,_intent:"read"|"write")=>authenticated?{ownerId:"session-actor"}:null)};
  const repository={
@@ -26,7 +26,8 @@ describe("buyer legal profile API",()=>{
  it("creates a project-scoped legal identity from server session and does not accept verification claims",async()=>{
   const h=harness();const response=await h.handler(new Request(url,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"buyer-create-1"},body:JSON.stringify(identity)}));
   expect(response.status).toBe(201);
-  expect(h.repository.createProfile).toHaveBeenCalledWith(expect.objectContaining({idempotencyKey:"buyer-create-1",profile:expect.objectContaining({ownerId:"project-owner",projectId:"project-1",createdBy:"session-actor",revisionNumber:2,countryCode:"DE"})}));
+  expect(h.query).toHaveBeenCalledWith("SELECT p.owner_id FROM buildverse_projects p WHERE p.id=$1 LIMIT 1",["project-1"]);
+  expect(h.repository.createProfile).toHaveBeenCalledWith(expect.objectContaining({idempotencyKey:"buyer-create-1",profile:expect.objectContaining({ownerId:"project-owner",projectId:"project-1",createdBy:"session-actor",revisionNumber:1,countryCode:"DE"})}));
   expect(h.repository.recordVerification).not.toHaveBeenCalled();
   await expect(response.json()).resolves.toMatchObject({verificationRequired:true,replayed:false});
  });

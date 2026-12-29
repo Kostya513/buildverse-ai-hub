@@ -35,11 +35,11 @@ export const createBuyerLegalProfileRequestHandler=(options:{
   const key=request.headers.get("idempotency-key")?.trim()??"";
   if(write&&(!key||key.length>128))return json({code:"IDEMPOTENCY_KEY_REQUIRED"},400);
   try{
-   const client=await options.pool.connect();let ownerId:string|null=null,nextRevision=1;
+   const client=await options.pool.connect();let ownerId:string|null=null;
    try{
-    const project=await client.query<{owner_id:string;next_revision:string|number}>(
-     "SELECT p.owner_id,COALESCE((SELECT MAX(revision_number)+1 FROM buildverse_buyer_legal_profiles WHERE owner_id=p.owner_id AND project_id=p.id),1) AS next_revision FROM buildverse_projects p WHERE p.id=$1 LIMIT 1",[projectId]);
-    ownerId=project.rows[0]?.owner_id??null;nextRevision=Number(project.rows[0]?.next_revision??1);
+    const project=await client.query<{owner_id:string}>(
+     "SELECT p.owner_id FROM buildverse_projects p WHERE p.id=$1 LIMIT 1",[projectId]);
+    ownerId=project.rows[0]?.owner_id??null;
    }finally{client.release();}
    if(!ownerId)return json({code:"MARKET_PROJECT_NOT_FOUND"},404);
    if(path===collection&&request.method==="GET"){
@@ -52,7 +52,8 @@ export const createBuyerLegalProfileRequestHandler=(options:{
     const parsed=identitySchema.safeParse(body);if(!parsed.success)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
     const normalized: BuyerLegalProfileIdentity = {...parsed.data,countryCode:parsed.data.countryCode.toUpperCase()} as BuyerLegalProfileIdentity;
     const payloadSha256=createHash("sha256").update(JSON.stringify({ownerId,projectId,identity:normalized})).digest("hex");
-    const profile=createBuyerLegalProfile({profileId:createId(),ownerId,projectId,revisionNumber:nextRevision,identity:normalized,createdBy:session.ownerId,createdAt:now().toISOString()});
+    // The repository allocates the authoritative project revision under a transaction-scoped lock.
+    const profile=createBuyerLegalProfile({profileId:createId(),ownerId,projectId,revisionNumber:1,identity:normalized,createdBy:session.ownerId,createdAt:now().toISOString()});
     const saved=await options.repository.createProfile({profile,idempotencyKey:key,payloadSha256});
     return json({profile:saved.profile,replayed:saved.replayed,verificationRequired:true},saved.replayed?200:201);
    }
