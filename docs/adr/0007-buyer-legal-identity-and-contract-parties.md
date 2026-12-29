@@ -1,6 +1,6 @@
 # ADR 0007: Verified buyer legal identity and contract-party binding
 
-- Status: accepted architectural direction; implementation pending
+- Status: proposed; implementation not started
 - Date: 2026-12-30
 - Scope: buyer legal identity, contract party snapshots and representative signing authority in the single BUILDVERSE marketplace
 
