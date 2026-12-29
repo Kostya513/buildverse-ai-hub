@@ -58,6 +58,22 @@ describe("commercial contract API", () => {
     await expect(response.json()).resolves.toMatchObject({ executed: false, signed: false, contract: { status: "draft" } });
   });
 
+  it("rejects malformed or oversized purchase-order path identifiers without calling the repository", async () => {
+    const malformed = harness();
+    const badEscape = await malformed.handler(new Request("https://buildverse.test/api/v1/market/purchase-orders/%E0%A4%A/contracts?projectId=p1", {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "contract-key-3" }, body: "{}",
+    }));
+    expect(badEscape.status).toBe(400);
+    expect(malformed.repository.createDraftFromPurchaseOrder).not.toHaveBeenCalled();
+
+    const oversized = harness();
+    const response = await oversized.handler(new Request(`https://buildverse.test/api/v1/market/purchase-orders/${"x".repeat(129)}/contracts?projectId=p1`, {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "contract-key-4" }, body: "{}",
+    }));
+    expect(response.status).toBe(400);
+    expect(oversized.repository.createDraftFromPurchaseOrder).not.toHaveBeenCalled();
+  });
+
   it("rejects a client-supplied owner in the request body", async () => {
     const h = harness();
     const response = await h.handler(new Request("https://buildverse.test/api/v1/market/purchase-orders/po-1/contracts?projectId=p1", {

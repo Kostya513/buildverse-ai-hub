@@ -57,11 +57,21 @@ export const createCommercialContractRequestHandler = (options: {
     try { payload = await request.json(); } catch { return json({ code: "COMMERCIAL_CONTRACT_REQUEST_INVALID" }, 400); }
     if (!emptyBody.safeParse(payload).success) return json({ code: "COMMERCIAL_CONTRACT_REQUEST_INVALID" }, 400);
 
+    let purchaseOrderId: string;
+    try {
+      purchaseOrderId = decodeURIComponent(createMatch[1]);
+    } catch {
+      return json({ code: "COMMERCIAL_CONTRACT_REQUEST_INVALID" }, 400);
+    }
+    if (!purchaseOrderId.trim() || purchaseOrderId.length > 128) {
+      return json({ code: "COMMERCIAL_CONTRACT_REQUEST_INVALID" }, 400);
+    }
+
     const contract = await options.repository.createDraftFromPurchaseOrder({
       id: crypto.randomUUID(),
       ownerId: projectOwnerId,
       projectId,
-      purchaseOrderId: decodeURIComponent(createMatch[1]),
+      purchaseOrderId,
       actorId: session.ownerId,
       createdAt: (options.now ?? (() => new Date()))().toISOString(),
       idempotencyKey,
