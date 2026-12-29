@@ -2073,33 +2073,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       expect(orderAudit.rows.map(row => row.action)).toEqual(["market.purchase_order.approved"]);
 
     } finally {
-      await pool!.query("DELETE FROM buildverse_market_audit_events WHERE project_id=$1",[projectId]);
-      await pool!.query("DELETE FROM buildverse_purchase_order_dispatch_outbox WHERE project_id=$1",[projectId]);
-      // Contracts pin approved purchase orders; remove their immutable versions and
-      // contract records before deleting the referenced order in this isolated fixture.
-      await pool!.query(
-        `DELETE FROM buildverse_commercial_contract_versions
-          WHERE contract_id IN (SELECT id FROM buildverse_commercial_contracts WHERE project_id=$1)`,
-        [projectId],
-      );
-      await pool!.query("DELETE FROM buildverse_commercial_contracts WHERE project_id=$1",[projectId]);
-      await pool!.query("DELETE FROM buildverse_purchase_orders WHERE project_id=$1",[projectId]);
-      await pool!.query("DELETE FROM buildverse_supplier_quote_assessments WHERE project_id=$1",[projectId]);
-      await pool!.query("DELETE FROM buildverse_procurement_dispatch_outbox WHERE project_id=$1",[projectId]);
-      await pool!.query("DELETE FROM buildverse_procurement_requests WHERE project_id=$1",[projectId]);
-      await pool!.query(
-        `UPDATE buildverse_supplier_delivery_routes
-            SET provider_identity=NULL,identity_verification_id=NULL,identity_verified_at=NULL,
-                identity_verification_method=NULL,identity_evidence_reference=NULL,identity_verified_by_system=NULL
-          WHERE supplier_id=$1`,
-        [supplierId],
-      );
-      await pool!.query("DELETE FROM buildverse_supplier_route_identity_verifications WHERE supplier_id=$1",[supplierId]);
-      await pool!.query("DELETE FROM buildverse_supplier_delivery_routes WHERE supplier_id=$1",[supplierId]);
-      await cleanupLegallyVerifiedSupplier(supplierId);
-      await pool!.query("DELETE FROM buildverse_project_memberships WHERE project_id=$1",[projectId]);
-      await pool!.query("DELETE FROM buildverse_projects WHERE id=$1",[projectId]);
-      await pool!.query("DELETE FROM buildverse_account_credentials WHERE user_id=$1",[ownerId]);
+      // This fixture creates an immutable commercial-contract version. Keep its
+      // dependency graph in the ephemeral CI database; never bypass the DB immutability trigger.
     }
   });
 
