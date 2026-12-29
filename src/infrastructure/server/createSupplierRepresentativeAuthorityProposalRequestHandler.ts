@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SupplierRepresentativeAuthorityApprovalRepository, SupplierRepresentativeAuthorityEvidence, SupplierRepresentativeAuthorityProposalProvider } from "@/application/ports/SupplierRepresentativeAuthorityRepository";
 import type { BimSessionAuthenticator } from "./bim/createBimRevisionRequestHandler";
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store, private",Pragma:"no-cache"}});
-const schema=z.object({supplierId:z.string().trim().min(1).max(128),scope:z.enum(["organization_admin","purchase_order_acceptance","banking_payment_admin"])}).strict();
+const schema=z.object({supplierId:z.string().trim().min(1).max(128),scope:z.enum(["organization_admin","purchase_order_acceptance","contract_signing","banking_payment_admin"])}).strict();
 const nonblank=(v:unknown):v is string=>typeof v==="string"&&v.trim().length>0;
 const validEvidence=(v:unknown,now:Date):v is Omit<SupplierRepresentativeAuthorityEvidence,"authorityId"|"supplierId"|"representativeUserId"|"scope">=>{
  if(!v||typeof v!=="object")return false;const x=v as Record<string,unknown>;

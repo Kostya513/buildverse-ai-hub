@@ -3,6 +3,7 @@ export type SupplierRepresentativeAuthorityScope =
   | "catalogue_manage"
   | "commercial_offers"
   | "purchase_order_acceptance"
+  | "contract_signing"
   | "banking_payment_admin";
 
 export interface SupplierRepresentativeAuthorityEvidence {

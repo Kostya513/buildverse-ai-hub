@@ -39,7 +39,7 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
        !/^[a-f0-9]{64}$/.test(input.evidenceSha256) || input.result!=="verified") {
       throw new Error("Supplier representative authority evidence is invalid");
     }
-    const highImpact=input.scope==="organization_admin" || input.scope==="purchase_order_acceptance" || input.scope==="banking_payment_admin";
+    const highImpact=input.scope==="organization_admin" || input.scope==="purchase_order_acceptance" || input.scope==="contract_signing" || input.scope==="banking_payment_admin";
     if(highImpact && !input.approvalRequestId) {
       throw new Error("High-impact supplier authority requires an independent second-person approval workflow");
     }
@@ -223,7 +223,7 @@ export class PostgresSupplierRepresentativeAuthorityRepository implements Suppli
     idempotencyKey:string; payloadSha256:string; now:string; expiresAt:string;
   }):Promise<{requestId:string;status:"pending"|"approved"|"rejected"|"consumed"|"expired";replayed:boolean}> {
     const highImpact=input.evidence.scope==="organization_admin" ||
-      input.evidence.scope==="purchase_order_acceptance" || input.evidence.scope==="banking_payment_admin";
+      input.evidence.scope==="purchase_order_acceptance" || input.evidence.scope==="contract_signing" || input.evidence.scope==="banking_payment_admin";
     if(!highImpact)throw new Error("Two-person approval is reserved for high-impact supplier authority");
     for(const [value,label] of [[input.requestId,"Request id"],[input.proposerUserId,"Proposer"],
       [input.idempotencyKey,"Idempotency key"]] as const)required(value,label);
