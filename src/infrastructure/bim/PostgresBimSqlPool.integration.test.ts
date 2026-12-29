@@ -18,6 +18,7 @@ import { PostgresSupplierQuoteRepository } from "@/infrastructure/market/Postgre
 import { PostgresPurchaseOrderRepository } from "@/infrastructure/market/PostgresPurchaseOrderRepository";
 import { PostgresPurchaseOrderDispatchRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchRepository";
 import { PostgresPurchaseOrderDispatchWorkerRepository } from "@/infrastructure/market/PostgresPurchaseOrderDispatchWorkerRepository";
+import { PostgresCommercialContractRepository } from "@/infrastructure/market/PostgresCommercialContractRepository";
 import { PostgresSupplierOnboardingRepository } from "@/infrastructure/market/PostgresSupplierOnboardingRepository";
 import { PostgresSupplierLegalVerificationRepository } from "@/infrastructure/market/PostgresSupplierLegalVerificationRepository";
 import { PostgresSupplierRepresentativeAuthorityRepository } from "@/infrastructure/market/PostgresSupplierRepresentativeAuthorityRepository";
@@ -1763,6 +1764,67 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
         rfqId, quoteId: quote.id, supplierId, status: "approved_pending_dispatch",
         approvedBy: ownerId, approvedAt,
       });
+      // Contract drafting is a separate, idempotent step and never marks the contract executed.
+      const contracts = new PostgresCommercialContractRepository(pool!);
+      const contractInput = {
+        id: `commercial-contract-${suffix}`, ownerId, projectId, purchaseOrderId: order.id,
+        actorId: ownerId, createdAt: new Date(base + 2500).toISOString(),
+        idempotencyKey: `commercial-contract-idem-${suffix}`,
+      };
+      const contract = await contracts.createDraftFromPurchaseOrder(contractInput);
+      expect(contract).toMatchObject({
+        id: contractInput.id, ownerId, projectId, purchaseOrderId: order.id, supplierId,
+        status: "draft", currentVersion: 1, createdBy: ownerId,
+        version: {
+          contractId: contractInput.id, versionNumber: 1, sourcePurchaseOrderId: order.id,
+          snapshot: { id: order.id, status: "approved_pending_dispatch", rfqId, quoteId: quote.id },
+        },
+      });
+      expect(contract.version.snapshotSha256).toMatch(/^[a-f0-9]{64}$/);
+      const [contractReplayA, contractReplayB] = await Promise.all([
+        contracts.createDraftFromPurchaseOrder(contractInput),
+        contracts.createDraftFromPurchaseOrder(contractInput),
+      ]);
+      expect(contractReplayA.id).toBe(contract.id);
+      expect(contractReplayB.id).toBe(contract.id);
+      await expect(contracts.createDraftFromPurchaseOrder({
+        ...contractInput, id: `different-contract-${suffix}`,
+        purchaseOrderId: order.id, idempotencyKey: contractInput.idempotencyKey,
+      })).rejects.toThrow("idempotency key was reused with a different payload");
+      await expect(contracts.createDraftFromPurchaseOrder({
+        ...contractInput, id: `duplicate-contract-${suffix}`,
+        idempotencyKey: `different-contract-idem-${suffix}`,
+      })).rejects.toThrow("already exists for this purchase order");
+      const listedContracts = await contracts.listForProject({ ownerId, projectId, actorId: ownerId });
+      expect(listedContracts).toMatchObject([{
+        id: contract.id, status: "draft", currentVersion: 1,
+        version: { snapshotSha256: contract.version.snapshotSha256 },
+      }]);
+      await expect(contracts.listForProject({
+        ownerId, projectId, actorId: `unauthorized-${suffix}`,
+      })).rejects.toThrow("Forbidden: active project membership required");
+      const storedContractVersion = await pool!.query<{ snapshot_json: Record<string, unknown>; snapshot_sha256: string }>(
+        "SELECT snapshot_json,snapshot_sha256 FROM buildverse_commercial_contract_versions WHERE contract_id=$1 AND version_number=1",
+        [contract.id],
+      );
+      expect(storedContractVersion.rows[0]?.snapshot_json).toMatchObject({
+        id: order.id, rfqSnapshot: { id: rfqId }, quoteSnapshot: { quote: { id: quote.id } },
+      });
+      expect(storedContractVersion.rows[0]?.snapshot_sha256.trim()).toBe(contract.version.snapshotSha256);
+      await expect(pool!.query(
+        "UPDATE buildverse_commercial_contract_versions SET snapshot_sha256=$2 WHERE contract_id=$1",
+        [contract.id, "0".repeat(64)],
+      )).rejects.toThrow("Commercial contract versions are immutable");
+      await expect(pool!.query(
+        "DELETE FROM buildverse_commercial_contract_versions WHERE contract_id=$1",
+        [contract.id],
+      )).rejects.toThrow("Commercial contract versions are immutable");
+      const contractAudit = await pool!.query<{ action: string }>(
+        "SELECT action FROM buildverse_market_audit_events WHERE project_id=$1 AND resource_type='commercial_contract' AND resource_id=$2",
+        [projectId, contract.id],
+      );
+      expect(contractAudit.rows.map(row => row.action)).toEqual(["market.commercial_contract.draft_created"]);
+
       expect(order.rfqSnapshot.lines[0]?.offerSnapshot).toMatchObject({
         revisionRootOfferId:"quote-offer-root-1",revisionNumber:3,priceMinor:15000,
         taxRatePercent:19,leadTimeDays:4,deliveryRegion:"DE-Hessen",deliveryTerms:"DAP",
