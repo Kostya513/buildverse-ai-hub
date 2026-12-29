@@ -86,9 +86,9 @@ export const AIChatContent = ({ onNavigate, userRole, chatHook }: AIChatContentP
   };
 
   return (
-    <div className="flex flex-col gap-2" style={{ height: "calc(100vh - 580px)", minHeight: "600px" }}>
+    <div className="chat-shell">
       {/* ── AI Agent Chat ── */}
-      <div style={{ height: "180px", flexShrink: 0 }} className="flex flex-col rounded-2xl glass-card overflow-hidden">
+      <div className="chat-panel flex flex-col rounded-2xl glass-card overflow-hidden">
         <div className="flex-1 overflow-y-auto scrollbar-none p-4 space-y-3">
           {responses.length === 0 && (!chatHook?.messages || chatHook.messages.length === 0) && (
             <div className="flex flex-col items-center justify-center h-full text-center">
@@ -180,10 +180,7 @@ export const AIChatContent = ({ onNavigate, userRole, chatHook }: AIChatContentP
       </div>
 
       {/* ── 3D Viewer ── */}
-      <div
-        className="relative rounded-2xl overflow-hidden"
-        style={{ aspectRatio: "1/1", maxHeight: "calc(100vh - 260px)", width: "100%" }}
-      >
+      <div className="viewer-shell">
         <Suspense
           fallback={
             <div className="w-full h-full glass-card rounded-2xl flex items-center justify-center">

@@ -8,6 +8,7 @@
    BUILDVERSE — PREMIUM VISUAL SYSTEM
    Тёмный архитектурный минимализм.
    Глубокий графит, ювелирная точность, один акцент.
+   Продукт dark-only: светлая тема не поддерживается.
    ═══════════════════════════════════════════ */
 
 @layer base {
@@ -82,6 +83,7 @@
 
   html {
     font-family: var(--font-sans);
+    color-scheme: dark;
   }
 
   body {
@@ -104,6 +106,22 @@
     font-weight: 500;
     text-transform: uppercase;
     letter-spacing: var(--tracking-label);
+  }
+
+  /* Кастомный скроллбар в цвет акцента */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsla(var(--primary) / 0.35);
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsla(var(--primary) / 0.55);
   }
 }
 
@@ -175,7 +193,7 @@
            transition-colors duration-300;
   }
 
-  /* ── Скроллбар ── */
+  /* ── Скроллбар скрытый ── */
   .scrollbar-none {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -189,5 +207,28 @@
     background: hsla(var(--overlay-bg) / 0.78);
     backdrop-filter: blur(var(--glass-blur-sm));
     -webkit-backdrop-filter: blur(var(--glass-blur-sm));
+  }
+
+  /* ── Layout-оболочки чата (вместо инлайн-высот) ── */
+  .chat-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    height: calc(100vh - 580px);
+    min-height: 600px;
+  }
+
+  .chat-panel {
+    height: 180px;
+    flex-shrink: 0;
+  }
+
+  .viewer-shell {
+    position: relative;
+    border-radius: 1rem;
+    overflow: hidden;
+    aspect-ratio: 1 / 1;
+    max-height: calc(100vh - 260px);
+    width: 100%;
   }
 }
