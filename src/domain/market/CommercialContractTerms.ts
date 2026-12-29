@@ -26,6 +26,12 @@ const safe=(n:bigint,label:string)=>{if(n>BigInt(Number.MAX_SAFE_INTEGER))throw 
 export const deriveCommercialContractTerms=(order:PurchaseOrder):CommercialContractTerms=>{
   if(order.status!=="approved_pending_dispatch")throw new Error("Commercial terms require an approved purchase order");
   if(!/^[A-Z]{3}$/.test(order.currency))throw new Error("Purchase order currency must be an ISO 4217 code");
+  if (order.rfqSnapshot.id !== order.rfqId || order.quoteSnapshot.id !== order.quoteId ||
+      order.quoteSnapshot.rfqId !== order.rfqId || order.rfqSnapshot.supplierId !== order.supplierId ||
+      order.quoteSnapshot.supplierId !== order.supplierId || order.rfqSnapshot.currency !== order.currency ||
+      order.quoteSnapshot.currency !== order.currency) {
+    throw new Error("Purchase order, RFQ and supplier quote identities or currencies do not agree");
+  }
   const rfq=order.rfqSnapshot.lines, quotes=order.quoteSnapshot.lines;
   if(!Array.isArray(rfq)||!rfq.length||!Array.isArray(quotes)||!quotes.length)throw new Error("Approved purchase order must retain RFQ and supplier quote lines");
   const quoteByLine=new Map(quotes.map(q=>[q.rfqLineId,q]));
@@ -35,12 +41,31 @@ export const deriveCommercialContractTerms=(order:PurchaseOrder):CommercialContr
     if(!q)throw new Error("Supplier quote is missing an approved RFQ line");
     if(q.productId!==line.productId||q.quantity!==line.quantity||q.unit.trim().toLowerCase()!==line.unit.trim().toLowerCase()||order.quoteSnapshot.currency!==order.currency)
       throw new Error("Approved quote line no longer matches the RFQ commercial scope");
+    if (typeof q.id !== "string" || !q.id.trim() || typeof q.unit !== "string" || !q.unit.trim()) {
+      throw new Error("Supplier quote line identity and unit are required");
+    }
+    if (!Number.isFinite(q.quantity) || q.quantity <= 0) throw new Error("Contract quantity must be positive and finite");
+    if (!Number.isSafeInteger(q.unitPriceMinor) || q.unitPriceMinor < 0) {
+      throw new Error("Contract unit price must be a non-negative safe integer");
+    }
+    if (typeof q.taxIncluded !== "boolean") throw new Error("Tax inclusion flag must be explicitly true or false");
+    if (!Number.isSafeInteger(q.leadTimeDays) || q.leadTimeDays < 0) {
+      throw new Error("Contract lead time must be a non-negative integer");
+    }
     const qty=fraction(q.quantity,"Contract quantity",6), rate=fraction(q.taxRatePercent,"Tax rate",2);
     if(rate.numerator>100n*rate.denominator)throw new Error("Contract tax rate exceeds 100 percent");
     const subtotal=roundHalfUp(BigInt(q.unitPriceMinor)*qty.numerator,qty.denominator);
     const rateBps=rate.numerator*100n;
     const tax=q.taxIncluded?roundHalfUp(subtotal*rateBps,10000n*rate.denominator+rateBps):roundHalfUp(subtotal*rateBps,10000n*rate.denominator);
     const offer=line.offerSnapshot;
+    if (offer && (offer.offerId !== line.offerId || offer.supplierId !== order.supplierId ||
+        offer.productId !== line.productId || offer.currency !== order.currency ||
+        !Number.isSafeInteger(offer.revisionNumber) || offer.revisionNumber < 1 ||
+        !Number.isSafeInteger(offer.priceMinor) || offer.priceMinor < 0 ||
+        (offer.taxRatePercent !== null && (!Number.isFinite(offer.taxRatePercent) || offer.taxRatePercent < 0 || offer.taxRatePercent > 100)) ||
+        (offer.leadTimeDays !== null && (!Number.isSafeInteger(offer.leadTimeDays) || offer.leadTimeDays < 0)))) {
+      throw new Error("Pinned offer revision contains invalid or inconsistent commercial terms");
+    }
     return {
       rfqLineId:line.id,quoteLineId:q.id,requirementId:line.requirementId,elementGlobalId:line.elementGlobalId,
       productId:line.productId,offerId:line.offerId,offerRevisionRootId:offer?.revisionRootOfferId??null,
