@@ -10,7 +10,7 @@ interface HeaderProps {
   onNavigate?: (section: string) => void;
 }
 
-const Header = ({ onHomeClick, onNavigate }: HeaderProps) => {
+const Header = ({ onHomeClick, onNavigate } : HeaderProps) => {
   const { user, profile, signOut } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -25,7 +25,7 @@ const Header = ({ onHomeClick, onNavigate }: HeaderProps) => {
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, []);
+  }, [])}
 
   const initials = profile?.display_name
     ? profile.display_name.slice(0, 2).toUpperCase()
@@ -34,68 +34,56 @@ const Header = ({ onHomeClick, onNavigate }: HeaderProps) => {
   return (
     <>
       <header className="fixed top-0 left-0 right-0 z-50 glass-card h-14 flex items-center justify-between px-4 md:px-6">
-        {/* Обновлённый логотип */}
         <div className="flex items-center gap-2 group cursor-pointer" onClick={onHomeClick}>
-          {/* Иконка куба */}
-          <svg 
-            width="22" 
-            height="22" 
-            viewBox="0 0 24 24" 
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
             fill="none"
             className="transition-all duration-300 group-hover:scale-110"
           >
             <path
               d="M12 2L2 7L12 12L22 7L12 2Z"
-              stroke="#4DD0E1"
+              stroke="hsl(var(--primary))"
               strokeWidth="1.5"
               strokeLinecap="round"
               strokeLinejoin="round"
-              style={{ filter: 'drop-shadow(0 0 6px rgba(77,208,225,0.4))' }}
+              className="drop-shadow-[0_0_6px_hsl(var(--glow)/0.4)]"
             />
             <path
               d="M2 17L12 22L22 17"
-              stroke="#4DD0E1"
+              stroke="hsl(var(--primary))"
               strokeWidth="1.5"
               strokeLinecap="round"
               strokeLinejoin="round"
-              style={{ filter: 'drop-shadow(0 0 6px rgba(77,208,225,0.4))' }}
+              className="drop-shadow-[0_0_6px_hsl(var(--glow)/0.4)]"
             />
             <path
               d="M2 12L12 17L22 12"
-              stroke="#4DD0E1"
+              stroke="hsl(var(--primary))"
               strokeWidth="1.5"
               strokeLinecap="round"
               strokeLinejoin="round"
-              style={{ filter: 'drop-shadow(0 0 6px rgba(77,208,225,0.4))' }}
+              className="drop-shadow-[0_0_6px_hsl(var(--glow)/0.4)]"
             />
           </svg>
-          
-          {/* Текст логотипа */}
-          <h1 
-            className="text-xl transition-all duration-300 group-hover:text-white"
-            style={{
-              fontFamily: 'Manrope, sans-serif',
-              fontWeight: 300,
-              color: '#E8EEF2',
-              letterSpacing: '0.02em',
-              textShadow: '0 0 8px rgba(77,208,225,0.3), 0 0 16px rgba(77,208,225,0.15)'
-            }}
-          >
+
+          <h1 className="text-xl font-light text-foreground/90 tracking-wide transition-all duration-300 group-hover:text-white text-shadow-[0_0_8px_hsl(var(--glow)/0.3)]">
             BUILDVERSE
           </h1>
         </div>
 
         <div className="flex items-center gap-2">
-          {!user ? (
+          { !user ? (
             <Button variant="ghost" size="sm"
               className="hidden sm:flex text-foreground hover:bg-white/10"
-              onClick={() => setAuthOpen(true)}>
+              onClick= {() => setAuthOpen(true)}>
               <LogIn className="w-4 h-4 mr-1" /> Вход
             </Button>
           ) : (
-            <div className="relative" ref={dropdownRef}>
+            <div className="relative" ref={dropdownRef} >
               <button
-                onClick={() => setDropdownOpen(!dropdownOpen)}
+                onClick= {() => setDropdownOpen(!dropdownOpen)}
                 className="flex items-center gap-1.5 px-2 py-1 rounded-full hover:bg-white/10 transition-colors"
               >
                 <div className="w-8 h-8 rounded-full bg-primary/30 flex items-center justify-center text-xs font-bold text-primary">
@@ -107,13 +95,13 @@ const Header = ({ onHomeClick, onNavigate }: HeaderProps) => {
                 <div className="absolute right-0 top-full mt-2 glass-card rounded-xl p-1.5 min-w-[160px] z-50 space-y-0.5">
                   <div className="px-3 py-2 border-b border-white/10 mb-1">
                     <p className="text-xs font-medium text-foreground truncate">{user.email}</p>
-                    <p className="text-[10px] text-primary">{profile?.role || "user"}</p>
+                    <p className="text-[10px] text-primary label-caps">{profile?.role || "user"}</p>
                   </div>
-                  <button onClick={() => { setDropdownOpen(false); onNavigate?.("settings"); }}
+                  <button onClick= {() => { setDropdownOpen(false); onNavigate?.("settings"); } }
                     className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-foreground hover:bg-white/10 transition-colors">
                     <Settings className="w-4 h-4 text-muted-foreground" /> Настройки
                   </button>
-                  <button onClick={() => { setDropdownOpen(false); signOut(); }}
+                  <button onClick= {() => { setDropdownOpen(false); signOut(); } }
                     className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-destructive hover:bg-white/10 transition-colors">
                     <LogOut className="w-4 h-4" /> Выйти
                   </button>
@@ -122,7 +110,7 @@ const Header = ({ onHomeClick, onNavigate }: HeaderProps) => {
             </div>
           )}
           <Button variant="ghost" size="icon" className="text-foreground hover:bg-white/10"
-            onClick={() => setDrawerOpen(true)}>
+            onClick= {() => setDrawerOpen(true)}>
             <Menu className="w-5 h-5" />
           </Button>
         </div>
@@ -130,14 +118,14 @@ const Header = ({ onHomeClick, onNavigate }: HeaderProps) => {
 
       <SideDrawer
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        onAuthClick={() => { setDrawerOpen(false); setAuthOpen(true); }}
+        onClose= {() => setDrawerOpen(false)}
+        onAuthClick= {() => { setDrawerOpen(false); setAuthOpen(true); } }
         onHomeClick={onHomeClick}
-        onNavigate={(section) => { setDrawerOpen(false); onNavigate?.(section); }}
+        onNavigate= {(section) => { setDrawerOpen(false); onNavigate?.(section); } }
       />
-      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+      <AuthModal open={authOpen} onClose= {() => setAuthOpen(false)} />
     </>
-  );
-};
+  )}
+}
 
 export default Header;

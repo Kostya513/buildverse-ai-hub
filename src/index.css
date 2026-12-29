@@ -2,98 +2,194 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&display=swap');
+
+/* ═══════════════════════════════════════════
+   BUILDVERSE — PREMIUM VISUAL SYSTEM
+   Тёмный архитектурный минимализм.
+   Глубокий графит, ювелирная точность, один акцент.
+   ═══════════════════════════════════════════ */
+
+Layer base {
   :root {
-    --background: 204 80% 22%;
-    --foreground: 210 40% 98%;
+    /* ── База: глубокий графит с холодным подтоном ── */
+    --background: 210 45% 8%;
+    --foreground: 210 30% 96%;
 
-    --card: 204 60% 25%;
-    --card-foreground: 210 40% 98%;
+    --card: 210 40% 11%;
+    --card-foreground: 210 30% 96%;
 
-    --popover: 204 60% 20%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 210 40% 9%;
+    --popover-foreground: 210 30% 96%;
 
-    --primary: 168 70% 45%;
-    --primary-foreground: 210 40% 98%;
+    /* ── Акцент: бирюзово-ледяной, точечно ── */
+    --primary: 168 70% 48%;
+    --primary-foreground: 210 30% 96%;
 
-    --secondary: 204 50% 30%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 210 35% 14%;
+    --secondary-foreground: 210 30% 96%;
 
-    --muted: 204 40% 28%;
-    --muted-foreground: 210 20% 70%;
+    --muted: 210 30% 16%;
+    --muted-foreground: 210 15% 62%;
 
-    --accent: 168 60% 40%;
-    --accent-foreground: 210 40% 98%;
+    --accent: 168 55% 42%;
+    --accent-foreground: 210 30% 96%;
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 72% 55%;
+    --destructive-foreground: 210 30% 96%;
 
-    --border: 204 30% 35%;
-    --input: 204 30% 35%;
-    --ring: 168 70% 45%;
+    --border: 210 25% 20%;
+    --input: 210 25% 20%;
+    --ring: 168 70% 48%;
 
     --radius: 0.75rem;
 
-    --sidebar-background: 204 70% 18%;
-    --sidebar-foreground: 210 40% 98%;
-    --sidebar-primary: 168 70% 45%;
-    --sidebar-primary-foreground: 210 40% 98%;
-    --sidebar-accent: 204 50% 25%;
-    --sidebar-accent-foreground: 210 40% 98%;
-    --sidebar-border: 204 30% 30%;
-    --sidebar-ring: 168 70% 45%;
+    /* ── Сайдбар ── */
+    --sidebar-background: 210 50% 6%;
+    --sidebar-foreground: 210 30% 96%;
+    --sidebar-primary: 168 70% 48%;
+    --sidebar-primary-foreground: 210 30% 96%;
+    --sidebar-accent: 210 35% 12%;
+    --sidebar-accent-foreground: 210 30% 96%;
+    --sidebar-border: 210 25% 16%;
+    --sidebar-ring: 168 70% 48%;
 
-    --glass-bg: 204 60% 90%;
+    /* ── Glassmorphism: три уровня размытия ── */
+    --glass-bg: 210 40% 96%;
     --glass-border: 0 0% 100%;
-    --glow: 168 70% 45%;
+    --glass-blur-sm: 12px;
+    --glass-blur-md: 18px;
+    --glass-blur-lg: 24px;
+    --glow: 168 70% 48%;
+
+    /* ── Панели лаунчера и сайдбара ── */
+    --panel-bg: 210 50% 6%;
+    --panel-border: 168 70% 48%;
+    --panel-shadow: 210 50% 4%;
+
+    /* ── Оверлеи ── */
+    --overlay-bg: 210 50% 5%;
+
+    /* ── Типографика ── */
+    --font-sans: 'Manrope', system-ui, sans-serif;
+    --tracking-display: 0.02em;
+    --tracking-label: 0.12em;
   }
 }
 
-@layer base {
+Layer base {
   * {
     @apply border-border;
   }
 
+  html {
+    font-family: var(--font-sans);
+  }
+
   body {
     @apply bg-background text-foreground;
-    background: linear-gradient(135deg, #0a3d62 0%, #0f4c75 50%, #1a5a8c 100%);
+    background: radial-gradient(ellipse 120% 80% at 50% -10%, hsl(210 50% 14%) 0%, transparent 50%),
+                linear-gradient(165deg,hsl(210 50% 7%) 0%,hsl(210 45% 5%) 100%);
     background-attachment: fixed;
     min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3 {
+    letter-spacing: var(--tracking-display);
+    font-weight: 300;
+  }
+
+  .label-caps {
+    font-size: 10px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-label);
   }
 }
 
-@layer components {
+Layer components {
+  /* ── Базовое стекло ── */
   .glass-card {
-    background: hsla(var(--glass-bg) / 0.12);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid hsla(var(--glass-border) / 0.15);
-    box-shadow: 0 8px 32px hsla(0, 0%, 0%, 0.2),
-                inset 0 1px 0 hsla(var(--glass-border) / 0.1);
+    background: hsla(var(--glass-bg) / 0.08);
+    backdrop-filter: blur(var(--glass-blur-sm));
+    -webkit-backdrop-filter: blur(var(--glass-blur-sm));
+    border: 1px solid hsla(var(--glass-border) / 0.12);
+    box-shadow: 0 8px 32px hsla(0, 0%, 0%, 0.25),
+                inset 0 1px 0 hsla(var(--glass-border) / 0.08);
   }
 
   .glass-card-hover {
-    @apply glass-card transition-all duration-300;
+    @apply glass-card transition-all duration-300 ease-out;
   }
 
   .glass-card-hover:hover {
     transform: translateY(-4px);
-    box-shadow: 0 12px 40px hsla(0, 0%, 0%, 0.3),
-                0 0 20px hsla(var(--glow) / 0.2),
+    box-shadow: 0 16px 48px hsla(0, 0%, 0%, 0.35),
+                0 0 24px hsla(var(--glow) / 0.18),
                 inset 0 1px 0 hsla(var(--glass-border) / 0.15);
     border-color: hsla(var(--glow) / 0.3);
   }
 
-  .glass-glow {
-    box-shadow: 0 0 15px hsla(var(--glow) / 0.15),
-                0 0 30px hsla(var(--glow) / 0.05);
+  /* ── Глубокое стекло для крупных панелей ── */
+  .glass-panel {
+    background: hsla(var(--panel-bg) / 0.88);
+    backdrop-filter: blur(var(--glass-blur-md));
+    -webkit-backdrop-filter: blur(var(--glass-blur-md));
+    border: 1px solid hsla(var(--panel-border) / 0.18);
+    box-shadow: 2px 0 12px hsla(var(--panel-shadow) / 0.3);
   }
 
+  .glass-panel-left {
+    @apply glass-panel;
+    border-right-color: hsla(var(--panel-border) / 0.2);
+    box-shadow: 2px 0 8px hsla(var(--glow) / 0.06);
+  }
+
+  .glass-panel-right {
+    @apply glass-panel;
+    border-left-color: hsla(var(--panel-border) / 0.2);
+    box-shadow: -2px 0 8px hsla(var(--glow) / 0.06);
+  }
+
+  /* ── Glow ── */
+  .glass-glow {
+    box-shadow: 0 0 16px hsla(var(--glow) / 0.16),
+                0 0 32px hsla(var(--glow) / 0.05);
+  }
+
+  /* ── Премиальная кнопка ── */
+  .btn-premium {
+    @apply rounded-lg border border-primary/30 bg-primary/15 text-primary
+           transition-all duration-300 ease-out;
+  }
+
+  .btn-premium:hover {
+    @apply bg-primary/25 border-primary/50;
+    box-shadow: 0 0 20px hsla(var(--glow) / 0.2);
+  }
+
+  /* ── Поле ввода: акцентная линия вместо рамки ── */
+  .input-premium {
+    @apply bg-transparent border-0 border-b border-white/10 rounded-none
+           focus-visible:ring-0 focus-visible:border-primary/60
+           transition-colors duration-300;
+  }
+
+  /* ── Скроллбар ── */
   .scrollbar-none {
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
   .scrollbar-none::-webkit-scrollbar {
     display: none;
+  }
+
+  /* ── Оверлей ── */
+  .overlay-premium {
+    background: hsla(var(--overlay-bg) / 0.78);
+    backdrop-filter: blur(var(--glass-blur-sm));
+    -webkit-backdrop-filter: blur(var(--glass-blur-sm));
   }
 }

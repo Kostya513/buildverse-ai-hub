@@ -23,29 +23,21 @@ interface LeftLauncherProps {
   onSelect: (id: string) => void;
 }
 
-const LeftLauncher = ({ activeId, onSelect }: LeftLauncherProps) => {
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+const LeftLauncher = ({ activeId, onSelect}: LeftLauncherProps) => {
+  const [hoveredId, set hoveredId] = useState<string | null>(null);
 
   return (
-    <aside 
-      className="flex flex-col items-center gap-2 w-16 py-4 h-full"
-      style={{
-        backgroundColor: 'rgba(10, 22, 40, 0.85)',
-        backdropFilter: 'blur(12px)',
-        borderRight: '1px solid rgba(77, 208, 225, 0.2)',
-        boxShadow: '2px 0 8px rgba(77, 208, 225, 0.08)'
-      }}
-    >
+    <aside className="glass-panel-left flex flex-col items-center gap-2 w-16 py-4 h-full">
       {tiles.map((tile) => {
         const isActive = activeId === tile.id;
-        const isHovered = hoveredId === tile.id;
+        const is hovered = hoveredId === tile.id;
 
         return (
           <div
             key={tile.id}
             className="relative"
-            onMouseEnter={() => setHoveredId(tile.id)}
-            onMouseLeave={() => setHoveredId(null)}
+            onMouseEnter={() => set hoveredId(tile.id)}
+            onMouseLeave={() => set hoveredId(null)}
           >
             <button
               onClick={() => onSelect(tile.id)}
@@ -55,14 +47,13 @@ const LeftLauncher = ({ activeId, onSelect }: LeftLauncherProps) => {
                   : "glass-card hover:bg-white/10 hover:scale-110"
                 }`}
             >
-              <tile.icon className={`w-5 h-5 transition-colors ${isActive ? "text-primary" : "text-muted-foreground"}`} />
+              <tile.icon className={`w-5 h-5 transition-colors ${isActive ? "text-primary" : "text-muted-foreground"}`)} />
             </button>
 
-            {/* Floating hover card */}
-            {isHovered && (
+            {is hovered && (
               <div
                 className="absolute left-full top-1/2 -translate-y-1/2 ml-3 z-50 pointer-events-none animate-scale-in"
-                style={{ transformOrigin: "left center" }}
+                style={{ transformOrigin: "left center"}}
               >
                 <div className="glass-card glass-glow rounded-2xl px-5 py-4 min-w-[220px] border border-white/15">
                   <div className="flex items-center gap-3 mb-2">
@@ -80,7 +71,7 @@ const LeftLauncher = ({ activeId, onSelect }: LeftLauncherProps) => {
       })}
     </aside>
   );
-};
+}
 
 export { tiles };
 export default LeftLauncher;

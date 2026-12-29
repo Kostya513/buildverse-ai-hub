@@ -9,15 +9,15 @@ import AppRouter from "@/routes/AppRouter";
 const queryClient = new QueryClient();
 
 const App = () => (
-  <QueryClientProvider client={queryClient}>
+  <QueryClientProvider client={queryClient} >
     <AuthProvider>
-      <TooltipProvider>
+      < TooltipProvider>
         <Toaster />
-        <Sonner position="top-right" richColors closeButton theme="system" duration={3000} />
+        <Sonner position="top-right" richColors closeButton theme="dark" duration={3000} />
         <BrowserRouter><AppRouter /></BrowserRouter>
-      </TooltipProvider>
+      </ TooltipProvider>
     </AuthProvider>
   </QueryClientProvider>
-);
+)
 
 export default App;

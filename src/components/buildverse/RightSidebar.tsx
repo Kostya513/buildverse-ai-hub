@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   Search, Plus, Clock, FolderOpen, Mic, Loader2,
   MoreVertical, Pencil, Copy as CopyIcon, ExternalLink, Share2, Download, Archive, Trash2,
@@ -32,10 +32,9 @@ const iconItems = [
   { id: "voice", icon: Mic, label: "Голос" },
 ];
 
-/* ───────── Voice mode hook ──────── */
 const useVoice = () => {
   const [listening, setListening] = useState(false);
-  const recRef = useRef<{ start: () => void; stop: () => void } | null>(null);
+  const recRef = useRef <{ start: () => void; stop: () => void } | null>(null);
 
   const stop = () => {
     try { recRef.current?.stop(); } catch { /* noop */ }
@@ -43,7 +42,7 @@ const useVoice = () => {
   };
 
   const start = async () => {
-    const SR =
+    const SR=
       (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
     if (!SR) {
@@ -69,7 +68,7 @@ const useVoice = () => {
       const rec = new (SR as new () => {
         lang: string; continuous: boolean; interimResults: boolean;
         start: () => void; stop: () => void;
-        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> & { length: number } }) => void;
+        onresult: (e: { results: ArrayLike<ArrayLike <{ transcript: string }>> & { length: number } }) => void;
         onerror: (e: { error: string }) => void;
         onend: () => void;
       })();
@@ -87,7 +86,7 @@ const useVoice = () => {
       };
       rec.onerror = (e) => {
         if (e.error === "aborted" || e.error === "no-speech") {
-          // silent: not a hard error
+          // silent
         } else if (e.error === "not-allowed") {
           notify.error("Разрешение на микрофон не получено");
         } else if (e.error === "audio-capture") {
@@ -111,7 +110,7 @@ const useVoice = () => {
   };
 
   return { listening, start, stop };
-};
+}
 
 const RightSidebar = ({
   onNewChat, onSelectChat, currentChatId, expanded, onToggleExpand, chatHook,
@@ -215,15 +214,12 @@ const RightSidebar = ({
     notify.success("Чат перемещён в архив");
   };
 
-  /* ───── Chat row with context menu ───── */
-  const ChatRow = ({ chat, compact = false }: { chat: ChatItem; compact?: boolean }) => {
+  const ChatRow = ({ chat, compact = false } : { chat: ChatItem; compact?: boolean }) => {
     const active = currentChatId === chat.id;
     const isRenaming = renamingId === chat.id;
     return (
       <div
-        className={`relative w-full rounded-lg transition-colors group ${
-          active ? "ring-2 ring-emerald-500 bg-primary/15" : "hover:bg-white/10"
-        }`}
+        className={`relative w-full rounded-lg transition-colors group ${active ? "ring-2 ring-primary bg-primary/15" : "hover:bg-white/10"}`}
       >
         {isRenaming ? (
           <div className="flex items-center gap-1 px-2 py-1.5">
@@ -236,7 +232,7 @@ const RightSidebar = ({
                 if (e.key === "Escape") setRenamingId(null);
               }}
               onBlur={() => void submitRename()}
-              className="h-7 text-xs bg-white/5 border-white/10"
+              className="h-7 text-xs input-premium"
             />
           </div>
         ) : (
@@ -245,11 +241,11 @@ const RightSidebar = ({
             onClick={() => onSelectChat?.(chat.id)}
             className="w-full text-left px-2.5 py-2 pr-8 rounded-lg cursor-pointer"
           >
-            <p className={`text-xs truncate ${active ? "text-primary font-medium" : "text-foreground group-hover:text-primary"}`}>
+            <p className={`text-xs truncate ${active ? "text-primary font-medium" : "text-foreground group-hover:text-primary"}`}
               {chat.title}
             </p>
-            {!compact && (
-              <p className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5">
+            { !compact && (
+              <p className="text-[10px] text-muted-foreground flex items-center gap-1 mt-0.5 label-caps">
                 <Clock className="w-2.5 h-2.5" />
                 {formatTime(chat.updated_at)}
               </p>
@@ -301,18 +297,9 @@ const RightSidebar = ({
     );
   };
 
-  /* ───── Compact mode ───── */
   if (!expanded) {
     return (
-      <aside 
-        className="flex flex-col items-center gap-2 w-12 py-4 h-full"
-        style={{
-          backgroundColor: 'rgba(10, 22, 40, 0.85)',
-          backdropFilter: 'blur(12px)',
-          borderLeft: '1px solid rgba(77, 208, 225, 0.2)',
-          boxShadow: '-2px 0 8px rgba(77, 208, 225, 0.08)'
-        }}
-      >
+      <aside className="glass-panel-right flex flex-col items-center gap-2 w-12 py-4 h-full">
         {iconItems.map((item) => (
           <div key={item.id} className="relative group">
             <button
@@ -322,9 +309,9 @@ const RightSidebar = ({
                 ${activePanel === item.id
                   ? "glass-glow bg-primary/20 border border-primary/40"
                   : "glass-card hover:bg-white/10 hover:scale-110"
-                } ${item.id === "voice" && voice.listening ? "ring-2 ring-emerald-500 animate-pulse" : ""}`}
+                } ${item.id === "voice" && voice.listening ? "ring-2 ring-primary animate-pulse" : ""}`}
             >
-              <item.icon className={`w-4 h-4 ${activePanel === item.id ? "text-primary" : "text-muted-foreground"}`} />
+              <item.icon className= {`w-4 h-4 ${activePanel === item.id ? "text-primary" : "text-muted-foreground"}`)} />
             </button>
             <div className="absolute right-full top-1/2 -translate-y-1/2 mr-2 z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
               <div className="glass-card rounded-lg px-3 py-1.5 text-[11px] text-foreground whitespace-nowrap">
@@ -356,17 +343,8 @@ const RightSidebar = ({
     );
   }
 
-  /* ───── Expanded mode ───── */
   return (
-    <aside 
-      className="flex flex-col gap-2 w-64 py-2 overflow-hidden h-full animate-slide-in-right"
-      style={{
-        backgroundColor: 'rgba(10, 22, 40, 0.85)',
-        backdropFilter: 'blur(12px)',
-        borderLeft: '1px solid rgba(77, 208, 225, 0.2)',
-        boxShadow: '-2px 0 8px rgba(77, 208, 225, 0.08)'
-      }}
-    >
+    <aside className="glass-panel-right flex flex-col gap-2 w-64 py-2 overflow-hidden h-full animate-slide-in-right">
       <div className="flex items-center justify-between px-3">
         <h3 className="text-sm font-bold text-foreground">Меню агента</h3>
         <button
@@ -383,13 +361,13 @@ const RightSidebar = ({
           <button
             key={item.id}
             type="button"
-            onClick={() => handleIconClick(item.id)}
-            className={`flex-1 flex flex-col items-center gap-0.5 py-2 rounded-lg transition-all text-center cursor-pointer
+            onClick= {() => handleIconClick(item.id)}
+            className= {`flex-1 flex flex-col items-center gap-0.5 py-2 rounded-lg transition-all text-center cursor-pointer
               ${activePanel === item.id ? "bg-primary/20 text-primary" : "hover:bg-white/10 text-muted-foreground hover:text-foreground"}
-              ${item.id === "voice" && voice.listening ? "ring-2 ring-emerald-500" : ""}`}
+              ${item.id === "voice" && voice.listening ? "ring-2 ring-primary" : ""}`}
           >
-            <item.icon className={`w-4 h-4 ${item.id === "voice" && voice.listening ? "animate-pulse text-emerald-500" : ""}`} />
-            <span className="text-[9px] leading-none">{item.label}</span>
+            <item.icon className= {`w-4 h-4 ${item.id === "voice" && voice.listening ? "animate-pulse text-primary" : ""}`)} />
+            <span className="text-[9px] leading-none label-caps">{item.label}</span>
           </button>
         ))}
       </div>
@@ -406,15 +384,15 @@ const RightSidebar = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSearch()}
                 placeholder="Поиск по диалогам…"
-                disabled={!user}
-                className="bg-white/5 border-white/10 text-xs h-8 pl-8"
+                disabled= { !user }
+                className="input-premium text-xs h-8 pl-8"
               />
             </div>
             {searchResults && (
               <button
                 type="button"
-                onClick={() => { setSearchResults(null); setSearchQuery(""); }}
-                className="text-[10px] text-primary hover:underline cursor-pointer"
+                onClick= {() => { setSearchResults(null); setSearchQuery(""); } }
+                className="text-[10px] text-primary hover:underline cursor-pointer label-caps"
               >
                 Очистить
               </button>
@@ -429,10 +407,10 @@ const RightSidebar = ({
 
         {(activePanel === "history" || activePanel === null) && (
           <div className="glass-card rounded-xl p-3 space-y-1 animate-fade-in">
-            <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider px-1 mb-2">
+            <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider px-1 mb-2 label-caps">
               История чатов
             </p>
-            {!user ? (
+            { !user ? (
               <p className="text-xs text-muted-foreground/60 px-1">Войдите для сохранения чатов</p>
             ) : displayChats.length === 0 ? (
               <p className="text-xs text-muted-foreground/60 px-1">Нет чатов</p>
@@ -444,55 +422,33 @@ const RightSidebar = ({
 
         {activePanel === "projects" && (
           <div className="glass-card rounded-xl p-3 space-y-2 animate-fade-in">
-            <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider px-1 mb-2">Проекты</p>
-            {["Дом в Истре", "Таунхаус «Сосны»", "ЖК «Изумрудный»", "Дача в Переделкино"].map((name) => (
-              <button key={name} type="button" className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer">
-                <p className="text-xs text-foreground flex items-center gap-1.5">
-                  <FolderOpen className="w-3 h-3 text-primary" />
-                  {name}
-                </p>
-              </button>
-            ))}
+            <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider px-1 mb-2 label-caps">
+              Проекты
+            </p>
+            <p className="text-xs text-muted-foreground/60 px-1">Раздел в разработке</p>
           </div>
         )}
 
         {activePanel === "voice" && (
-          <div className="glass-card rounded-xl p-4 text-center space-y-3 animate-fade-in">
-            <Mic className={`w-10 h-10 mx-auto ${voice.listening ? "text-emerald-500 animate-pulse" : "text-primary"}`} />
+          <div className="glass-card rounded-xl p-4 space-y-3 animate-fade-in text-center">
+            <Mic className= {`w-8 h-8 mx-auto ${voice.listening ? "text-primary animate-pulse" : "text-muted-foreground"}`)} />
             <p className="text-xs text-muted-foreground">
-              {voice.listening ? "Слушаю... говорите по-русски" : "Голосовой ввод (ru-RU)"}
+              {voice.listening ? "Слушаю… говорите" : "Нажмите для голосового ввода"}
             </p>
-            <button
-              type="button"
-              onClick={() => (voice.listening ? voice.stop() : void voice.start())}
-              className={`px-4 py-2 rounded-lg text-xs border transition-colors cursor-pointer ${
-                voice.listening
-                  ? "bg-destructive/20 text-destructive border-destructive/30 hover:bg-destructive/30"
-                  : "bg-primary/20 text-primary border-primary/30 hover:bg-primary/30"
-              }`}
-            >
-               {voice.listening ? "Остановить запись" : "Начать запись"}
-            </button>
-            <p className="text-[10px] text-muted-foreground/70">
-              Распознанный текст автоматически вставляется в чат
-            </p>
+            {voice.listening && (
+              <button
+                type="button"
+                onClick= {() => voice.stop()}
+                className="text-[10px] text-primary hover:underline cursor-pointer label-caps"
+              >
+                Остановить
+              </button>
+            )}
           </div>
         )}
       </div>
-
-      <ShareChatModal open={shareChatId !== null} chatId={shareChatId} onOpenChange={(v) => !v && setShareChatId(null)} />
-      <ActionConfirmModal
-        open={pendingDelete !== null}
-        onOpenChange={(v) => !v && setPendingDelete(null)}
-        title="Удалить чат?"
-        description={pendingDelete ? `«${pendingDelete.title}» и все сообщения будут удалены безвозвратно.` : ""}
-        destructive
-        confirmLabel="Удалить"
-        successMessage="Чат удалён"
-        onConfirm={async () => { if (pendingDelete) await deleteChat(pendingDelete.id); }}
-      />
     </aside>
-  );
-};
+  )}
+}
 
 export default RightSidebar;
