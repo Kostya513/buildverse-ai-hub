@@ -8,10 +8,10 @@ const harness=(authenticated=true)=>{
  const pool={connect:vi.fn(async()=>({query,release:vi.fn()}))};
  const authenticator={authenticate:vi.fn(async(_request:Request,_intent:"read"|"write")=>authenticated?{ownerId:"session-actor"}:null)};
  const repository={
-  createProfile:vi.fn(async(input:any)=>({profile:input.profile,replayed:false})),
+  createProfile:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["createProfile"]>[0])=>({profile:input.profile,replayed:false})),
   listProfiles:vi.fn(async()=>[]),
-  selectVerifiedProfile:vi.fn(async(input:any)=>({profileId:input.profileId,verificationId:input.verificationId,replayed:false})),
-  revokeVerification:vi.fn(async(input:any)=>({verificationId:input.verificationId,revoked:true as const,replayed:false})),
+  selectVerifiedProfile:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["selectVerifiedProfile"]>[0])=>({profileId:input.profileId,verificationId:input.verificationId,replayed:false})),
+  revokeVerification:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["revokeVerification"]>[0])=>({verificationId:input.verificationId,revoked:true as const,replayed:false})),
   recordVerification:vi.fn(),
  };
  const handler=createBuyerLegalProfileRequestHandler({authenticator,pool:pool as never,repository:repository as unknown as BuyerLegalProfileRepository,now:()=>new Date("2026-12-30T12:00:00.000Z"),createId:()=>"profile-new"});
