@@ -1,7 +1,7 @@
 -- Contract-signing is distinct from accepting a purchase order or administering supplier banking.
 -- It remains high-impact and therefore requires the existing independent two-person approval.
 ALTER TABLE buildverse_supplier_representative_authorities
-  DROP CONSTRAINT buildverse_supplier_representative_authorities_authority_scope_check;
+  DROP CONSTRAINT buildverse_supplier_representative_authorities_authority_scope_;
 ALTER TABLE buildverse_supplier_representative_authorities
   ADD CONSTRAINT buildverse_supplier_representative_authorities_authority_scope_check
   CHECK (authority_scope IN (
