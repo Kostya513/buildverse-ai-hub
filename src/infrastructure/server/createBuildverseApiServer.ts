@@ -7,6 +7,7 @@ import { PostgresProcurementDispatchRepository, PostgresProcurementDispatchWorke
 import { PostgresProcurementDispatchResolutionRepository } from "../market/PostgresProcurementDispatchResolutionRepository";
 import { PostgresSupplierQuoteRepository } from "../market/PostgresSupplierQuoteRepository";
 import { PostgresPurchaseOrderRepository } from "../market/PostgresPurchaseOrderRepository";
+import { PostgresCommercialContractRepository } from "../market/PostgresCommercialContractRepository";
 import { PostgresPurchaseOrderDispatchRepository } from "../market/PostgresPurchaseOrderDispatchRepository";
 import { PostgresSupplierOnboardingRepository } from "../market/PostgresSupplierOnboardingRepository";
 import { createSupplierOnboardingRequestHandler } from "./createSupplierOnboardingRequestHandler";
@@ -81,6 +82,7 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const procurementDispatchResolution = new PostgresProcurementDispatchResolutionRepository(options.pool);
   const supplierQuotes = new PostgresSupplierQuoteRepository(options.pool);
   const purchaseOrders = new PostgresPurchaseOrderRepository(options.pool);
+  const commercialContracts = new PostgresCommercialContractRepository(options.pool);
   const purchaseOrderDispatches = new PostgresPurchaseOrderDispatchRepository(options.pool);
   const supplierOnboarding = new PostgresSupplierOnboardingRepository(options.pool);
   const supplierLegalVerification = new PostgresSupplierLegalVerificationRepository(options.pool);
@@ -107,6 +109,6 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   return {
     handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, stroymax: stroymaxHandler }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
-    bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches, supplierOnboarding, supplierCatalogue, supplierOffers, supplierLegalVerification, supplierRepresentativeAuthority,
+    bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes, purchaseOrders, commercialContracts, purchaseOrderDispatches, supplierOnboarding, supplierCatalogue, supplierOffers, supplierLegalVerification, supplierRepresentativeAuthority,
   };
 };
