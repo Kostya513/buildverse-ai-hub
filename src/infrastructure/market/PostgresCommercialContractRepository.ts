@@ -90,16 +90,16 @@ export class PostgresCommercialContractRepository implements CommercialContractR
         `INSERT INTO buildverse_commercial_contract_versions
           (contract_id,version_number,source_purchase_order_id,snapshot_json,snapshot_sha256,created_by,created_at)
          VALUES($1,1,$2,$3::jsonb,$4,$5,$6) RETURNING *`,
-        [input.id,input.purchaseOrderId,snapshotJson,snapshotSha256,input.actorId,input.createdAt],
+        [input.id,input.purchaseOrderId,order,snapshotSha256,input.actorId,input.createdAt],
       );
       await client.query(
         `INSERT INTO buildverse_market_audit_events
           (actor_user_id,project_id,action,resource_type,resource_id,details)
          VALUES($1,$2,'market.commercial_contract.draft_created','commercial_contract',$3,$4::jsonb)`,
-        [input.actorId,input.projectId,input.id,JSON.stringify({
+        [input.actorId,input.projectId,input.id,{
           purchaseOrderId:input.purchaseOrderId, supplierId:order.supplierId,
           version:1, snapshotSha256, status:"draft",
-        })],
+        }],
       );
       await client.query("COMMIT");
       return this.map(contractRow,versionResult.rows[0]);
