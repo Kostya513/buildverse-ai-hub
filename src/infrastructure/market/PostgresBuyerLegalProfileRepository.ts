@@ -173,6 +173,81 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
     } finally { client.release(); }
   }
 
+  async claimVerificationAttempt(input: { ownerId:string; projectId:string; profileId:string; actorId:string; idempotencyKey:string; payloadSha256:string }): Promise<
+    | { state:"claimed" } | { state:"in_progress" } | { state:"delivery_unknown" }
+    | { state:"completed"; verificationId:string; result:BuyerLegalProfileVerification["result"] }
+  > {
+    for(const [value,label] of [[input.ownerId,"Owner id"],[input.projectId,"Project id"],[input.profileId,"Profile id"],[input.actorId,"Actor id"],[input.idempotencyKey,"Idempotency key"]] as const) required(value,label);
+    if(input.idempotencyKey.length>128||!validDigest(input.payloadSha256)) throw new Error("Buyer verification attempt metadata is invalid");
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["buyer-legal-verification-attempt:"+input.actorId+":"+input.idempotencyKey]);
+      await this.assertProjectAccess(client,{ownerId:input.ownerId,projectId:input.projectId,actorId:input.actorId,write:true});
+      const profile=await client.query<Row>(
+        "SELECT profile_id FROM buildverse_buyer_legal_profiles WHERE profile_id=$1 AND owner_id=$2 AND project_id=$3 FOR SHARE",
+        [input.profileId,input.ownerId,input.projectId],
+      );
+      if(!profile.rows[0]) throw new Error("Buyer legal profile not found in project scope");
+      const existing=await client.query<Row>(
+        `SELECT state,payload_sha256,profile_id,verification_id
+           FROM buildverse_buyer_legal_verification_attempts
+          WHERE actor_user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
+        [input.actorId,input.idempotencyKey],
+      );
+      if(existing.rows[0]) {
+        const row=existing.rows[0];
+        if(String(row.payload_sha256).trim()!==input.payloadSha256||String(row.profile_id)!==input.profileId) {
+          throw new Error("Buyer legal verification idempotency conflict");
+        }
+        const state=String(row.state);
+        if(state==="completed") {
+          const saved=await client.query<Row>(
+            "SELECT result FROM buildverse_buyer_legal_profile_verifications WHERE verification_id=$1",
+            [String(row.verification_id)],
+          );
+          if(!saved.rows[0]) throw new Error("Completed buyer legal verification attempt has no evidence");
+          await client.query("COMMIT");
+          return {state:"completed",verificationId:String(row.verification_id),result:String(saved.rows[0].result) as BuyerLegalProfileVerification["result"]};
+        }
+        await client.query("COMMIT");
+        return {state:state==="delivery_unknown"?"delivery_unknown":"in_progress"};
+      }
+      await client.query(
+        `INSERT INTO buildverse_buyer_legal_verification_attempts
+          (owner_id,project_id,profile_id,actor_user_id,idempotency_key,payload_sha256,state)
+         VALUES($1,$2,$3,$4,$5,$6,'in_progress')`,
+        [input.ownerId,input.projectId,input.profileId,input.actorId,input.idempotencyKey,input.payloadSha256],
+      );
+      await client.query("COMMIT");
+      return {state:"claimed"};
+    } catch(error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+      throw error;
+    } finally { client.release(); }
+  }
+
+  async markVerificationAttemptUnknown(input: { ownerId:string; projectId:string; profileId:string; actorId:string; idempotencyKey:string; payloadSha256:string; reasonCode:string }): Promise<void> {
+    const reason=required(input.reasonCode,"Verification failure code",120);
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["buyer-legal-verification-attempt:"+input.actorId+":"+input.idempotencyKey]);
+      const updated=await client.query(
+        `UPDATE buildverse_buyer_legal_verification_attempts
+            SET state='delivery_unknown',failure_code=$7,updated_at=now()
+          WHERE owner_id=$1 AND project_id=$2 AND profile_id=$3 AND actor_user_id=$4
+            AND idempotency_key=$5 AND payload_sha256=$6 AND state='in_progress'`,
+        [input.ownerId,input.projectId,input.profileId,input.actorId,input.idempotencyKey,input.payloadSha256,reason],
+      );
+      if(updated.rowCount!==1) throw new Error("Buyer legal verification attempt cannot be quarantined");
+      await client.query("COMMIT");
+    } catch(error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+      throw error;
+    } finally { client.release(); }
+  }
+
   async recordVerification(input: {
     ownerId: string; projectId: string; profileId: string;
     verification: BuyerLegalProfileVerification; actorId: string;
@@ -245,6 +320,14 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
            validUntil:v.validUntil,profileId:input.profileId}),
          input.idempotencyKey,input.payloadSha256],
       );
+      const completed=await client.query(
+        `UPDATE buildverse_buyer_legal_verification_attempts
+            SET state='completed',verification_id=$7,failure_code=NULL,updated_at=now()
+          WHERE owner_id=$1 AND project_id=$2 AND profile_id=$3 AND actor_user_id=$4
+            AND idempotency_key=$5 AND payload_sha256=$6 AND state='in_progress'`,
+        [input.ownerId,input.projectId,input.profileId,input.actorId,input.idempotencyKey,input.payloadSha256,v.verificationId],
+      );
+      if(completed.rowCount!==1) throw new Error("Buyer legal verification attempt is not claimable for completion");
       await client.query("COMMIT");
       return {verificationId:v.verificationId,result:v.result,replayed:false};
     } catch(error) {

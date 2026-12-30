@@ -50,10 +50,23 @@ export const createBuyerLegalProfileRequestHandler=(options:{authenticator:BimSe
     await options.repository.assertCanManage({ownerId,projectId,actorId:session.ownerId});
     const identity:BuyerLegalProfileIdentity={countryCode:profile.countryCode,legalName:profile.legalName,registrationIdentifierType:profile.registrationIdentifierType,registrationIdentifier:profile.registrationIdentifier,taxIdentifierType:profile.taxIdentifierType,taxIdentifier:profile.taxIdentifier,legalForm:profile.legalForm};
     const requestFingerprint=createHash("sha256").update(JSON.stringify({ownerId,projectId,profileId,identity})).digest("hex");
-    const result=await options.verificationProvider.verify({identity,idempotencyKey:key});
-    if(!validProviderResult(result)||Date.parse(result.checkedAt)>now().getTime()+300000||Date.parse(result.validUntil)<=now().getTime())return json({code:"BUYER_LEGAL_VERIFIER_INVALID_RESPONSE"},502);
-    const verification:BuyerLegalProfileVerification={...result,verificationId:createId(),profileId};
     const payloadSha256=createHash("sha256").update(JSON.stringify({requestFingerprint,idempotencyKey:key})).digest("hex");
+    const attempt=await options.repository.claimVerificationAttempt({ownerId,projectId,profileId,actorId:session.ownerId,idempotencyKey:key,payloadSha256});
+    if(attempt.state==="completed")return json({verificationId:attempt.verificationId,result:attempt.result,replayed:true},200);
+    if(attempt.state==="in_progress")return json({code:"BUYER_LEGAL_VERIFICATION_IN_PROGRESS",retryable:false},409);
+    if(attempt.state==="delivery_unknown")return json({code:"BUYER_LEGAL_VERIFICATION_OUTCOME_UNKNOWN",retryable:false},409);
+    let result:unknown;
+    try {
+     result=await options.verificationProvider.verify({identity,idempotencyKey:key});
+     if(!validProviderResult(result)||Date.parse(result.checkedAt)>now().getTime()+300000||Date.parse(result.validUntil)<=now().getTime()) {
+      await options.repository.markVerificationAttemptUnknown({ownerId,projectId,profileId,actorId:session.ownerId,idempotencyKey:key,payloadSha256,reasonCode:"INVALID_PROVIDER_RESPONSE"});
+      return json({code:"BUYER_LEGAL_VERIFIER_INVALID_RESPONSE",outcome:"delivery_unknown"},502);
+     }
+    } catch(error) {
+     await options.repository.markVerificationAttemptUnknown({ownerId,projectId,profileId,actorId:session.ownerId,idempotencyKey:key,payloadSha256,reasonCode:"PROVIDER_CALL_FAILED"});
+     throw error;
+    }
+    const verification:BuyerLegalProfileVerification={...(result as Omit<BuyerLegalProfileVerification,"verificationId"|"profileId">),verificationId:createId(),profileId};
     const saved=await options.repository.recordVerification({ownerId,projectId,profileId,verification,actorId:session.ownerId,idempotencyKey:key,payloadSha256});
     return json({verificationId:saved.verificationId,result:saved.result,replayed:saved.replayed},saved.replayed?200:201);
    }

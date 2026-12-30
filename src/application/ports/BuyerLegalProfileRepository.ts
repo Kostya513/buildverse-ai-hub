@@ -8,6 +8,13 @@ export interface BuyerLegalProfileRepository {
   }): Promise<{ profile: BuyerLegalProfile; replayed: boolean }>;
   listProfiles(input: { ownerId: string; projectId: string; actorId: string }): Promise<BuyerLegalProfile[]>;
   assertCanManage(input: { ownerId: string; projectId: string; actorId: string }): Promise<void>;
+  claimVerificationAttempt(input: { ownerId:string; projectId:string; profileId:string; actorId:string; idempotencyKey:string; payloadSha256:string }): Promise<
+    | { state:"claimed" }
+    | { state:"in_progress" }
+    | { state:"delivery_unknown" }
+    | { state:"completed"; verificationId:string; result:BuyerLegalProfileVerification["result"] }
+  >;
+  markVerificationAttemptUnknown(input: { ownerId:string; projectId:string; profileId:string; actorId:string; idempotencyKey:string; payloadSha256:string; reasonCode:string }): Promise<void>;
   recordVerification(input: {
     ownerId: string;
     projectId: string;
