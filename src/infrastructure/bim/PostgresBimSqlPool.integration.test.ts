@@ -213,6 +213,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261230_050_buyer_verification_attempt_scope_fk",
       "20261230_051_buyer_verification_two_person_reviews",
       "20261230_052_buyer_verification_review_audit_and_scope",
+      "20261230_053_buyer_verification_provider_event_inbox",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
     await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(52);
