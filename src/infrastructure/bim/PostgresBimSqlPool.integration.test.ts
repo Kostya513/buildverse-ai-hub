@@ -954,6 +954,116 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     ]);
   });
 
+
+  it("enforces two-person buyer verification review, durable replay, concurrency and immutable PostgreSQL audit", async () => {
+    const suffix=randomUUID();
+    const ownerId=`buyer-review-owner-${suffix}`;
+    const reviewerA=`buyer-review-admin-a-${suffix}`;
+    const reviewerB=`buyer-review-admin-b-${suffix}`;
+    const projectId=`buyer-review-project-${suffix}`;
+    const profileId=`buyer-review-profile-${suffix}`;
+    const attemptKey=`buyer-review-attempt-${suffix}`;
+    const digest=(value:string)=>sha256(new TextEncoder().encode(value));
+    const now=new Date();
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status)
+       VALUES($1,$2,$3,'active'),($4,$5,$6,'active'),($7,$8,$9,'active')`,
+      [ownerId,`${suffix}.owner@buyer-review.integration`,"a".repeat(64),
+       reviewerA,`${suffix}.admin-a@buyer-review.integration`,"b".repeat(64),
+       reviewerB,`${suffix}.admin-b@buyer-review.integration`,"c".repeat(64)],
+    );
+    const projects=new PostgresProjectRepository(pool!,()=>projectId);
+    await projects.create({ownerId,name:"Buyer two-person review integration",type:"private_house",areaSqm:100});
+    const memberships=new PostgresProjectMembershipService(pool!);
+    await memberships.grant({actorUserId:ownerId,targetUserId:reviewerA,projectId,role:"admin"});
+    await memberships.grant({actorUserId:ownerId,targetUserId:reviewerB,projectId,role:"admin"});
+    const repository=new PostgresBuyerLegalProfileRepository(pool!);
+    const profile={
+      profileId,ownerId,projectId,revisionNumber:1,countryCode:"DE",
+      legalName:"Two Person Buyer GmbH",registrationIdentifierType:"Handelsregister",
+      registrationIdentifier:`HRB-${suffix}`,taxIdentifierType:null,taxIdentifier:null,
+      legalForm:"GmbH",createdBy:ownerId,createdAt:now.toISOString(),
+    };
+    await repository.createProfile({profile,idempotencyKey:`profile-${suffix}`,payloadSha256:digest("profile:"+suffix)});
+    const attemptPayload=digest("attempt:"+suffix);
+    const attemptInput={ownerId,projectId,profileId,actorId:ownerId,idempotencyKey:attemptKey,payloadSha256:attemptPayload};
+    expect(await repository.claimVerificationAttempt(attemptInput)).toEqual({state:"claimed"});
+    await repository.markVerificationAttemptUnknown({...attemptInput,reasonCode:"PROVIDER_TIMEOUT"});
+    const attemptResult=await pool!.query<{attempt_id:string}>(
+      "SELECT attempt_id::text FROM buildverse_buyer_legal_verification_attempts WHERE actor_user_id=$1 AND idempotency_key=$2",
+      [ownerId,attemptKey],
+    );
+    const attemptId=Number(attemptResult.rows[0]?.attempt_id);
+    expect(Number.isSafeInteger(attemptId)).toBe(true);
+    const evidenceReference=`evidence://buyer-review/${suffix}`;
+    const firstInput={
+      ownerId,projectId,profileId,attemptId,actorId:ownerId,evidenceReference,
+      idempotencyKey:`review-first-${suffix}`,payloadSha256:digest("review:"+evidenceReference),
+      occurredAt:now.toISOString(),
+    };
+    const first=await repository.submitVerificationAttemptReview(firstInput);
+    expect(first).toMatchObject({status:"pending_second_approval",firstReviewerId:ownerId,secondReviewerId:null,replayed:false});
+    expect(await repository.submitVerificationAttemptReview(firstInput)).toMatchObject({
+      status:"pending_second_approval",reviewId:first.reviewId,replayed:true,
+    });
+    await expect(repository.submitVerificationAttemptReview({
+      ...firstInput,evidenceReference:evidenceReference+"-changed",
+      payloadSha256:digest("changed:"+suffix),
+    })).rejects.toThrow("idempotency conflict");
+
+    const secondInputs=[reviewerA,reviewerB].map((actorId,index)=>({
+      ownerId,projectId,profileId,attemptId,actorId,evidenceReference,
+      idempotencyKey:`review-second-${index}-${suffix}`,
+      payloadSha256:firstInput.payloadSha256,occurredAt:new Date(now.getTime()+1000+index).toISOString(),
+    }));
+    const race=await Promise.allSettled(secondInputs.map(input=>repository.submitVerificationAttemptReview(input)));
+    expect(race.filter(result=>result.status==="fulfilled")).toHaveLength(1);
+    expect(race.filter(result=>result.status==="rejected")).toHaveLength(1);
+    const winnerIndex=race.findIndex(result=>result.status==="fulfilled");
+    const winnerInput=secondInputs[winnerIndex];
+    const winner=await repository.submitVerificationAttemptReview(winnerInput);
+    expect(winner).toMatchObject({
+      status:"awaiting_provider_reconciliation",reviewId:first.reviewId,
+      firstReviewerId:ownerId,secondReviewerId:winnerInput.actorId,replayed:true,
+    });
+    await expect(repository.submitVerificationAttemptReview({
+      ...winnerInput,evidenceReference:evidenceReference+"-tampered",
+    })).rejects.toThrow();
+    const loserInput=secondInputs[1-winnerIndex];
+    await expect(repository.submitVerificationAttemptReview(loserInput)).rejects.toThrow(
+      "already has an independent confirmation",
+    );
+
+    const audit=await pool!.query<{action:string;actor_user_id:string}>(`
+      SELECT action,actor_user_id FROM buildverse_buyer_legal_verification_review_audit_events
+       WHERE attempt_id=$1 ORDER BY action
+    `,[attemptId]);
+    expect(audit.rows).toEqual([
+      {action:"first_reviewer_submitted",actor_user_id:ownerId},
+      {action:"second_reviewer_confirmed",actor_user_id:winnerInput.actorId},
+    ]);
+    const confirmations=await pool!.query<{reviewer_id:string}>(`
+      SELECT reviewer_id FROM buildverse_buyer_legal_verification_review_confirmations WHERE review_id=$1
+    `,[first.reviewId]);
+    expect(confirmations.rows).toEqual([{reviewer_id:winnerInput.actorId}]);
+    await expect(pool!.query(
+      "UPDATE buildverse_buyer_legal_verification_reviews SET evidence_reference='tampered' WHERE review_id=$1",
+      [first.reviewId],
+    )).rejects.toThrow("immutable");
+    await expect(pool!.query(
+      "DELETE FROM buildverse_buyer_legal_verification_review_audit_events WHERE attempt_id=$1",
+      [attemptId],
+    )).rejects.toThrow("immutable");
+    await expect(pool!.query(
+      `INSERT INTO buildverse_buyer_legal_verification_reviews
+        (review_id,attempt_id,owner_id,project_id,profile_id,first_reviewer_id,evidence_reference,
+         idempotency_key,payload_sha256,created_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [`wrong-scope-${suffix}`,attemptId,ownerId,projectId,`wrong-profile-${suffix}`,reviewerA,
+       evidenceReference,`wrong-scope-key-${suffix}`,digest("wrong-scope"),now],
+    )).rejects.toThrow();
+  });
+
   it("enforces project and model BIM roles and serializes access with membership changes", async () => {
     const suffix = randomUUID();
     const ownerId = `bim-acl-owner-${suffix}`;
