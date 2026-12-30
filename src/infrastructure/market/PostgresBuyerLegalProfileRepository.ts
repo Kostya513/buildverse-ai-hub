@@ -56,6 +56,18 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
     }
   }
 
+  async assertCanManage(input: { ownerId: string; projectId: string; actorId: string }): Promise<void> {
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await this.assertProjectAccess(client,{...input,write:true});
+      await client.query("COMMIT");
+    } catch(error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+      throw error;
+    } finally { client.release(); }
+  }
+
   async createProfile(input: {
     profile: BuyerLegalProfile;
     idempotencyKey: string;

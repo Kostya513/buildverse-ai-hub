@@ -11,6 +11,7 @@ const harness=(opts:{authenticated?:boolean;provider?:BuyerLegalVerificationProv
  const repository={
   createProfile:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["createProfile"]>[0])=>({profile:input.profile,replayed:false})),
   listProfiles:vi.fn(async()=>[profile]),
+  assertCanManage:vi.fn(async()=>undefined),
   recordVerification:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["recordVerification"]>[0])=>({verificationId:input.verification.verificationId,result:input.verification.result,replayed:false})),
   selectVerifiedProfile:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["selectVerifiedProfile"]>[0])=>({profileId:input.profileId,verificationId:input.verificationId,replayed:false})),
   revokeVerification:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["revokeVerification"]>[0])=>({verificationId:input.verificationId,revoked:true as const,replayed:false})),
@@ -28,10 +29,11 @@ describe("buyer legal profile API",()=>{
  });
  it("rejects client-supplied verification status",async()=>{const h=harness();const r=await h.handler(new Request(base,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"buyer-create-2"},body:JSON.stringify({countryCode:"DE",legalName:"Example",registrationIdentifierType:"HRB",registrationIdentifier:"1",verification:{result:"verified"}})}));expect(r.status).toBe(400);});
  it("records only trusted provider output and binds it to the submitted profile",async()=>{
-  const h=harness();const r=await h.handler(new Request(base+"/profile-1/verify",{method:"POST",headers:{"idempotency-key":"verify-1"}}));
+  const h=harness();const r=await h.handler(new Request(base+"/profile-1/verify",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"verify-1"}}));
   expect(r.status).toBe(201);expect(h.provider.verify).toHaveBeenCalledWith(expect.objectContaining({identity:expect.objectContaining({legalName:"Example GmbH"}),idempotencyKey:"verify-1"}));
   expect(h.repository.recordVerification).toHaveBeenCalledWith(expect.objectContaining({ownerId:"project-owner",projectId:"project-1",profileId:"profile-1",actorId:"actor-1",verification:expect.objectContaining({verificationId:"verification-1",result:"verified",profileId:"profile-1"})}));
  });
- it("fails closed when the verifier is not configured",async()=>{const h=harness();const handler=createBuyerLegalProfileRequestHandler({authenticator:h.authenticator as never,pool:h.pool as never,repository:h.repository as never,now:()=>new Date()});const r=await handler(new Request(base+"/profile-1/verify",{method:"POST",headers:{"idempotency-key":"verify-2"}}));expect(r.status).toBe(503);expect(h.repository.recordVerification).not.toHaveBeenCalled();});
- it("rejects expired or malformed provider evidence",async()=>{const h=harness({providerResult:{...providerResult,validUntil:"2026-12-30T11:00:00.000Z"}});const r=await h.handler(new Request(base+"/profile-1/verify",{method:"POST",headers:{"idempotency-key":"verify-3"}}));expect(r.status).toBe(502);expect(h.repository.recordVerification).not.toHaveBeenCalled();});
+ it("checks project management permission before calling the verifier",async()=>{const h=harness();h.repository.assertCanManage.mockRejectedValueOnce(new Error("Forbidden: active project owner or admin membership required"));const r=await h.handler(new Request(base+"/profile-1/verify",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"verify-denied"}}));expect(r.status).toBe(403);expect(h.provider.verify).not.toHaveBeenCalled();expect(h.repository.recordVerification).not.toHaveBeenCalled();});
+ it("fails closed when the verifier is not configured",async()=>{const h=harness();const handler=createBuyerLegalProfileRequestHandler({authenticator:h.authenticator as never,pool:h.pool as never,repository:h.repository as never,now:()=>new Date()});const r=await handler(new Request(base+"/profile-1/verify",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"verify-2"}}));expect(r.status).toBe(503);expect(h.repository.recordVerification).not.toHaveBeenCalled();});
+ it("rejects expired or malformed provider evidence",async()=>{const h=harness({providerResult:{...providerResult,validUntil:"2026-12-30T11:00:00.000Z"}});const r=await h.handler(new Request(base+"/profile-1/verify",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"verify-3"}}));expect(r.status).toBe(502);expect(h.repository.recordVerification).not.toHaveBeenCalled();});
 });

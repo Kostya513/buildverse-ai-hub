@@ -47,6 +47,7 @@ export const createBuyerLegalProfileRequestHandler=(options:{authenticator:BimSe
     if(!profileId.trim()||profileId.length>128)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
     const profiles=await options.repository.listProfiles({ownerId,projectId,actorId:session.ownerId}),profile=profiles.find(item=>item.profileId===profileId);
     if(!profile)return json({code:"BUYER_LEGAL_PROFILE_NOT_FOUND"},404);
+    await options.repository.assertCanManage({ownerId,projectId,actorId:session.ownerId});
     const identity:BuyerLegalProfileIdentity={countryCode:profile.countryCode,legalName:profile.legalName,registrationIdentifierType:profile.registrationIdentifierType,registrationIdentifier:profile.registrationIdentifier,taxIdentifierType:profile.taxIdentifierType,taxIdentifier:profile.taxIdentifier,legalForm:profile.legalForm};
     const requestFingerprint=createHash("sha256").update(JSON.stringify({ownerId,projectId,profileId,identity})).digest("hex");
     const result=await options.verificationProvider.verify({identity,idempotencyKey:key});

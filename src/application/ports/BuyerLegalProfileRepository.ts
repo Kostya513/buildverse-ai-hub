@@ -7,6 +7,7 @@ export interface BuyerLegalProfileRepository {
     payloadSha256: string;
   }): Promise<{ profile: BuyerLegalProfile; replayed: boolean }>;
   listProfiles(input: { ownerId: string; projectId: string; actorId: string }): Promise<BuyerLegalProfile[]>;
+  assertCanManage(input: { ownerId: string; projectId: string; actorId: string }): Promise<void>;
   recordVerification(input: {
     ownerId: string;
     projectId: string;
