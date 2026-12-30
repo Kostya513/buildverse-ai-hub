@@ -67,8 +67,14 @@ export const createBuyerLegalProfileRequestHandler=(options:{authenticator:BimSe
      throw error;
     }
     const verification:BuyerLegalProfileVerification={...(result as Omit<BuyerLegalProfileVerification,"verificationId"|"profileId">),verificationId:createId(),profileId};
-    const saved=await options.repository.recordVerification({ownerId,projectId,profileId,verification,actorId:session.ownerId,idempotencyKey:key,payloadSha256});
-    return json({verificationId:saved.verificationId,result:saved.result,replayed:saved.replayed},saved.replayed?200:201);
+    try {
+     const saved=await options.repository.recordVerification({ownerId,projectId,profileId,verification,actorId:session.ownerId,idempotencyKey:key,payloadSha256});
+     return json({verificationId:saved.verificationId,result:saved.result,replayed:saved.replayed},saved.replayed?200:201);
+    } catch(error) {
+     // The provider may already have completed; preserve the attempt as uncertain and never resend blindly.
+     await options.repository.markVerificationAttemptUnknown({ownerId,projectId,profileId,actorId:session.ownerId,idempotencyKey:key,payloadSha256,reasonCode:"RESULT_PERSISTENCE_FAILED"});
+     throw error;
+    }
    }
    if(selectMatch&&request.method==="POST"){
     if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
