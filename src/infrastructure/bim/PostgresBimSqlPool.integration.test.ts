@@ -896,6 +896,14 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     });
     const completedReplay=await repository.claimVerificationAttempt(attemptInput);
     expect(completedReplay).toMatchObject({state:"completed",verificationId,result:"verified"});
+    await expect(pool!.query(
+      `INSERT INTO buildverse_buyer_legal_verification_attempts
+        (owner_id,project_id,profile_id,actor_user_id,idempotency_key,payload_sha256,state,verification_id)
+       VALUES($1,$2,$3,$4,$5,$6,'completed',$7)`,
+      [ownerId,projectId,concurrentProfiles[0].profile.profileId,ownerId,
+       `cross-profile-${suffix}`,digest("cross-profile-"+suffix),verificationId],
+    )).rejects.toThrow();
+
     await expect(repository.claimVerificationAttempt({...attemptInput,payloadSha256:digest("different identity")}))
       .rejects.toThrow("Buyer legal verification idempotency conflict");
     const unknownInput={...attemptInput,idempotencyKey:`verify-unknown-${suffix}`,payloadSha256:digest("unknown "+suffix)};
