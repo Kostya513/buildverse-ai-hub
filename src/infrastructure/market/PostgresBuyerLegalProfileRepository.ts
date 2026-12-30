@@ -351,14 +351,6 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
          input.profileId,input.attemptId,input.payloadSha256,input.evidenceSha256,input.evidenceReference,
          input.verificationMethod,input.providerIdentity,input.providerOccurredAt]);
       if(inserted.rows[0]){
-        await client.query(
-          `INSERT INTO buildverse_buyer_legal_profile_audit_events
-           (owner_id,project_id,profile_id,actor_user_id,action,details,idempotency_key,payload_sha256)
-           VALUES($1,$2,$3,$4,'buyer_legal_provider_event.received',$5::jsonb,$6,$7)`,
-          [input.ownerId,input.projectId,input.profileId,"trusted-provider:"+input.providerId,
-           JSON.stringify({providerId:input.providerId,providerEventId:input.providerEventId,
-             eventRecordId:input.eventRecordId,eventType:input.eventType,attemptId:input.attemptId}),
-           "provider-event:"+input.providerId+":"+input.providerEventId,input.payloadSha256]);
         await client.query("COMMIT");
         return {eventRecordId:input.eventRecordId,replayed:false};
       }
