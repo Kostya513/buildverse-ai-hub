@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BuyerLegalProfileRepository } from "@/application/ports/BuyerLegalProfileRepository";
+import type { BuyerVerificationProviderEventInbox } from "@/application/ports/BuyerVerificationProviderEventInbox";
 import type { BuyerLegalProfile, BuyerLegalProfileVerification } from "@/domain/market/BuyerLegalProfile";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 
@@ -27,7 +28,7 @@ const mapProfile = (row: Row): BuyerLegalProfile => ({
  * Project owner identity is resolved from the durable project row; the actor
  * is separately authorized through active project membership.
  */
-export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRepository {
+export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRepository, BuyerVerificationProviderEventInbox {
   constructor(private readonly pool: BimSqlPool) {}
 
   private async assertProjectAccess(
@@ -333,6 +334,47 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
       if(error&&typeof error==="object"&&"code" in error&&error.code==="23505") throw new Error("Buyer verification review already exists or idempotency conflicts");
       throw error;
     } finally { client.release(); }
+  }
+
+  async receive(input: Parameters<BuyerVerificationProviderEventInbox["receive"]>[0]): Promise<{eventRecordId:string;replayed:boolean}> {
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const inserted=await client.query<{event_record_id:string}>(
+        `INSERT INTO buildverse_buyer_verification_provider_events
+         (event_record_id,provider_id,provider_event_id,event_type,owner_id,project_id,profile_id,
+          attempt_id,payload_sha256,evidence_sha256,evidence_reference,verification_method,
+          provider_identity,provider_occurred_at,state)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'received')
+         ON CONFLICT(provider_id,provider_event_id) DO NOTHING RETURNING event_record_id`,
+        [input.eventRecordId,input.providerId,input.providerEventId,input.eventType,input.ownerId,input.projectId,
+         input.profileId,input.attemptId,input.payloadSha256,input.evidenceSha256,input.evidenceReference,
+         input.verificationMethod,input.providerIdentity,input.providerOccurredAt]);
+      if(inserted.rows[0]){
+        await client.query(
+          `INSERT INTO buildverse_buyer_legal_profile_audit_events
+           (owner_id,project_id,profile_id,actor_user_id,action,details,idempotency_key,payload_sha256)
+           VALUES($1,$2,$3,$4,'buyer_legal_provider_event.received',$5::jsonb,$6,$7)`,
+          [input.ownerId,input.projectId,input.profileId,"trusted-provider:"+input.providerId,
+           JSON.stringify({providerId:input.providerId,providerEventId:input.providerEventId,
+             eventRecordId:input.eventRecordId,eventType:input.eventType,attemptId:input.attemptId}),
+           "provider-event:"+input.providerId+":"+input.providerEventId,input.payloadSha256]);
+        await client.query("COMMIT");
+        return {eventRecordId:input.eventRecordId,replayed:false};
+      }
+      const existing=await client.query<{event_record_id:string;payload_sha256:string}>(
+        `SELECT event_record_id,payload_sha256 FROM buildverse_buyer_verification_provider_events
+         WHERE provider_id=$1 AND provider_event_id=$2 FOR UPDATE`,[input.providerId,input.providerEventId]);
+      if(!existing.rows[0]||String(existing.rows[0].payload_sha256).trim()!==input.payloadSha256)
+        throw new Error("Provider event idempotency conflict");
+      await client.query("COMMIT");
+      return {eventRecordId:String(existing.rows[0].event_record_id),replayed:true};
+    } catch(error) {
+      try{await client.query("ROLLBACK");}catch{/* preserve original */}
+      if(error&&typeof error==="object"&&"code" in error&&error.code==="23503")
+        throw new Error("Provider event attempt scope does not exist");
+      throw error;
+    } finally {client.release();}
   }
 
   async recordVerification(input: {

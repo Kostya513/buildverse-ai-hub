@@ -11,6 +11,7 @@ import { PostgresCommercialContractRepository } from "../market/PostgresCommerci
 import { PostgresBuyerLegalProfileRepository } from "../market/PostgresBuyerLegalProfileRepository";
 import type { BuyerLegalVerificationProvider } from "@/application/ports/BuyerLegalVerificationProvider";
 import { createBuyerLegalProfileRequestHandler } from "./createBuyerLegalProfileRequestHandler";
+import { createBuyerVerificationProviderWebhookHandler, type BuyerVerificationWebhookProviderConfig } from "./createBuyerVerificationProviderWebhookHandler";
 import { createCommercialContractRequestHandler } from "./createCommercialContractRequestHandler";
 import { PostgresPurchaseOrderDispatchRepository } from "../market/PostgresPurchaseOrderDispatchRepository";
 import { PostgresSupplierOnboardingRepository } from "../market/PostgresSupplierOnboardingRepository";
@@ -58,6 +59,7 @@ export interface CreateBuildverseApiServerOptions {
   supplierRepresentativeAuthorityReviewer?: SupplierRepresentativeAuthorityReviewerAuthorizer;
   supplierRepresentativeAuthorityProvider?: SupplierRepresentativeAuthorityProposalProvider;
   buyerLegalVerificationProvider?: BuyerLegalVerificationProvider;
+  buyerVerificationWebhookProviders?: Readonly<Record<string, BuyerVerificationWebhookProviderConfig>>;
 }
 const sha256Hex = async (value: string): Promise<string> => {
   if (!globalThis.crypto?.subtle) throw new Error("Web Crypto SHA-256 is required by the BUILDVERSE API runtime");
@@ -90,6 +92,7 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
   const commercialContracts = new PostgresCommercialContractRepository(options.pool);
   const buyerLegalProfiles = new PostgresBuyerLegalProfileRepository(options.pool);
   const buyerLegalProfilesHandler = createBuyerLegalProfileRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, repository: buyerLegalProfiles, verificationProvider: options.buyerLegalVerificationProvider, now: options.now });
+  const buyerVerificationWebhookHandler = createBuyerVerificationProviderWebhookHandler({ inbox: buyerLegalProfiles, providers: options.buyerVerificationWebhookProviders ?? {}, now: options.now });
   const commercialContractsHandler = createCommercialContractRequestHandler({ authenticator: bimAuthenticator, pool: options.pool, repository: commercialContracts, now: options.now });
   const purchaseOrderDispatches = new PostgresPurchaseOrderDispatchRepository(options.pool);
   const supplierOnboarding = new PostgresSupplierOnboardingRepository(options.pool);
@@ -115,7 +118,7 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
     deliveryRoutes, dispatches: procurementDispatches, dispatchResolution: procurementDispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches,
   });
   return {
-    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, commercialContracts: commercialContractsHandler, buyerLegalProfiles: buyerLegalProfilesHandler, stroymax: stroymaxHandler }),
+    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, commercialContracts: commercialContractsHandler, buyerLegalProfiles: buyerLegalProfilesHandler, buyerVerificationWebhook: buyerVerificationWebhookHandler, stroymax: stroymaxHandler }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
     bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes, purchaseOrders, commercialContracts, purchaseOrderDispatches, supplierOnboarding, supplierCatalogue, supplierOffers, supplierLegalVerification, supplierRepresentativeAuthority, buyerLegalProfiles,
   };
