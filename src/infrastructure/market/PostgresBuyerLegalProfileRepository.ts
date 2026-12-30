@@ -280,7 +280,7 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
           return {status:row.second_reviewer_id?"awaiting_provider_reconciliation":"pending_second_approval",reviewId:String(row.review_id),firstReviewerId:String(row.first_reviewer_id),secondReviewerId:row.second_reviewer_id==null?null:String(row.second_reviewer_id),replayed:true};
         }
         if(row.second_reviewer_id!=null) throw new Error("Buyer verification review already has an independent confirmation");
-        if(String(row.evidence_reference)!==input.evidenceReference) throw new Error("Second reviewer must confirm the exact evidence reference");
+        if(String(row.evidence_reference)!==input.evidenceReference||String(row.payload_sha256).trim()!==input.payloadSha256) throw new Error("Second reviewer must confirm the exact evidence reference and review payload");
         await client.query(
           `INSERT INTO buildverse_buyer_legal_verification_review_confirmations
             (review_id,reviewer_id,idempotency_key,payload_sha256,confirmed_at)

@@ -13,6 +13,7 @@ const harness=(opts:{authenticated?:boolean;provider?:BuyerLegalVerificationProv
   createProfile:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["createProfile"]>[0])=>({profile:input.profile,replayed:false})),
   listProfiles:vi.fn(async()=>[profile]),
   assertCanManage:vi.fn(async()=>undefined),
+  submitVerificationAttemptReview:vi.fn(async (input:Parameters<BuyerLegalProfileRepository["submitVerificationAttemptReview"]>[0])=>({status:"pending_second_approval" as const,reviewId:"review-1",firstReviewerId:input.actorId,secondReviewerId:null,replayed:false})),
   claimVerificationAttempt:vi.fn(async (_input:Parameters<BuyerLegalProfileRepository["claimVerificationAttempt"]>[0]):ReturnType<BuyerLegalProfileRepository["claimVerificationAttempt"]>=>({state:"claimed"})),
   markVerificationAttemptUnknown:vi.fn(async()=>undefined),
   recordVerification:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["recordVerification"]>[0])=>({verificationId:input.verification.verificationId,result:input.verification.result,replayed:false})),
@@ -44,4 +45,9 @@ describe("buyer legal profile API",()=>{
  it("quarantines provider failures instead of blindly retrying",async()=>{const provider={verify:vi.fn(async()=>{throw new Error("provider timeout");})};const h=harness({provider});const r=await h.handler(new Request(verificationUrl,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"verify-timeout"}}));expect(r.status).toBe(500);expect(h.repository.markVerificationAttemptUnknown).toHaveBeenCalledWith(expect.objectContaining({reasonCode:"PROVIDER_CALL_FAILED"}));});
  it("quarantines a successful provider result when durable persistence fails",async()=>{const h=harness();h.repository.recordVerification.mockRejectedValueOnce(new Error("database unavailable"));const r=await h.handler(new Request(verificationUrl,{method:"POST",headers:{"content-type":"application/json","idempotency-key":"verify-persist-failure"}}));expect(r.status).toBe(500);expect(h.repository.markVerificationAttemptUnknown).toHaveBeenCalledWith(expect.objectContaining({reasonCode:"RESULT_PERSISTENCE_FAILED"}));});
 
+
+ it("opens a two-person review for a quarantined buyer verification attempt",async()=>{
+  const h=harness();const response=await h.handler(new Request("https://buildverse.test/api/v1/market/buyer-legal-profiles/profile-1/verification-attempts/12/review?projectId=project-1",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"review-key-1"},body:JSON.stringify({evidenceReference:"case://registry-check/123"})}));
+  expect(response.status).toBe(201);expect(h.repository.submitVerificationAttemptReview).toHaveBeenCalledWith(expect.objectContaining({attemptId:12,profileId:"profile-1",actorId:"actor-1",evidenceReference:"case://registry-check/123"}));
+ });
 });

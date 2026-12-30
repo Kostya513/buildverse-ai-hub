@@ -20,7 +20,7 @@ export const createBuyerLegalProfileRequestHandler=(options:{authenticator:BimSe
   const url=new URL(request.url),path=url.pathname,collection="/api/v1/market/buyer-legal-profiles";
   const tail=path.startsWith(collection+"/")?path.slice(collection.length+1).split("/"):[];
   const selectMatch=tail.length===2&&tail[1]==="select"?tail:null,revokeMatch=tail.length===4&&tail[1]==="verifications"&&tail[3]==="revoke"?tail:null,verifyMatch=tail.length===2&&tail[1]==="verify"?tail:null;
-  if(path!==collection&&!selectMatch&&!revokeMatch&&!verifyMatch)return json({code:"BUYER_LEGAL_PROFILE_ROUTE_NOT_FOUND"},404);
+  if(path!==collection&&!selectMatch&&!revokeMatch&&!verifyMatch&&!(tail.length===4&&tail[1]==="verification-attempts"&&tail[3]==="review"))return json({code:"BUYER_LEGAL_PROFILE_ROUTE_NOT_FOUND"},404);
   if(!["GET","POST"].includes(request.method))return json({code:"METHOD_NOT_ALLOWED"},405);
   const write=request.method==="POST",session=await options.authenticator.authenticate(request,write?"write":"read");
   if(!session?.ownerId)return json({code:"UNAUTHENTICATED"},401);
@@ -30,6 +30,18 @@ export const createBuyerLegalProfileRequestHandler=(options:{authenticator:BimSe
    const client=await options.pool.connect();let ownerId:string|null=null;
    try{const project=await client.query<{owner_id:string}>("SELECT p.owner_id FROM buildverse_projects p WHERE p.id=$1 LIMIT 1",[projectId]);ownerId=project.rows[0]?.owner_id??null;}finally{client.release();}
    if(!ownerId)return json({code:"MARKET_PROJECT_NOT_FOUND"},404);
+      if(tail.length===4&&tail[1]==="verification-attempts"&&tail[3]==="review"&&request.method==="POST"){
+    if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
+    let profileId:string;try{profileId=decodeURIComponent(tail[0]);}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
+    const attemptId=Number(tail[2]);
+    if(!profileId.trim()||profileId.length>128||!Number.isSafeInteger(attemptId)||attemptId<1)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
+    let body:unknown;try{body=await request.json();}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
+    const parsed=z.object({evidenceReference:z.string().trim().min(1).max(256)}).strict().safeParse(body);
+    if(!parsed.success)return json({code:"BUYER_LEGAL_REVIEW_INVALID"},400);
+    const payloadSha256=createHash("sha256").update(JSON.stringify({ownerId,projectId,profileId,attemptId,evidenceReference:parsed.data.evidenceReference})).digest("hex");
+    const result=await options.repository.submitVerificationAttemptReview({ownerId,projectId,profileId,attemptId,actorId:session.ownerId,evidenceReference:parsed.data.evidenceReference,idempotencyKey:key,payloadSha256,occurredAt:now().toISOString()});
+    return json({review:result},result.replayed?200:201);
+   }
    if(path===collection&&request.method==="GET")return json({profiles:await options.repository.listProfiles({ownerId,projectId,actorId:session.ownerId})});
    if(path===collection&&request.method==="POST"){
     if(!request.headers.get("content-type")?.toLowerCase().includes("application/json"))return json({code:"JSON_REQUIRED"},415);
