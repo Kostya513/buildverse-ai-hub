@@ -881,10 +881,19 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       evidenceSha256:digest("evidence-"+suffix),verifiedBySystem:"integration-verifier",
       checkedAt:checkedAt.toISOString(),validUntil:validUntil.toISOString(),
     };
+    const verificationPayload=digest(JSON.stringify(verification));
+    const attemptInput={ownerId,projectId,profileId:profile.profileId,actorId:ownerId,
+      idempotencyKey:`verify-${suffix}`,payloadSha256:verificationPayload};
+    const [attemptA,attemptB]=await Promise.all([
+      repository.claimVerificationAttempt(attemptInput),repository.claimVerificationAttempt(attemptInput),
+    ]);
+    expect([attemptA.state,attemptB.state].sort()).toEqual(["claimed","in_progress"]);
     const recorded = await repository.recordVerification({
       ownerId,projectId,profileId:profile.profileId,verification,actorId:ownerId,
-      idempotencyKey:`verify-${suffix}`,payloadSha256:digest(JSON.stringify(verification)),
+      idempotencyKey:`verify-${suffix}`,payloadSha256:verificationPayload,
     });
+    const completedReplay=await repository.claimVerificationAttempt(attemptInput);
+    expect(completedReplay).toMatchObject({state:"completed",verificationId,result:"verified"});
     expect(recorded).toMatchObject({verificationId,result:"verified",replayed:false});
     const selected = await repository.selectVerifiedProfile({
       ownerId,projectId,profileId:profile.profileId,verificationId,actorId:ownerId,
