@@ -1066,6 +1066,77 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     )).rejects.toThrow();
   });
 
+
+  it("enforces provider event inbox scope, uniqueness, quarantine transitions and immutability", async () => {
+    const suffix=randomUUID(),ownerId=`buyer-provider-event-owner-${suffix}`,projectId=suffix;
+    const profileId=`buyer-provider-event-profile-${suffix}`,attemptKey=`buyer-provider-event-attempt-${suffix}`;
+    const digest=(value:string)=>sha256(new TextEncoder().encode(value));
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status)
+       VALUES($1,$2,$3,'active')`,
+      [ownerId,`${suffix}.owner@provider-event.integration`,"d".repeat(64)],
+    );
+    const projects=new PostgresProjectRepository(pool!,()=>projectId);
+    await projects.create({ownerId,name:"Provider event inbox integration",type:"private_house",areaSqm:100});
+    const repository=new PostgresBuyerLegalProfileRepository(pool!);
+    const profile={
+      profileId,ownerId,projectId,revisionNumber:1,countryCode:"DE",
+      legalName:"Provider Event Buyer GmbH",registrationIdentifierType:"Handelsregister",
+      registrationIdentifier:`HRB-${suffix}`,taxIdentifierType:null,taxIdentifier:null,
+      legalForm:"GmbH",createdBy:ownerId,createdAt:new Date().toISOString(),
+    };
+    await repository.createProfile({profile,idempotencyKey:`profile-${suffix}`,payloadSha256:digest("profile:"+suffix)});
+    const attemptInput={ownerId,projectId,profileId,actorId:ownerId,idempotencyKey:attemptKey,payloadSha256:digest("attempt:"+suffix)};
+    expect(await repository.claimVerificationAttempt(attemptInput)).toEqual({state:"claimed"});
+    await repository.markVerificationAttemptUnknown({...attemptInput,reasonCode:"PROVIDER_TIMEOUT"});
+    const attempt=await pool!.query<{attempt_id:string}>(
+      "SELECT attempt_id::text FROM buildverse_buyer_legal_verification_attempts WHERE actor_user_id=$1 AND idempotency_key=$2",
+      [ownerId,attemptKey],
+    );
+    const attemptId=Number(attempt.rows[0]?.attempt_id),eventId=`provider-event-record-${suffix}`;
+    const values=[eventId,"trusted-registry-eu",`event-${suffix}`,"verification.completed",
+      ownerId,projectId,profileId,attemptId,digest("payload:"+suffix),digest("evidence:"+suffix),
+      `evidence://registry/${suffix}`,"registry-record", "trusted-registry-eu",new Date()];
+    const insert=()=>pool!.query(
+      `INSERT INTO buildverse_buyer_verification_provider_events
+       (event_record_id,provider_id,provider_event_id,event_type,owner_id,project_id,profile_id,
+        attempt_id,payload_sha256,evidence_sha256,evidence_reference,verification_method,
+        provider_identity,provider_occurred_at,state)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'received')`,values,
+    );
+    await insert();
+    await expect(insert()).rejects.toThrow();
+    await expect(pool!.query(
+      `INSERT INTO buildverse_buyer_verification_provider_events
+       (event_record_id,provider_id,provider_event_id,event_type,owner_id,project_id,profile_id,
+        attempt_id,payload_sha256,evidence_sha256,evidence_reference,verification_method,
+        provider_identity,provider_occurred_at,state)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'received')`,
+      [`wrong-scope-${suffix}`,"trusted-registry-eu",`wrong-scope-event-${suffix}`,"verification.completed",
+       ownerId,projectId,`wrong-profile-${suffix}`,attemptId,digest("wrong"),digest("evidence"),
+       "evidence://wrong","registry-record","trusted-registry-eu",new Date()],
+    )).rejects.toThrow();
+    await expect(pool!.query(
+      "UPDATE buildverse_buyer_verification_provider_events SET evidence_reference='evidence://tampered' WHERE event_record_id=$1",
+      [eventId],
+    )).rejects.toThrow("immutable");
+    await pool!.query(
+      "UPDATE buildverse_buyer_verification_provider_events SET state='quarantined',failure_code='REVIEW_REQUIRED' WHERE event_record_id=$1",
+      [eventId],
+    );
+    await expect(pool!.query(
+      "UPDATE buildverse_buyer_verification_provider_events SET state='processed',failure_code=NULL WHERE event_record_id=$1",
+      [eventId],
+    )).rejects.toThrow("transition is not allowed");
+    await expect(pool!.query(
+      "DELETE FROM buildverse_buyer_verification_provider_events WHERE event_record_id=$1",[eventId],
+    )).rejects.toThrow("immutable");
+    const saved=await pool!.query<{state:string;failure_code:string}>(
+      "SELECT state,failure_code FROM buildverse_buyer_verification_provider_events WHERE event_record_id=$1",[eventId],
+    );
+    expect(saved.rows).toEqual([{state:"quarantined",failure_code:"REVIEW_REQUIRED"}]);
+  });
+
   it("enforces project and model BIM roles and serializes access with membership changes", async () => {
     const suffix = randomUUID();
     const ownerId = `bim-acl-owner-${suffix}`;
