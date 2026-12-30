@@ -894,6 +894,13 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     });
     const completedReplay=await repository.claimVerificationAttempt(attemptInput);
     expect(completedReplay).toMatchObject({state:"completed",verificationId,result:"verified"});
+    await expect(repository.claimVerificationAttempt({...attemptInput,payloadSha256:digest("different identity")}))
+      .rejects.toThrow("Buyer legal verification idempotency conflict");
+    const unknownInput={...attemptInput,idempotencyKey:`verify-unknown-${suffix}`,payloadSha256:digest("unknown "+suffix)};
+    expect(await repository.claimVerificationAttempt(unknownInput)).toEqual({state:"claimed"});
+    await repository.markVerificationAttemptUnknown({...unknownInput,reasonCode:"PROVIDER_TIMEOUT"});
+    expect(await repository.claimVerificationAttempt(unknownInput)).toEqual({state:"delivery_unknown"});
+
     expect(recorded).toMatchObject({verificationId,result:"verified",replayed:false});
     const selected = await repository.selectVerifiedProfile({
       ownerId,projectId,profileId:profile.profileId,verificationId,actorId:ownerId,
