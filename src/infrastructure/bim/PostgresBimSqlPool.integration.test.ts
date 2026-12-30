@@ -1137,6 +1137,51 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     expect(saved.rows).toEqual([{state:"quarantined",failure_code:"REVIEW_REQUIRED"}]);
   });
 
+  it("persists provider webhook events idempotently and rejects payload conflicts", async () => {
+    const suffix=randomUUID(),ownerId=`buyer-provider-receive-owner-${suffix}`,projectId=suffix;
+    const profileId=`buyer-provider-receive-profile-${suffix}`,attemptKey=`buyer-provider-receive-attempt-${suffix}`;
+    const digest=(value:string)=>sha256(new TextEncoder().encode(value));
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status)
+       VALUES($1,$2,$3,'active')`,
+      [ownerId,`${suffix}.owner@provider-receive.integration`,"e".repeat(64)],
+    );
+    const projects=new PostgresProjectRepository(pool!,()=>projectId);
+    await projects.create({ownerId,name:"Provider event repository integration",type:"private_house",areaSqm:100});
+    const repository=new PostgresBuyerLegalProfileRepository(pool!);
+    const profile={
+      profileId,ownerId,projectId,revisionNumber:1,countryCode:"DE",
+      legalName:"Provider Receive GmbH",registrationIdentifierType:"Handelsregister",
+      registrationIdentifier:`HRB-${suffix}`,taxIdentifierType:null,taxIdentifier:null,
+      legalForm:"GmbH",createdBy:ownerId,createdAt:new Date().toISOString(),
+    };
+    await repository.createProfile({profile,idempotencyKey:`profile-${suffix}`,payloadSha256:digest("profile:"+suffix)});
+    const attemptInput={ownerId,projectId,profileId,actorId:ownerId,idempotencyKey:attemptKey,payloadSha256:digest("attempt:"+suffix)};
+    expect(await repository.claimVerificationAttempt(attemptInput)).toEqual({state:"claimed"});
+    await repository.markVerificationAttemptUnknown({...attemptInput,reasonCode:"PROVIDER_TIMEOUT"});
+    const row=await pool!.query<{attempt_id:string}>(
+      "SELECT attempt_id::text FROM buildverse_buyer_legal_verification_attempts WHERE actor_user_id=$1 AND idempotency_key=$2",
+      [ownerId,attemptKey],
+    );
+    const attemptId=Number(row.rows[0].attempt_id);
+    const eventInput={
+      eventRecordId:`provider-event-record-${suffix}`,providerId:"trusted-registry-eu",
+      providerEventId:`provider-event-${suffix}`,eventType:"verification.completed" as const,
+      ownerId,projectId,profileId,attemptId,payloadSha256:digest("payload:"+suffix),
+      evidenceSha256:digest("evidence:"+suffix),evidenceReference:`evidence://registry/${suffix}`,
+      verificationMethod:"registry_lookup",providerIdentity:"trusted-registry-eu",
+      providerOccurredAt:new Date().toISOString(),
+    };
+    await expect(repository.receive(eventInput)).resolves.toEqual({eventRecordId:eventInput.eventRecordId,replayed:false});
+    await expect(repository.receive({...eventInput,eventRecordId:`new-record-${suffix}`})).resolves.toEqual({eventRecordId:eventInput.eventRecordId,replayed:true});
+    await expect(repository.receive({...eventInput,eventRecordId:`conflict-record-${suffix}`,payloadSha256:digest("tampered:"+suffix)})).rejects.toThrow("idempotency conflict");
+    const saved=await pool!.query<{event_record_id:string;state:string;payload_sha256:string}>(
+      "SELECT event_record_id,state,payload_sha256 FROM buildverse_buyer_verification_provider_events WHERE provider_id=$1 AND provider_event_id=$2",
+      [eventInput.providerId,eventInput.providerEventId],
+    );
+    expect(saved.rows).toEqual([{event_record_id:eventInput.eventRecordId,state:"received",payload_sha256:eventInput.payloadSha256}]);
+  });
+
   it("enforces project and model BIM roles and serializes access with membership changes", async () => {
     const suffix = randomUUID();
     const ownerId = `bim-acl-owner-${suffix}`;
