@@ -960,7 +960,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const ownerId=`buyer-review-owner-${suffix}`;
     const reviewerA=`buyer-review-admin-a-${suffix}`;
     const reviewerB=`buyer-review-admin-b-${suffix}`;
-    const projectId=`buyer-review-project-${suffix}`;
+    const projectId=suffix;
     const profileId=`buyer-review-profile-${suffix}`;
     const attemptKey=`buyer-review-attempt-${suffix}`;
     const digest=(value:string)=>sha256(new TextEncoder().encode(value));
