@@ -15,7 +15,7 @@ const harness=(opts:{authenticated?:boolean;provider?:BuyerLegalVerificationProv
   selectVerifiedProfile:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["selectVerifiedProfile"]>[0])=>({profileId:input.profileId,verificationId:input.verificationId,replayed:false})),
   revokeVerification:vi.fn(async(input:Parameters<BuyerLegalProfileRepository["revokeVerification"]>[0])=>({verificationId:input.verificationId,revoked:true as const,replayed:false})),
  };
- const provider=opts.provider??{verify:vi.fn(async()=>opts.providerResult??providerResult)};
+ const provider=opts.provider??{verify:vi.fn(async()=> (opts.providerResult??providerResult) as Awaited<ReturnType<BuyerLegalVerificationProvider["verify"]>>)} satisfies BuyerLegalVerificationProvider;
  const handler=createBuyerLegalProfileRequestHandler({authenticator,pool:pool as never,repository:repository as unknown as BuyerLegalProfileRepository,verificationProvider:provider,now:()=>new Date("2026-12-30T12:00:00.000Z"),createId:()=>"verification-1"});
  return {handler,query,authenticator,repository,provider,pool};
 };
