@@ -167,4 +167,75 @@ describe("PostgresBuyerLegalProfileRepository",()=>{
     expect(statements.some(sql=>sql.includes("DELETE FROM buildverse_project_buyer_legal_profile_selections"))).toBe(false);
     expect(statements.at(-1)).toBe("COMMIT");
   });
+  it("writes the first two-person review and its immutable audit event atomically",async()=>{
+    const statements:string[]=[];
+    const query=vi.fn(async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes("FROM buildverse_projects"))return {rows:[{owner_id:"owner-1",role:"owner"}],rowCount:1};
+      if(sql.includes("SELECT attempt_id,state"))return {rows:[{attempt_id:7,state:"delivery_unknown"}],rowCount:1};
+      if(sql.includes("FROM buildverse_buyer_legal_verification_reviews r"))return {rows:[],rowCount:0};
+      return {rows:[],rowCount:1};
+    });
+    const {pool}=makePool(query);
+    const result=await new PostgresBuyerLegalProfileRepository(pool).submitVerificationAttemptReview({
+      ownerId:"owner-1",projectId:"project-1",profileId:"buyer-1",attemptId:7,
+      actorId:"reviewer-1",evidenceReference:"evidence://case/7",idempotencyKey:"review-first",
+      payloadSha256:"f".repeat(64),occurredAt:"2026-12-30T12:00:00.000Z",
+    });
+    expect(result).toMatchObject({status:"pending_second_approval",firstReviewerId:"reviewer-1",secondReviewerId:null,replayed:false});
+    expect(statements.some(sql=>sql.includes("INSERT INTO buildverse_buyer_legal_verification_reviews"))).toBe(true);
+    expect(statements.some(sql=>sql.includes("first_reviewer_submitted"))).toBe(true);
+    expect(statements.at(-1)).toBe("COMMIT");
+  });
+
+  it("records the independent confirmation and replays the same second-reviewer idempotency key",async()=>{
+    const statements:string[]=[];
+    const existing={review_id:"review-7",first_reviewer_id:"reviewer-1",evidence_reference:"evidence://case/7",
+      idempotency_key:"review-first",payload_sha256:"f".repeat(64),second_reviewer_id:null,
+      second_idempotency_key:null,second_payload_sha256:null};
+    const query=vi.fn(async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes("FROM buildverse_projects"))return {rows:[{owner_id:"owner-1",role:"admin"}],rowCount:1};
+      if(sql.includes("SELECT attempt_id,state"))return {rows:[{attempt_id:7,state:"delivery_unknown"}],rowCount:1};
+      if(sql.includes("FROM buildverse_buyer_legal_verification_reviews r"))return {rows:[existing],rowCount:1};
+      return {rows:[],rowCount:1};
+    });
+    const {pool}=makePool(query);
+    const input={ownerId:"owner-1",projectId:"project-1",profileId:"buyer-1",attemptId:7,
+      actorId:"reviewer-2",evidenceReference:"evidence://case/7",idempotencyKey:"review-second",
+      payloadSha256:"f".repeat(64),occurredAt:"2026-12-30T12:05:00.000Z"};
+    const result=await new PostgresBuyerLegalProfileRepository(pool).submitVerificationAttemptReview(input);
+    expect(result).toMatchObject({status:"awaiting_provider_reconciliation",secondReviewerId:"reviewer-2",replayed:false});
+    expect(statements.some(sql=>sql.includes("INSERT INTO buildverse_buyer_legal_verification_review_confirmations"))).toBe(true);
+    expect(statements.some(sql=>sql.includes("second_reviewer_confirmed"))).toBe(true);
+    existing.second_reviewer_id="reviewer-2";
+    existing.second_idempotency_key="review-second";
+    existing.second_payload_sha256="f".repeat(64);
+    const replay=await new PostgresBuyerLegalProfileRepository(pool).submitVerificationAttemptReview(input);
+    expect(replay).toMatchObject({status:"awaiting_provider_reconciliation",secondReviewerId:"reviewer-2",replayed:true});
+    expect(statements.filter(sql=>sql.includes("INSERT INTO buildverse_buyer_legal_verification_review_confirmations"))).toHaveLength(1);
+  });
+
+  it("rejects a second-reviewer replay with a changed idempotency key or evidence",async()=>{
+    const existing={review_id:"review-7",first_reviewer_id:"reviewer-1",evidence_reference:"evidence://case/7",
+      idempotency_key:"review-first",payload_sha256:"f".repeat(64),second_reviewer_id:"reviewer-2",
+      second_idempotency_key:"review-second",second_payload_sha256:"f".repeat(64)};
+    const query=vi.fn(async(sql:string)=>{
+      if(sql.includes("FROM buildverse_projects"))return {rows:[{owner_id:"owner-1",role:"admin"}],rowCount:1};
+      if(sql.includes("SELECT attempt_id,state"))return {rows:[{attempt_id:7,state:"delivery_unknown"}],rowCount:1};
+      if(sql.includes("FROM buildverse_buyer_legal_verification_reviews r"))return {rows:[existing],rowCount:1};
+      return {rows:[],rowCount:1};
+    });
+    const {pool}=makePool(query);
+    const base={ownerId:"owner-1",projectId:"project-1",profileId:"buyer-1",attemptId:7,
+      actorId:"reviewer-2",evidenceReference:"evidence://case/7",idempotencyKey:"review-second",
+      payloadSha256:"f".repeat(64),occurredAt:"2026-12-30T12:05:00.000Z"};
+    await expect(new PostgresBuyerLegalProfileRepository(pool).submitVerificationAttemptReview({
+      ...base,idempotencyKey:"different-key",
+    })).rejects.toThrow("already has an independent confirmation");
+    await expect(new PostgresBuyerLegalProfileRepository(pool).submitVerificationAttemptReview({
+      ...base,evidenceReference:"evidence://different",
+    })).rejects.toThrow("already has an independent confirmation");
+  });
+
 });
