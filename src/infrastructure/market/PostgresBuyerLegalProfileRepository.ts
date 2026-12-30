@@ -248,6 +248,65 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
     } finally { client.release(); }
   }
 
+
+  async submitVerificationAttemptReview(input: { ownerId:string; projectId:string; profileId:string; attemptId:number; actorId:string; evidenceReference:string; idempotencyKey:string; payloadSha256:string; occurredAt:string }): Promise<{ status:"pending_second_approval"|"awaiting_provider_reconciliation"; reviewId:string; firstReviewerId:string; secondReviewerId:string|null; replayed:boolean }> {
+    for(const [value,label] of [[input.ownerId,"Owner id"],[input.projectId,"Project id"],[input.profileId,"Profile id"],[input.actorId,"Reviewer id"],[input.evidenceReference,"Evidence reference"],[input.idempotencyKey,"Idempotency key"]] as const) required(value,label,256);
+    if(!Number.isSafeInteger(input.attemptId)||input.attemptId<1||input.idempotencyKey.length>128||!validDigest(input.payloadSha256)||!Number.isFinite(Date.parse(input.occurredAt))) throw new Error("Buyer verification review metadata is invalid");
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["buyer-verification-review:"+input.attemptId]);
+      await this.assertProjectAccess(client,{ownerId:input.ownerId,projectId:input.projectId,actorId:input.actorId,write:true});
+      const attempt=await client.query<Row>(
+        `SELECT attempt_id,state FROM buildverse_buyer_legal_verification_attempts
+          WHERE attempt_id=$1 AND owner_id=$2 AND project_id=$3 AND profile_id=$4 FOR UPDATE`,
+        [input.attemptId,input.ownerId,input.projectId,input.profileId],
+      );
+      if(!attempt.rows[0]) throw new Error("Buyer legal verification attempt not found in profile scope");
+      if(String(attempt.rows[0].state)==="completed") throw new Error("Completed verification attempt cannot be reviewed");
+      const replay=await client.query<Row>(
+        `SELECT r.review_id,r.first_reviewer_id,r.evidence_reference,r.payload_sha256,
+                a.reviewer_id AS second_reviewer_id
+           FROM buildverse_buyer_legal_verification_reviews r
+           LEFT JOIN buildverse_buyer_legal_verification_review_confirmations a ON a.review_id=r.review_id
+          WHERE r.attempt_id=$1 FOR UPDATE OF r`,
+        [input.attemptId],
+      );
+      if(replay.rows[0]) {
+        const row=replay.rows[0];
+        if(String(row.first_reviewer_id)===input.actorId) {
+          if(String(row.evidence_reference)!==input.evidenceReference||String(row.payload_sha256).trim()!==input.payloadSha256) throw new Error("Buyer verification review idempotency conflict");
+          await client.query("COMMIT");
+          return {status:row.second_reviewer_id?"awaiting_provider_reconciliation":"pending_second_approval",reviewId:String(row.review_id),firstReviewerId:String(row.first_reviewer_id),secondReviewerId:row.second_reviewer_id==null?null:String(row.second_reviewer_id),replayed:true};
+        }
+        if(row.second_reviewer_id!=null) throw new Error("Buyer verification review already has an independent confirmation");
+        if(String(row.evidence_reference)!==input.evidenceReference) throw new Error("Second reviewer must confirm the exact evidence reference");
+        await client.query(
+          `INSERT INTO buildverse_buyer_legal_verification_review_confirmations
+            (review_id,reviewer_id,idempotency_key,payload_sha256,confirmed_at)
+           VALUES($1,$2,$3,$4,$5)`,
+          [String(row.review_id),input.actorId,input.idempotencyKey,input.payloadSha256,input.occurredAt],
+        );
+        await client.query("COMMIT");
+        return {status:"awaiting_provider_reconciliation",reviewId:String(row.review_id),firstReviewerId:String(row.first_reviewer_id),secondReviewerId:input.actorId,replayed:false};
+      }
+      const reviewId=randomUUID();
+      await client.query(
+        `INSERT INTO buildverse_buyer_legal_verification_reviews
+          (review_id,attempt_id,owner_id,project_id,profile_id,first_reviewer_id,evidence_reference,
+           idempotency_key,payload_sha256,created_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [reviewId,input.attemptId,input.ownerId,input.projectId,input.profileId,input.actorId,input.evidenceReference,input.idempotencyKey,input.payloadSha256,input.occurredAt],
+      );
+      await client.query("COMMIT");
+      return {status:"pending_second_approval",reviewId,firstReviewerId:input.actorId,secondReviewerId:null,replayed:false};
+    } catch(error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+      if(error&&typeof error==="object"&&"code" in error&&error.code==="23505") throw new Error("Buyer verification review already exists or idempotency conflicts");
+      throw error;
+    } finally { client.release(); }
+  }
+
   async recordVerification(input: {
     ownerId: string; projectId: string; profileId: string;
     verification: BuyerLegalProfileVerification; actorId: string;

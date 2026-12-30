@@ -15,6 +15,7 @@ export interface BuyerLegalProfileRepository {
     | { state:"completed"; verificationId:string; result:BuyerLegalProfileVerification["result"] }
   >;
   markVerificationAttemptUnknown(input: { ownerId:string; projectId:string; profileId:string; actorId:string; idempotencyKey:string; payloadSha256:string; reasonCode:string }): Promise<void>;
+  submitVerificationAttemptReview(input: { ownerId:string; projectId:string; profileId:string; attemptId:number; actorId:string; evidenceReference:string; idempotencyKey:string; payloadSha256:string; occurredAt:string }): Promise<{ status:"pending_second_approval"|"awaiting_provider_reconciliation"; reviewId:string; firstReviewerId:string; secondReviewerId:string|null; replayed:boolean }>;
   recordVerification(input: {
     ownerId: string;
     projectId: string;
