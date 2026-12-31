@@ -238,4 +238,60 @@ describe("PostgresBuyerLegalProfileRepository",()=>{
     })).rejects.toThrow("already has an independent confirmation");
   });
 
+
+  it("reconciles a completed provider event atomically after two-person evidence review",async()=>{
+    const statements:string[]=[];
+    const query=vi.fn(async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes("SELECT * FROM buildverse_buyer_verification_provider_events")) return {rows:[{
+        event_record_id:"provider-event-1",provider_id:"registry-eu",provider_identity:"trusted-registry-eu",
+        state:"received",event_type:"verification.completed",provider_occurred_at:"2026-12-30T10:00:00.000Z",
+        valid_until:"2027-01-30T10:00:00.000Z",attempt_id:7,owner_id:"owner-1",project_id:"project-1",
+        profile_id:"buyer-1",provider_event_id:"event-1",verification_method:"registry_lookup",
+        evidence_reference:"evidence://case/7",evidence_sha256:"a".repeat(64),
+      }],rowCount:1};
+      if(sql.includes("SELECT attempt_id,state")) return {rows:[{attempt_id:7,state:"delivery_unknown"}],rowCount:1};
+      if(sql.includes("SELECT r.evidence_reference")) return {rows:[{evidence_reference:"evidence://case/7",first_reviewer_id:"reviewer-a",reviewer_id:"reviewer-b"}],rowCount:1};
+      if(sql.includes("SELECT profile_id FROM buildverse_buyer_legal_profiles")) return {rows:[{profile_id:"buyer-1"}],rowCount:1};
+      return {rows:[],rowCount:1};
+    });
+    const {pool}=makePool(query);
+    const result=await new PostgresBuyerLegalProfileRepository(pool).reconcile({
+      eventRecordId:"provider-event-1",providerId:"registry-e",providerIdentity:"trusted-registry-eu",
+      verificationId:"verification-provider-1",processedAt:"2026-12-30T11:00:00.000Z",
+    });
+    expect(result).toEqual({status:"processed",verificationId:"verification-provider-1",replayed:false});
+    expect(statements.some(sql=>sql.includes("INSERT INTO buildverse_buyer_legal_profile_verifications"))).toBe(true);
+    expect(statements.some(sql=>sql.includes("INSERT INTO buildverse_buyer_verification_provider_audit_events"))).toBe(true);
+    expect(statements.some(sql=>sql.includes("state='completed'"))).toBe(true);
+    expect(statements.some(sql=>sql.includes("state='processed'"))).toBe(true);
+    expect(statements.at(-1)).toBe("COMMIT");
+  });
+
+  it("leaves a valid provider event pending until the independent second review exists",async()=>{
+    const statements:string[]=[];
+    const query=vi.fn(async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes("SELECT * FROM buildverse_buyer_verification_provider_events")) return {rows:[{
+        event_record_id:"provider-event-2",provider_id:"registry-eu",provider_identity:"trusted-registry-eu",
+        state:"received",event_type:"verification.completed",provider_occurred_at:"2026-12-30T10:00:00.000Z",
+        valid_until:"2027-01-30T10:00:00.000Z",attempt_id:8,owner_id:"owner-1",project_id:"project-1",
+        profile_id:"buyer-1",provider_event_id:"event-2",verification_method:"registry_lookup",
+        evidence_reference:"evidence://case/8",evidence_sha256:"b".repeat(64),
+      }],rowCount:1};
+      if(sql.includes("SELECT attempt_id,state")) return {rows:[{attempt_id:8,state:"delivery_unknown"}],rowCount:1};
+      if(sql.includes("SELECT r.evidence_reference")) return {rows:[],rowCount:0};
+      return {rows:[],rowCount:1};
+    });
+    const {pool}=makePool(query);
+    const result=await new PostgresBuyerLegalProfileRepository(pool).reconcile({
+      eventRecordId:"provider-event-2",providerId:"registry-eu",providerIdentity:"trusted-registry-eu",
+      verificationId:"verification-provider-2",processedAt:"2026-12-30T11:00:00.000Z",
+    });
+    expect(result).toEqual({status:"pending_review"});
+    expect(statements.some(sql=>sql.includes("INSERT INTO buildverse_buyer_legal_profile_verifications"))).toBe(false);
+    expect(statements.some(sql=>sql.includes("state='processed'"))).toBe(false);
+    expect(statements.at(-1)).toBe("COMMIT");
+  });
+
 });
