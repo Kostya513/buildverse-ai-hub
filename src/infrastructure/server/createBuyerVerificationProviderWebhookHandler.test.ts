@@ -3,7 +3,7 @@ import {describe,expect,it,vi} from "vitest";
 import type {BuyerVerificationProviderEventInbox} from "@/application/ports/BuyerVerificationProviderEventInbox";
 import {createBuyerVerificationProviderWebhookHandler} from "./createBuyerVerificationProviderWebhookHandler";
 const secret="trusted-provider-webhook-secret-with-at-least-32-bytes",timestamp="1798632000",now=new Date(Number(timestamp)*1000);
-const body=JSON.stringify({eventId:"event-1",eventType:"verification.completed",ownerId:"owner-1",projectId:"project-1",profileId:"profile-1",attemptId:12,evidenceSha256:"a".repeat(64),evidenceReference:"case://registry/123",verificationMethod:"registry_lookup",providerIdentity:"trusted-registry-eu",occurredAt:now.toISOString()});
+const body=JSON.stringify({eventId:"event-1",eventType:"verification.completed",ownerId:"owner-1",projectId:"project-1",profileId:"profile-1",attemptId:12,evidenceSha256:"a".repeat(64),evidenceReference:"case://registry/123",verificationMethod:"registry_lookup",providerIdentity:"trusted-registry-eu",occurredAt:now.toISOString(),validUntil:new Date(now.getTime()+86400000).toISOString()});
 const sign=(raw:string)=>"sha256="+createHmac("sha256",secret).update(timestamp).update(".").update(raw).digest("hex");
 const harness=()=>{
  const inbox={receive:vi.fn(async(input:Parameters<BuyerVerificationProviderEventInbox["receive"]>[0])=>({eventRecordId:input.eventRecordId,replayed:false}))};

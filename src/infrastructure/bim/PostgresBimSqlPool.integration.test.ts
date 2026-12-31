@@ -87,6 +87,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261230_051_buyer_verification_two_person_reviews.sql",
     "20261230_052_buyer_verification_review_audit_and_scope.sql",
     "20261230_053_buyer_verification_provider_event_inbox.sql",
+    "20261231_054_buyer_verification_provider_reconciliation.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -214,9 +215,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261230_051_buyer_verification_two_person_reviews",
       "20261230_052_buyer_verification_review_audit_and_scope",
       "20261230_053_buyer_verification_provider_event_inbox",
+      "20261231_054_buyer_verification_provider_reconciliation",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(52);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(53);
   });
 
 
@@ -1170,7 +1172,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       ownerId,projectId,profileId,attemptId,payloadSha256:digest("payload:"+suffix),
       evidenceSha256:digest("evidence:"+suffix),evidenceReference:`evidence://registry/${suffix}`,
       verificationMethod:"registry_lookup",providerIdentity:"trusted-registry-eu",
-      providerOccurredAt:new Date().toISOString(),
+      providerOccurredAt:new Date().toISOString(),validUntil:new Date(Date.now()+86400000).toISOString(),
     };
     await expect(repository.receive(eventInput)).resolves.toEqual({eventRecordId:eventInput.eventRecordId,replayed:false});
     await expect(repository.receive({...eventInput,eventRecordId:`new-record-${suffix}`})).resolves.toEqual({eventRecordId:eventInput.eventRecordId,replayed:true});

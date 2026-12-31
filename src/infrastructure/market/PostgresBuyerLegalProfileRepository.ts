@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BuyerLegalProfileRepository } from "@/application/ports/BuyerLegalProfileRepository";
-import type { BuyerVerificationProviderEventInbox } from "@/application/ports/BuyerVerificationProviderEventInbox";
+import type { BuyerVerificationProviderEventInbox, BuyerVerificationProviderEventReconciler } from "@/application/ports/BuyerVerificationProviderEventInbox";
 import type { BuyerLegalProfile, BuyerLegalProfileVerification } from "@/domain/market/BuyerLegalProfile";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 
@@ -28,7 +28,7 @@ const mapProfile = (row: Row): BuyerLegalProfile => ({
  * Project owner identity is resolved from the durable project row; the actor
  * is separately authorized through active project membership.
  */
-export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRepository, BuyerVerificationProviderEventInbox {
+export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRepository, BuyerVerificationProviderEventInbox, BuyerVerificationProviderEventReconciler {
   constructor(private readonly pool: BimSqlPool) {}
 
   private async assertProjectAccess(
@@ -349,7 +349,7 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
          ON CONFLICT(provider_id,provider_event_id) DO NOTHING RETURNING event_record_id`,
         [input.eventRecordId,input.providerId,input.providerEventId,input.eventType,input.ownerId,input.projectId,
          input.profileId,input.attemptId,input.payloadSha256,input.evidenceSha256,input.evidenceReference,
-         input.verificationMethod,input.providerIdentity,input.providerOccurredAt]);
+         input.verificationMethod,input.providerIdentity,input.providerOccurredAt,input.validUntil]);
       if(inserted.rows[0]){
         await client.query("COMMIT");
         return {eventRecordId:input.eventRecordId,replayed:false};
@@ -367,6 +367,73 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
         throw new Error("Provider event attempt scope does not exist");
       throw error;
     } finally {client.release();}
+  }
+
+
+  /** Trusted server-side reconciliation. Buyer sessions cannot invoke this operation. */
+  async reconcile(input: { eventRecordId:string; providerId:string; providerIdentity:string; verificationId:string; processedAt:string }): Promise<
+    {status:"processed";verificationId:string;replayed:boolean}|{status:"pending_review"}|{status:"quarantined";reason:string}
+  > {
+    for(const [value,label] of [[input.eventRecordId,"Event id"],[input.providerId,"Provider id"],[input.providerIdentity,"Provider identity"],[input.verificationId,"Verification id"]] as const) required(value,label,256);
+    const processedAt=new Date(input.processedAt);
+    if(!Number.isFinite(processedAt.getTime())) throw new Error("Provider reconciliation timestamp is invalid");
+    const client=await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const found=await client.query<Row>("SELECT * FROM buildverse_buyer_verification_provider_events WHERE event_record_id=$1 FOR UPDATE",[input.eventRecordId]);
+      const event=found.rows[0];
+      if(!event) throw new Error("Provider event not found");
+      if(String(event.provider_id)!==input.providerId||String(event.provider_identity)!==input.providerIdentity) throw new Error("Provider event identity mismatch");
+      if(String(event.state)==="processed") {
+        if(String(event.verification_id)!==input.verificationId) throw new Error("Provider reconciliation idempotency conflict");
+        await client.query("COMMIT");
+        return {status:"processed",verificationId:input.verificationId,replayed:true};
+      }
+      if(String(event.state)!=="received") throw new Error("Provider event is not eligible for reconciliation");
+      const checkedAt=new Date(String(event.provider_occurred_at));
+      const validUntil=event.valid_until==null?new Date(NaN):new Date(String(event.valid_until));
+      if(!Number.isFinite(checkedAt.getTime())||!Number.isFinite(validUntil.getTime())||checkedAt>processedAt||validUntil<=processedAt||validUntil<=checkedAt) {
+        await client.query("UPDATE buildverse_buyer_verification_provider_events SET state='quarantined',failure_code='provider_evidence_time_invalid' WHERE event_record_id=$1 AND state='received'",[input.eventRecordId]);
+        await client.query("COMMIT");
+        return {status:"quarantined",reason:"provider_evidence_time_invalid"};
+      }
+      if(String(event.event_type)!=="verification.completed") {
+        const reason=String(event.event_type)==="verification.rejected"?"provider_rejected":"provider_review_required";
+        await client.query("UPDATE buildverse_buyer_verification_provider_events SET state='quarantined',failure_code=$2 WHERE event_record_id=$1 AND state='received'",[input.eventRecordId,reason]);
+        await client.query("COMMIT");
+        return {status:"quarantined",reason};
+      }
+      const attemptResult=await client.query<Row>("SELECT attempt_id,state FROM buildverse_buyer_legal_verification_attempts WHERE attempt_id=$1 AND owner_id=$2 AND project_id=$3 AND profile_id=$4 FOR UPDATE",[Number(event.attempt_id),String(event.owner_id),String(event.project_id),String(event.profile_id)]);
+      if(!attemptResult.rows[0]||String(attemptResult.rows[0].state)!=="delivery_unknown") throw new Error("Provider event attempt is not awaiting reconciliation");
+      const reviewResult=await client.query<Row>("SELECT r.evidence_reference,r.first_reviewer_id,c.reviewer_id FROM buildverse_buyer_legal_verification_reviews r JOIN buildverse_buyer_legal_verification_review_confirmations c ON c.review_id=r.review_id WHERE r.attempt_id=$1 AND r.owner_id=$2 AND r.project_id=$3 AND r.profile_id=$4 FOR SHARE OF r,c",[Number(event.attempt_id),String(event.owner_id),String(event.project_id),String(event.profile_id)]);
+      const review=reviewResult.rows[0];
+      if(!review) { await client.query("COMMIT"); return {status:"pending_review"}; }
+      if(String(review.first_reviewer_id)===String(review.reviewer_id)||String(review.evidence_reference)!==String(event.evidence_reference)) {
+        await client.query("UPDATE buildverse_buyer_verification_provider_events SET state='quarantined',failure_code='reviewed_evidence_mismatch' WHERE event_record_id=$1 AND state='received'",[input.eventRecordId]);
+        await client.query("COMMIT");
+        return {status:"quarantined",reason:"reviewed_evidence_mismatch"};
+      }
+      const profile=await client.query<Row>("SELECT profile_id FROM buildverse_buyer_legal_profiles WHERE owner_id=$1 AND project_id=$2 AND profile_id=$3 FOR UPDATE",[String(event.owner_id),String(event.project_id),String(event.profile_id)]);
+      if(!profile.rows[0]) throw new Error("Provider event profile scope not found");
+      const revoked=await client.query<Row>("SELECT v.verification_id FROM buildverse_buyer_legal_profile_verifications v JOIN buildverse_buyer_legal_profile_verification_revocations r ON r.verification_id=v.verification_id WHERE v.owner_id=$1 AND v.project_id=$2 AND v.profile_id=$3 AND v.evidence_reference=$4 AND v.evidence_sha256=$5 LIMIT 1",[String(event.owner_id),String(event.project_id),String(event.profile_id),String(event.evidence_reference),String(event.evidence_sha256).trim()]);
+      if(revoked.rows[0]) {
+        await client.query("UPDATE buildverse_buyer_verification_provider_events SET state='quarantined',failure_code='provider_evidence_revoked' WHERE event_record_id=$1 AND state='received'",[input.eventRecordId]);
+        await client.query("COMMIT");
+        return {status:"quarantined",reason:"provider_evidence_revoked"};
+      }
+      await client.query("INSERT INTO buildverse_buyer_legal_profile_verifications (verification_id,owner_id,project_id,profile_id,source_system,source_record_reference,verification_method,result,evidence_reference,evidence_sha256,verified_by_system,checked_at,valid_until,provider_id,provider_event_id,provider_identity) VALUES($1,$2,$3,$4,$5,$6,$7,'verified',$8,$9,$10,$11,$12,$5,$6,$10)",[input.verificationId,String(event.owner_id),String(event.project_id),String(event.profile_id),input.providerId,String(event.provider_event_id),String(event.verification_method),String(event.evidence_reference),String(event.evidence_sha256).trim(),input.providerIdentity,checkedAt.toISOString(),validUntil.toISOString()]);
+      await client.query("INSERT INTO buildverse_buyer_verification_provider_audit_events (audit_event_id,event_record_id,provider_id,provider_event_id,owner_id,project_id,profile_id,attempt_id,verification_id,provider_identity,evidence_reference,evidence_sha256,verification_method,outcome,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'verified',$14)",[randomUUID(),input.eventRecordId,input.providerId,String(event.provider_event_id),String(event.owner_id),String(event.project_id),String(event.profile_id),Number(event.attempt_id),input.verificationId,input.providerIdentity,String(event.evidence_reference),String(event.evidence_sha256).trim(),String(event.verification_method),processedAt.toISOString()]);
+      const attempt=await client.query("UPDATE buildverse_buyer_legal_verification_attempts SET state='completed',verification_id=$2,failure_code=NULL,updated_at=$3 WHERE attempt_id=$1 AND state='delivery_unknown'",[Number(event.attempt_id),input.verificationId,processedAt.toISOString()]);
+      if(attempt.rowCount!==1) throw new Error("Buyer verification attempt completion conflict");
+      const eventUpdate=await client.query("UPDATE buildverse_buyer_verification_provider_events SET state='processed',verification_id=$2,failure_code=NULL WHERE event_record_id=$1 AND state='received'",[input.eventRecordId,input.verificationId]);
+      if(eventUpdate.rowCount!==1) throw new Error("Provider event processing conflict");
+      await client.query("COMMIT");
+      return {status:"processed",verificationId:input.verificationId,replayed:false};
+    } catch(error) {
+      try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+      if(error&&typeof error==="object"&&"code" in error&&error.code==="23505") throw new Error("Provider verification evidence or event already reconciled");
+      throw error;
+    } finally { client.release(); }
   }
 
   async recordVerification(input: {

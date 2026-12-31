@@ -14,5 +14,12 @@ export interface BuyerVerificationProviderEventInbox {
     verificationMethod: string;
     providerIdentity: string;
     providerOccurredAt: string;
+    validUntil: string;
   }): Promise<{ eventRecordId: string; replayed: boolean }>;
+}
+
+export interface BuyerVerificationProviderEventReconciler {
+  reconcile(input:{eventRecordId:string;providerId:string;providerIdentity:string;verificationId:string;processedAt:string}):Promise<
+    {status:"processed";verificationId:string;replayed:boolean}|{status:"pending_review"}|{status:"quarantined";reason:string}
+  >;
 }

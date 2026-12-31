@@ -14,6 +14,7 @@ const eventSchema=z.object({
  verificationMethod:z.string().trim().min(1).max(120),
  providerIdentity:z.string().trim().min(1).max(256),
  occurredAt:z.string().datetime({offset:true}),
+ validUntil:z.string().datetime({offset:true}),
 }).strict();
 export interface BuyerVerificationWebhookProviderConfig { secret:string; providerIdentity:string }
 
@@ -41,7 +42,8 @@ export const createBuyerVerificationProviderWebhookHandler=(options:{
   const parsed=eventSchema.safeParse(decoded);
   if(!parsed.success||parsed.data.providerIdentity!==provider.providerIdentity)return json({code:"INVALID_WEBHOOK_EVENT"},400);
   const event=parsed.data,occurred=Date.parse(event.occurredAt);
-  if(!Number.isFinite(occurred)||occurred>now().getTime()+300000)return json({code:"INVALID_WEBHOOK_EVENT_TIME"},400);
+  const validUntil=Date.parse(event.validUntil);
+  if(!Number.isFinite(occurred)||occurred>now().getTime()+300000||!Number.isFinite(validUntil)||validUntil<=now().getTime()||validUntil<=occurred)return json({code:"INVALID_WEBHOOK_EVENT_TIME"},400);
   const payloadSha256=createHash("sha256").update(rawBody,"utf8").digest("hex");
   try{
    const saved=await options.inbox.receive({
@@ -49,7 +51,7 @@ export const createBuyerVerificationProviderWebhookHandler=(options:{
     ownerId:event.ownerId,projectId:event.projectId,profileId:event.profileId,attemptId:event.attemptId,
     payloadSha256,evidenceSha256:event.evidenceSha256,evidenceReference:event.evidenceReference,
     verificationMethod:event.verificationMethod,providerIdentity:event.providerIdentity,
-    providerOccurredAt:new Date(occurred).toISOString(),
+    providerOccurredAt:new Date(occurred).toISOString(),validUntil:new Date(validUntil).toISOString(),
    });
    return json({accepted:true,eventRecordId:saved.eventRecordId,replayed:saved.replayed,verificationApplied:false},saved.replayed?200:202);
   }catch(error){
