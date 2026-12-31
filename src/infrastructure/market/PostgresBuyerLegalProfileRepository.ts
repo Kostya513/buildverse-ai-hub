@@ -396,14 +396,18 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
   async reschedule(input:{eventRecordId:string;leaseToken:string;availableAt:string;errorCode:string;now:string}):Promise<boolean>{
     required(input.eventRecordId,"Event id",256);required(input.leaseToken,"Lease token",256);required(input.errorCode,"Error code",120);
     const available=new Date(input.availableAt),now=new Date(input.now);if(!Number.isFinite(available.getTime())||!Number.isFinite(now.getTime())||available<=now)throw new Error("Reconciliation retry time is invalid");
-    const result=await this.pool.query(`UPDATE buildverse_buyer_verification_reconciliation_jobs SET state='pending',available_at=$3,lease_token=NULL,lease_expires_at=NULL,last_error_code=$4,updated_at=$5 WHERE event_record_id=$1 AND state='leased' AND lease_token=$2 AND lease_expires_at>$5`,[input.eventRecordId,input.leaseToken,available.toISOString(),input.errorCode,now.toISOString()]);
-    return result.rowCount===1;
+    const client=await this.pool.connect();try{
+      const result=await client.query(`UPDATE buildverse_buyer_verification_reconciliation_jobs SET state='pending',available_at=$3,lease_token=NULL,lease_expires_at=NULL,last_error_code=$4,updated_at=$5 WHERE event_record_id=$1 AND state='leased' AND lease_token=$2 AND lease_expires_at>$5`,[input.eventRecordId,input.leaseToken,available.toISOString(),input.errorCode,now.toISOString()]);
+      return result.rowCount===1;
+    }finally{client.release();}
   }
   async finish(input:{eventRecordId:string;leaseToken:string;state:"completed"|"quarantined";now:string;errorCode?:string}):Promise<boolean>{
     required(input.eventRecordId,"Event id",256);required(input.leaseToken,"Lease token",256);const now=new Date(input.now);
     if(!Number.isFinite(now.getTime()))throw new Error("Reconciliation finish time is invalid");
-    const result=await this.pool.query(`UPDATE buildverse_buyer_verification_reconciliation_jobs SET state=$3,lease_token=NULL,lease_expires_at=NULL,last_error_code=$4,updated_at=$5 WHERE event_record_id=$1 AND state='leased' AND lease_token=$2 AND lease_expires_at>$5`,[input.eventRecordId,input.leaseToken,input.state,input.errorCode??null,now.toISOString()]);
-    return result.rowCount===1;
+    const client=await this.pool.connect();try{
+      const result=await client.query(`UPDATE buildverse_buyer_verification_reconciliation_jobs SET state=$3,lease_token=NULL,lease_expires_at=NULL,last_error_code=$4,updated_at=$5 WHERE event_record_id=$1 AND state='leased' AND lease_token=$2 AND lease_expires_at>$5`,[input.eventRecordId,input.leaseToken,input.state,input.errorCode??null,now.toISOString()]);
+      return result.rowCount===1;
+    }finally{client.release();}
   }
 
   /** Trusted server-side reconciliation. Buyer sessions cannot invoke this operation. */
