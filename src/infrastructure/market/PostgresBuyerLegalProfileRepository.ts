@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BuyerLegalProfileRepository } from "@/application/ports/BuyerLegalProfileRepository";
-import type { BuyerVerificationProviderEventInbox, BuyerVerificationProviderEventReconciler } from "@/application/ports/BuyerVerificationProviderEventInbox";
+import type { BuyerVerificationProviderEventInbox, BuyerVerificationProviderEventReconciler, BuyerVerificationReconciliationQueue, BuyerVerificationReconciliationJob } from "@/application/ports/BuyerVerificationProviderEventInbox";
 import type { BuyerLegalProfile, BuyerLegalProfileVerification } from "@/domain/market/BuyerLegalProfile";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 
@@ -28,7 +28,7 @@ const mapProfile = (row: Row): BuyerLegalProfile => ({
  * Project owner identity is resolved from the durable project row; the actor
  * is separately authorized through active project membership.
  */
-export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRepository, BuyerVerificationProviderEventInbox, BuyerVerificationProviderEventReconciler {
+export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRepository, BuyerVerificationProviderEventInbox, BuyerVerificationProviderEventReconciler, BuyerVerificationReconciliationQueue {
   constructor(private readonly pool: BimSqlPool) {}
 
   private async assertProjectAccess(
@@ -353,9 +353,10 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
          input.profileId,input.attemptId,input.payloadSha256,input.evidenceSha256,input.evidenceReference,
          input.verificationMethod,input.providerIdentity,input.providerOccurredAt,input.validUntil]);
       if(inserted.rows[0]){
-        await client.query("COMMIT");
-        return {eventRecordId:input.eventRecordId,replayed:false};
-      }
+         await client.query("INSERT INTO buildverse_buyer_verification_reconciliation_jobs(event_record_id,state,available_at) VALUES($1,'pending',$2)",[input.eventRecordId,input.providerOccurredAt]);
+         await client.query("COMMIT");
+         return {eventRecordId:input.eventRecordId,replayed:false};
+       }
       const existing=await client.query<{event_record_id:string;payload_sha256:string}>(
         `SELECT event_record_id,payload_sha256 FROM buildverse_buyer_verification_provider_events
          WHERE provider_id=$1 AND provider_event_id=$2 FOR UPDATE`,[input.providerId,input.providerEventId]);
@@ -371,6 +372,39 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
     } finally {client.release();}
   }
 
+
+  async claimDue(input:{now:string;leaseToken:string;leaseExpiresAt:string}):Promise<BuyerVerificationReconciliationJob|null>{
+    required(input.leaseToken,"Lease token",256);const now=new Date(input.now),expires=new Date(input.leaseExpiresAt);
+    if(!Number.isFinite(now.getTime())||!Number.isFinite(expires.getTime())||expires<=now)throw new Error("Reconciliation lease interval is invalid");
+    const client=await this.pool.connect();try{await client.query("BEGIN");
+      const claimed=await client.query<Row>(`WITH candidate AS (
+       SELECT event_record_id FROM buildverse_buyer_verification_reconciliation_jobs
+       WHERE (state='pending' AND available_at<=$1) OR (state='leased' AND lease_expires_at<=$1)
+       ORDER BY available_at,created_at,event_record_id FOR UPDATE SKIP LOCKED LIMIT 1)
+       UPDATE buildverse_buyer_verification_reconciliation_jobs j
+       SET state='leased',lease_token=$2,lease_expires_at=$3,attempt_count=j.attempt_count+1,updated_at=$1,last_error_code=NULL
+       FROM candidate c,buildverse_buyer_verification_provider_events e
+       WHERE j.event_record_id=c.event_record_id AND e.event_record_id=j.event_record_id
+       AND e.state IN ('received','processed','quarantined')
+       RETURNING j.event_record_id,j.attempt_count,e.provider_id,e.provider_identity,e.state AS event_state`,
+       [now.toISOString(),input.leaseToken,expires.toISOString()]);
+      await client.query("COMMIT");const row=claimed.rows[0];
+      return row?{eventRecordId:String(row.event_record_id),providerId:String(row.provider_id),providerIdentity:String(row.provider_identity),
+       attemptCount:Number(row.attempt_count),eventState:String(row.event_state) as BuyerVerificationReconciliationJob["eventState"],leaseToken:input.leaseToken}:null;
+    }catch(error){try{await client.query("ROLLBACK");}catch{/* preserve */}throw error;}finally{client.release();}
+  }
+  async reschedule(input:{eventRecordId:string;leaseToken:string;availableAt:string;errorCode:string;now:string}):Promise<boolean>{
+    required(input.eventRecordId,"Event id",256);required(input.leaseToken,"Lease token",256);required(input.errorCode,"Error code",120);
+    const available=new Date(input.availableAt),now=new Date(input.now);if(!Number.isFinite(available.getTime())||!Number.isFinite(now.getTime())||available<=now)throw new Error("Reconciliation retry time is invalid");
+    const result=await this.pool.query(`UPDATE buildverse_buyer_verification_reconciliation_jobs SET state='pending',available_at=$3,lease_token=NULL,lease_expires_at=NULL,last_error_code=$4,updated_at=$5 WHERE event_record_id=$1 AND state='leased' AND lease_token=$2 AND lease_expires_at>$5`,[input.eventRecordId,input.leaseToken,available.toISOString(),input.errorCode,now.toISOString()]);
+    return result.rowCount===1;
+  }
+  async finish(input:{eventRecordId:string;leaseToken:string;state:"completed"|"quarantined";now:string;errorCode?:string}):Promise<boolean>{
+    required(input.eventRecordId,"Event id",256);required(input.leaseToken,"Lease token",256);const now=new Date(input.now);
+    if(!Number.isFinite(now.getTime()))throw new Error("Reconciliation finish time is invalid");
+    const result=await this.pool.query(`UPDATE buildverse_buyer_verification_reconciliation_jobs SET state=$3,lease_token=NULL,lease_expires_at=NULL,last_error_code=$4,updated_at=$5 WHERE event_record_id=$1 AND state='leased' AND lease_token=$2 AND lease_expires_at>$5`,[input.eventRecordId,input.leaseToken,input.state,input.errorCode??null,now.toISOString()]);
+    return result.rowCount===1;
+  }
 
   /** Trusted server-side reconciliation. Buyer sessions cannot invoke this operation. */
   async reconcile(input: { eventRecordId:string; providerId:string; providerIdentity:string; verificationId:string; processedAt:string }): Promise<

@@ -1,25 +1,4 @@
-export interface BuyerVerificationProviderEventInbox {
-  receive(input: {
-    eventRecordId: string;
-    providerId: string;
-    providerEventId: string;
-    eventType: "verification.completed" | "verification.rejected" | "verification.review_required";
-    ownerId: string;
-    projectId: string;
-    profileId: string;
-    attemptId: number;
-    payloadSha256: string;
-    evidenceSha256: string;
-    evidenceReference: string;
-    verificationMethod: string;
-    providerIdentity: string;
-    providerOccurredAt: string;
-    validUntil: string;
-  }): Promise<{ eventRecordId: string; replayed: boolean }>;
-}
-
-export interface BuyerVerificationProviderEventReconciler {
-  reconcile(input:{eventRecordId:string;providerId:string;providerIdentity:string;verificationId:string;processedAt:string}):Promise<
-    {status:"processed";verificationId:string;replayed:boolean}|{status:"pending_review"}|{status:"quarantined";reason:string}
-  >;
-}
+export interface BuyerVerificationProviderEventInbox { receive(input:{eventRecordId:string;providerId:string;providerEventId:string;eventType:"verification.completed"|"verification.rejected"|"verification.review_required";ownerId:string;projectId:string;profileId:string;attemptId:number;payloadSha256:string;evidenceSha256:string;evidenceReference:string;verificationMethod:string;providerIdentity:string;providerOccurredAt:string;validUntil:string}):Promise<{eventRecordId:string;replayed:boolean}>; }
+export interface BuyerVerificationReconciliationJob {eventRecordId:string;providerId:string;providerIdentity:string;attemptCount:number;eventState:"received"|"processed"|"quarantined";leaseToken:string;}
+export interface BuyerVerificationReconciliationQueue {claimDue(input:{now:string;leaseToken:string;leaseExpiresAt:string}):Promise<BuyerVerificationReconciliationJob|null>;reschedule(input:{eventRecordId:string;leaseToken:string;availableAt:string;errorCode:string;now:string}):Promise<boolean>;finish(input:{eventRecordId:string;leaseToken:string;state:"completed"|"quarantined";now:string;errorCode?:string}):Promise<boolean>;}
+export interface BuyerVerificationProviderEventReconciler {reconcile(input:{eventRecordId:string;providerId:string;providerIdentity:string;verificationId:string;processedAt:string}):Promise<{status:"processed";verificationId:string;replayed:boolean}|{status:"pending_review"}|{status:"quarantined";reason:string}>;}
