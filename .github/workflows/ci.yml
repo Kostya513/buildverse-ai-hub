@@ -97,3 +97,6 @@ jobs:
 
       - name: Production purchase-order dispatch worker build
         run: npm run build:purchase-order-worker
+
+      - name: Production buyer verification worker build
+        run: npm run build:buyer-verification-worker

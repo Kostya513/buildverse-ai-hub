@@ -16,7 +16,9 @@
     "build:worker": "vite build --ssr src/infrastructure/server/productionDispatchWorkerEntrypoint.ts --outDir dist-worker --emptyOutDir --target es2022",
     "start:worker": "node dist-worker/productionDispatchWorkerEntrypoint.js",
     "build:purchase-order-worker": "vite build --ssr src/infrastructure/server/productionPurchaseOrderDispatchWorkerEntrypoint.ts --outDir dist-purchase-order-worker --emptyOutDir --target es2022",
-    "start:purchase-order-worker": "node dist-purchase-order-worker/productionPurchaseOrderDispatchWorkerEntrypoint.js"
+    "start:purchase-order-worker": "node dist-purchase-order-worker/productionPurchaseOrderDispatchWorkerEntrypoint.js",
+    "build:buyer-verification-worker": "vite build --ssr src/infrastructure/server/productionBuyerVerificationWorkerEntrypoint.ts --outDir dist-buyer-verification-worker --emptyOutDir --target es2022",
+    "start:buyer-verification-worker": "node dist-buyer-verification-worker/productionBuyerVerificationWorkerEntrypoint.js"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
