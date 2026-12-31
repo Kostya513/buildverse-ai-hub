@@ -88,6 +88,7 @@ const loadMigrations = async (): Promise<PostgresMigration[]> => {
     "20261230_052_buyer_verification_review_audit_and_scope.sql",
     "20261230_053_buyer_verification_provider_event_inbox.sql",
     "20261231_054_buyer_verification_provider_reconciliation.sql",
+    "20261231_055_buyer_verification_review_evidence_digest.sql",
   ];
   return Promise.all(files.map(async (file) => ({
     id: file.replace(/\.sql$/, ""),
@@ -216,9 +217,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "20261230_052_buyer_verification_review_audit_and_scope",
       "20261230_053_buyer_verification_provider_event_inbox",
       "20261231_054_buyer_verification_provider_reconciliation",
+      "20261231_055_buyer_verification_review_evidence_digest",
     ]);
     expect(result.rows.every((row) => /^[a-f0-9]{64}$/.test(row.checksum.trim()))).toBe(true);
-    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(53);
+    await expect(runPostgresMigrations(pool!, await loadMigrations())).resolves.toHaveLength(54);
   });
 
 
@@ -1001,7 +1003,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     expect(Number.isSafeInteger(attemptId)).toBe(true);
     const evidenceReference=`evidence://buyer-review/${suffix}`;
     const firstInput={
-      ownerId,projectId,profileId,attemptId,actorId:ownerId,evidenceReference,
+      ownerId,projectId,profileId,attemptId,actorId:ownerId,evidenceReference,evidenceSha256:digest("provider-evidence:"+suffix),
       idempotencyKey:`review-first-${suffix}`,payloadSha256:digest("review:"+evidenceReference),
       occurredAt:now.toISOString(),
     };
@@ -1016,7 +1018,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     })).rejects.toThrow("idempotency conflict");
 
     const secondInputs=[reviewerA,reviewerB].map((actorId,index)=>({
-      ownerId,projectId,profileId,attemptId,actorId,evidenceReference,
+      ownerId,projectId,profileId,attemptId,actorId,evidenceReference,evidenceSha256:firstInput.evidenceSha256,
       idempotencyKey:`review-second-${index}-${suffix}`,
       payloadSha256:firstInput.payloadSha256,occurredAt:new Date(now.getTime()+1000+index).toISOString(),
     }));

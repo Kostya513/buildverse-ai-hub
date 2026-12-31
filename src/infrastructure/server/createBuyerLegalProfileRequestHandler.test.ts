@@ -47,7 +47,7 @@ describe("buyer legal profile API",()=>{
 
 
  it("opens a two-person review for a quarantined buyer verification attempt",async()=>{
-  const h=harness();const response=await h.handler(new Request("https://buildverse.test/api/v1/market/buyer-legal-profiles/profile-1/verification-attempts/12/review?projectId=project-1",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"review-key-1"},body:JSON.stringify({evidenceReference:"case://registry-check/123"})}));
-  expect(response.status).toBe(201);expect(h.repository.submitVerificationAttemptReview).toHaveBeenCalledWith(expect.objectContaining({attemptId:12,profileId:"profile-1",actorId:"actor-1",evidenceReference:"case://registry-check/123"}));
+  const h=harness();const response=await h.handler(new Request("https://buildverse.test/api/v1/market/buyer-legal-profiles/profile-1/verification-attempts/12/review?projectId=project-1",{method:"POST",headers:{"content-type":"application/json","idempotency-key":"review-key-1"},body:JSON.stringify({evidenceReference:"case://registry-check/123",evidenceSha256:"a".repeat(64)})}));
+  expect(response.status).toBe(201);expect(h.repository.submitVerificationAttemptReview).toHaveBeenCalledWith(expect.objectContaining({attemptId:12,profileId:"profile-1",actorId:"actor-1",evidenceReference:"case://registry-check/123",evidenceSha256:"a".repeat(64)}));
  });
 });

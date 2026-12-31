@@ -36,10 +36,10 @@ export const createBuyerLegalProfileRequestHandler=(options:{authenticator:BimSe
     const attemptId=Number(tail[2]);
     if(!profileId.trim()||profileId.length>128||!Number.isSafeInteger(attemptId)||attemptId<1)return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);
     let body:unknown;try{body=await request.json();}catch{return json({code:"BUYER_LEGAL_PROFILE_INVALID"},400);}
-    const parsed=z.object({evidenceReference:z.string().trim().min(1).max(256)}).strict().safeParse(body);
+    const parsed=z.object({evidenceReference:z.string().trim().min(1).max(256),evidenceSha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict().safeParse(body);
     if(!parsed.success)return json({code:"BUYER_LEGAL_REVIEW_INVALID"},400);
-    const payloadSha256=createHash("sha256").update(JSON.stringify({ownerId,projectId,profileId,attemptId,evidenceReference:parsed.data.evidenceReference})).digest("hex");
-    const result=await options.repository.submitVerificationAttemptReview({ownerId,projectId,profileId,attemptId,actorId:session.ownerId,evidenceReference:parsed.data.evidenceReference,idempotencyKey:key,payloadSha256,occurredAt:now().toISOString()});
+    const payloadSha256=createHash("sha256").update(JSON.stringify({ownerId,projectId,profileId,attemptId,evidenceReference:parsed.data.evidenceReference,evidenceSha256:parsed.data.evidenceSha256})).digest("hex");
+    const result=await options.repository.submitVerificationAttemptReview({ownerId,projectId,profileId,attemptId,actorId:session.ownerId,evidenceReference:parsed.data.evidenceReference,evidenceSha256:parsed.data.evidenceSha256,idempotencyKey:key,payloadSha256,occurredAt:now().toISOString()});
     return json({review:result},result.replayed?200:201);
    }
    if(path===collection&&request.method==="GET")return json({profiles:await options.repository.listProfiles({ownerId,projectId,actorId:session.ownerId})});

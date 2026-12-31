@@ -250,9 +250,9 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
   }
 
 
-  async submitVerificationAttemptReview(input: { ownerId:string; projectId:string; profileId:string; attemptId:number; actorId:string; evidenceReference:string; idempotencyKey:string; payloadSha256:string; occurredAt:string }): Promise<{ status:"pending_second_approval"|"awaiting_provider_reconciliation"; reviewId:string; firstReviewerId:string; secondReviewerId:string|null; replayed:boolean }> {
-    for(const [value,label] of [[input.ownerId,"Owner id"],[input.projectId,"Project id"],[input.profileId,"Profile id"],[input.actorId,"Reviewer id"],[input.evidenceReference,"Evidence reference"],[input.idempotencyKey,"Idempotency key"]] as const) required(value,label,256);
-    if(!Number.isSafeInteger(input.attemptId)||input.attemptId<1||input.idempotencyKey.length>128||!validDigest(input.payloadSha256)||!Number.isFinite(Date.parse(input.occurredAt))) throw new Error("Buyer verification review metadata is invalid");
+  async submitVerificationAttemptReview(input: { ownerId:string; projectId:string; profileId:string; attemptId:number; actorId:string; evidenceReference:string; evidenceSha256:string; idempotencyKey:string; payloadSha256:string; occurredAt:string }): Promise<{ status:"pending_second_approval"|"awaiting_provider_reconciliation"; reviewId:string; firstReviewerId:string; secondReviewerId:string|null; replayed:boolean }> {
+    for(const [value,label] of [[input.ownerId,"Owner id"],[input.projectId,"Project id"],[input.profileId,"Profile id"],[input.actorId,"Reviewer id"],[input.evidenceReference,"Evidence reference"],[input.evidenceSha256,"Evidence SHA-256"],[input.idempotencyKey,"Idempotency key"]] as const) required(value,label,256);
+    if(!Number.isSafeInteger(input.attemptId)||input.attemptId<1||input.idempotencyKey.length>128||!validDigest(input.payloadSha256)||!validDigest(input.evidenceSha256)||!Number.isFinite(Date.parse(input.occurredAt))) throw new Error("Buyer verification review metadata is invalid");
     const client=await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -266,9 +266,9 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
       if(!attempt.rows[0]) throw new Error("Buyer legal verification attempt not found in profile scope");
       if(String(attempt.rows[0].state)==="completed") throw new Error("Completed verification attempt cannot be reviewed");
       const replay=await client.query<Row>(
-        `SELECT r.review_id,r.first_reviewer_id,r.evidence_reference,r.idempotency_key,
+        `SELECT r.review_id,r.first_reviewer_id,r.evidence_reference,r.evidence_sha256,r.idempotency_key,
                 r.payload_sha256,a.reviewer_id AS second_reviewer_id,
-                a.idempotency_key AS second_idempotency_key,a.payload_sha256 AS second_payload_sha256
+                a.idempotency_key AS second_idempotency_key,a.payload_sha256 AS second_payload_sha256,a.evidence_sha256 AS second_evidence_sha256
            FROM buildverse_buyer_legal_verification_reviews r
            LEFT JOIN buildverse_buyer_legal_verification_review_confirmations a ON a.review_id=r.review_id
           WHERE r.attempt_id=$1 FOR UPDATE OF r`,
@@ -277,6 +277,7 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
       if(replay.rows[0]) {
         const row=replay.rows[0];
         const sameEvidence=String(row.evidence_reference)===input.evidenceReference &&
+          String(row.evidence_sha256).trim()===input.evidenceSha256 &&
           String(row.payload_sha256).trim()===input.payloadSha256;
         if(String(row.first_reviewer_id)===input.actorId) {
           if(!sameEvidence||String(row.idempotency_key)!==input.idempotencyKey) throw new Error("Buyer verification review idempotency conflict");
@@ -287,6 +288,7 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
           if(String(row.second_reviewer_id)!==input.actorId||
              String(row.second_idempotency_key)!==input.idempotencyKey||
              String(row.second_payload_sha256).trim()!==input.payloadSha256||
+             String(row.second_evidence_sha256).trim()!==input.evidenceSha256||
              !sameEvidence) {
             throw new Error("Buyer verification review already has an independent confirmation");
           }
@@ -296,17 +298,17 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
         if(!sameEvidence) throw new Error("Second reviewer must confirm the exact evidence reference and review payload");
         await client.query(
           `INSERT INTO buildverse_buyer_legal_verification_review_confirmations
-            (review_id,reviewer_id,idempotency_key,payload_sha256,confirmed_at)
-           VALUES($1,$2,$3,$4,$5)`,
-          [String(row.review_id),input.actorId,input.idempotencyKey,input.payloadSha256,input.occurredAt],
+            (review_id,reviewer_id,evidence_sha256,idempotency_key,payload_sha256,confirmed_at)
+           VALUES($1,$2,$3,$4,$5,$6)`,
+          [String(row.review_id),input.actorId,input.evidenceSha256,input.idempotencyKey,input.payloadSha256,input.occurredAt],
         );
         await client.query(
           `INSERT INTO buildverse_buyer_legal_verification_review_audit_events
             (event_id,review_id,attempt_id,owner_id,project_id,profile_id,actor_user_id,action,
-             evidence_reference,idempotency_key,payload_sha256,occurred_at)
-           VALUES($1,$2,$3,$4,$5,$6,$7,'second_reviewer_confirmed',$8,$9,$10,$11)`,
+             evidence_reference,evidence_sha256,idempotency_key,payload_sha256,occurred_at)
+           VALUES($1,$2,$3,$4,$5,$6,$7,'second_reviewer_confirmed',$8,$9,$10,$11,$12)`,
           [randomUUID(),String(row.review_id),input.attemptId,input.ownerId,input.projectId,input.profileId,
-            input.actorId,input.evidenceReference,input.idempotencyKey,input.payloadSha256,input.occurredAt],
+            input.actorId,input.evidenceReference,input.evidenceSha256,input.idempotencyKey,input.payloadSha256,input.occurredAt],
         );
         await client.query("COMMIT");
         return {status:"awaiting_provider_reconciliation",reviewId:String(row.review_id),firstReviewerId:String(row.first_reviewer_id),secondReviewerId:input.actorId,replayed:false};
@@ -314,16 +316,16 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
       const reviewId=randomUUID();
       await client.query(
         `INSERT INTO buildverse_buyer_legal_verification_reviews
-          (review_id,attempt_id,owner_id,project_id,profile_id,first_reviewer_id,evidence_reference,
+          (review_id,attempt_id,owner_id,project_id,profile_id,first_reviewer_id,evidence_reference,evidence_sha256,
            idempotency_key,payload_sha256,created_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [reviewId,input.attemptId,input.ownerId,input.projectId,input.profileId,input.actorId,input.evidenceReference,input.idempotencyKey,input.payloadSha256,input.occurredAt],
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [reviewId,input.attemptId,input.ownerId,input.projectId,input.profileId,input.actorId,input.evidenceReference,input.evidenceSha256,input.idempotencyKey,input.payloadSha256,input.occurredAt],
       );
       await client.query(
         `INSERT INTO buildverse_buyer_legal_verification_review_audit_events
           (event_id,review_id,attempt_id,owner_id,project_id,profile_id,actor_user_id,action,
-           evidence_reference,idempotency_key,payload_sha256,occurred_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7,'first_reviewer_submitted',$8,$9,$10,$11)`,
+           evidence_reference,evidence_sha256,idempotency_key,payload_sha256,occurred_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,'first_reviewer_submitted',$8,$9,$10,$11,$12)`,
         [randomUUID(),reviewId,input.attemptId,input.ownerId,input.projectId,input.profileId,
           input.actorId,input.evidenceReference,input.idempotencyKey,input.payloadSha256,input.occurredAt],
       );
@@ -344,8 +346,8 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
         `INSERT INTO buildverse_buyer_verification_provider_events
          (event_record_id,provider_id,provider_event_id,event_type,owner_id,project_id,profile_id,
           attempt_id,payload_sha256,evidence_sha256,evidence_reference,verification_method,
-          provider_identity,provider_occurred_at,state)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'received')
+          provider_identity,provider_occurred_at,valid_until,state)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'received')
          ON CONFLICT(provider_id,provider_event_id) DO NOTHING RETURNING event_record_id`,
         [input.eventRecordId,input.providerId,input.providerEventId,input.eventType,input.ownerId,input.projectId,
          input.profileId,input.attemptId,input.payloadSha256,input.evidenceSha256,input.evidenceReference,
@@ -405,10 +407,10 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
       }
       const attemptResult=await client.query<Row>("SELECT attempt_id,state FROM buildverse_buyer_legal_verification_attempts WHERE attempt_id=$1 AND owner_id=$2 AND project_id=$3 AND profile_id=$4 FOR UPDATE",[Number(event.attempt_id),String(event.owner_id),String(event.project_id),String(event.profile_id)]);
       if(!attemptResult.rows[0]||String(attemptResult.rows[0].state)!=="delivery_unknown") throw new Error("Provider event attempt is not awaiting reconciliation");
-      const reviewResult=await client.query<Row>("SELECT r.evidence_reference,r.first_reviewer_id,c.reviewer_id FROM buildverse_buyer_legal_verification_reviews r JOIN buildverse_buyer_legal_verification_review_confirmations c ON c.review_id=r.review_id WHERE r.attempt_id=$1 AND r.owner_id=$2 AND r.project_id=$3 AND r.profile_id=$4 FOR SHARE OF r,c",[Number(event.attempt_id),String(event.owner_id),String(event.project_id),String(event.profile_id)]);
+      const reviewResult=await client.query<Row>("SELECT r.evidence_reference,r.evidence_sha256,r.first_reviewer_id,c.reviewer_id,c.evidence_sha256 AS confirmed_evidence_sha256 FROM buildverse_buyer_legal_verification_reviews r JOIN buildverse_buyer_legal_verification_review_confirmations c ON c.review_id=r.review_id WHERE r.attempt_id=$1 AND r.owner_id=$2 AND r.project_id=$3 AND r.profile_id=$4 FOR SHARE OF r,c",[Number(event.attempt_id),String(event.owner_id),String(event.project_id),String(event.profile_id)]);
       const review=reviewResult.rows[0];
       if(!review) { await client.query("COMMIT"); return {status:"pending_review"}; }
-      if(String(review.first_reviewer_id)===String(review.reviewer_id)||String(review.evidence_reference)!==String(event.evidence_reference)) {
+      if(String(review.first_reviewer_id)===String(review.reviewer_id)||String(review.evidence_reference)!==String(event.evidence_reference)||String(review.evidence_sha256).trim()!==String(event.evidence_sha256).trim()||String(review.confirmed_evidence_sha256).trim()!==String(event.evidence_sha256).trim()) {
         await client.query("UPDATE buildverse_buyer_verification_provider_events SET state='quarantined',failure_code='reviewed_evidence_mismatch' WHERE event_record_id=$1 AND state='received'",[input.eventRecordId]);
         await client.query("COMMIT");
         return {status:"quarantined",reason:"reviewed_evidence_mismatch"};
