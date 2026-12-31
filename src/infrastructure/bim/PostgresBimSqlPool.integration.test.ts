@@ -1124,7 +1124,7 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     const attemptId=Number(attempt.rows[0]?.attempt_id),eventId=`provider-event-record-${suffix}`;
     const values=[eventId,"trusted-registry-eu",`event-${suffix}`,"verification.completed",
       ownerId,projectId,profileId,attemptId,digest("payload:"+suffix),digest("evidence:"+suffix),
-      `evidence://registry/${suffix}`,"registry-record", "trusted-registry-eu",new Date()];
+      `evidence://registry/${suffix}`,"registry-record", "trusted-registry-eu",new Date(),new Date(Date.now()+86400000)];
     const insert=()=>pool!.query(
       `INSERT INTO buildverse_buyer_verification_provider_events
        (event_record_id,provider_id,provider_event_id,event_type,owner_id,project_id,profile_id,
