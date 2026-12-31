@@ -1148,6 +1148,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "UPDATE buildverse_buyer_verification_provider_events SET evidence_reference='evidence://tampered' WHERE event_record_id=$1",
       [eventId],
     )).rejects.toThrow("immutable");
+    await expect(pool!.query(
+      "UPDATE buildverse_buyer_verification_provider_events SET valid_until=valid_until+interval '1 day' WHERE event_record_id=$1",
+      [eventId],
+    )).rejects.toThrow("immutable");
+
     await pool!.query(
       "UPDATE buildverse_buyer_verification_provider_events SET state='quarantined',failure_code='REVIEW_REQUIRED' WHERE event_record_id=$1",
       [eventId],
