@@ -327,7 +327,7 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
            evidence_reference,evidence_sha256,idempotency_key,payload_sha256,occurred_at)
          VALUES($1,$2,$3,$4,$5,$6,$7,'first_reviewer_submitted',$8,$9,$10,$11,$12)`,
         [randomUUID(),reviewId,input.attemptId,input.ownerId,input.projectId,input.profileId,
-          input.actorId,input.evidenceReference,input.idempotencyKey,input.payloadSha256,input.occurredAt],
+          input.actorId,input.evidenceReference,input.evidenceSha256,input.idempotencyKey,input.payloadSha256,input.occurredAt],
       );
       await client.query("COMMIT");
       return {status:"pending_second_approval",reviewId,firstReviewerId:input.actorId,secondReviewerId:null,replayed:false};
