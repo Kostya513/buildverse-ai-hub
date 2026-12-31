@@ -1105,8 +1105,8 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       `INSERT INTO buildverse_buyer_verification_provider_events
        (event_record_id,provider_id,provider_event_id,event_type,owner_id,project_id,profile_id,
         attempt_id,payload_sha256,evidence_sha256,evidence_reference,verification_method,
-        provider_identity,provider_occurred_at,state)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'received')`,values,
+        provider_identity,provider_occurred_at,valid_until,state)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'received')`,values,
     );
     await insert();
     await expect(insert()).rejects.toThrow();

@@ -251,13 +251,13 @@ describe("PostgresBuyerLegalProfileRepository",()=>{
         evidence_reference:"evidence://case/7",evidence_sha256:"a".repeat(64),
       }],rowCount:1};
       if(sql.includes("SELECT attempt_id,state")) return {rows:[{attempt_id:7,state:"delivery_unknown"}],rowCount:1};
-      if(sql.includes("SELECT r.evidence_reference")) return {rows:[{evidence_reference:"evidence://case/7",first_reviewer_id:"reviewer-a",reviewer_id:"reviewer-b"}],rowCount:1};
+      if(sql.includes("SELECT r.evidence_reference")) return {rows:[{evidence_reference:"evidence://case/7",first_reviewer_id:"reviewer-a",reviewer_id:"reviewer-b",evidence_sha256:"a".repeat(64),confirmed_evidence_sha256:"a".repeat(64)}],rowCount:1};
       if(sql.includes("SELECT profile_id FROM buildverse_buyer_legal_profiles")) return {rows:[{profile_id:"buyer-1"}],rowCount:1};
       return {rows:[],rowCount:1};
     });
     const {pool}=makePool(query);
     const result=await new PostgresBuyerLegalProfileRepository(pool).reconcile({
-      eventRecordId:"provider-event-1",providerId:"registry-e",providerIdentity:"trusted-registry-eu",
+      eventRecordId:"provider-event-1",providerId:"registry-eu",providerIdentity:"trusted-registry-eu",
       verificationId:"verification-provider-1",processedAt:"2026-12-30T11:00:00.000Z",
     });
     expect(result).toEqual({status:"processed",verificationId:"verification-provider-1",replayed:false});
