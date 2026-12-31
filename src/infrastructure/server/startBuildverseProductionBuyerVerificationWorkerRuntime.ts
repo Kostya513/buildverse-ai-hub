@@ -1,7 +1,6 @@
 import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import postgres from "postgres";
-import type { BuyerVerificationReconciliationWorkerOptions } from "@/infrastructure/market/BuyerVerificationReconciliationWorkerService";
 import { createPostgresBimSqlPool } from "@/infrastructure/bim/createPostgresBimSqlPool";
 import { readPostgresDatabaseConfig } from "./PostgresDatabaseConfig";
 import { startBuildverseBuyerVerificationWorker } from "./startBuildverseBuyerVerificationWorker";
