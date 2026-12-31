@@ -1040,6 +1040,30 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       "already has an independent confirmation",
     );
 
+    const providerEvent={
+      eventRecordId:`provider-review-event-${suffix}`,providerId:"trusted-registry-eu",
+      providerEventId:`provider-review-event-id-${suffix}`,eventType:"verification.completed" as const,
+      ownerId,projectId,profileId,attemptId,payloadSha256:digest("provider-payload:"+suffix),
+      evidenceSha256:firstInput.evidenceSha256,evidenceReference,
+      verificationMethod:"registry_lookup",providerIdentity:"trusted-registry-eu",
+      providerOccurredAt:now.toISOString(),validUntil:new Date(now.getTime()+86400000).toISOString(),
+    };
+    await expect(repository.receive(providerEvent)).resolves.toMatchObject({replayed:false});
+    const reconciled=await repository.reconcile({
+      eventRecordId:providerEvent.eventRecordId,providerId:providerEvent.providerId,
+      providerIdentity:providerEvent.providerIdentity,verificationId:`verified-buyer-${suffix}`,
+      processedAt:new Date(now.getTime()+2000).toISOString(),
+    });
+    expect(reconciled).toEqual({status:"processed",verificationId:`verified-buyer-${suffix}`,replayed:false});
+    const durableResult=await pool!.query<{state:string;verification_id:string}>(
+      "SELECT state,verification_id FROM buildverse_buyer_legal_verification_attempts WHERE attempt_id=$1",[attemptId],
+    );
+    expect(durableResult.rows).toEqual([{state:"completed",verification_id:`verified-buyer-${suffix}`}]);
+    const verified=await pool!.query<{result:string;evidence_sha256:string;provider_id:string}>(
+      "SELECT result,evidence_sha256,provider_id FROM buildverse_buyer_legal_profile_verifications WHERE verification_id=$1",
+      [`verified-buyer-${suffix}`],
+    );
+    expect(verified.rows).toEqual([{result:"verified",evidence_sha256:firstInput.evidenceSha256,provider_id:"trusted-registry-eu"}]);
     const audit=await pool!.query<{action:string;actor_user_id:string}>(`
       SELECT action,actor_user_id FROM buildverse_buyer_legal_verification_review_audit_events
        WHERE attempt_id=$1 ORDER BY action

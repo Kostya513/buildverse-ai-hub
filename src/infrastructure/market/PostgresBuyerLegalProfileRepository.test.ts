@@ -268,6 +268,30 @@ describe("PostgresBuyerLegalProfileRepository",()=>{
     expect(statements.at(-1)).toBe("COMMIT");
   });
 
+  it("quarantines a provider event when either reviewer approved a different evidence digest",async()=>{
+    const statements:string[]=[];
+    const query=vi.fn(async(sql:string)=>{
+      statements.push(sql);
+      if(sql.includes("SELECT * FROM buildverse_buyer_verification_provider_events")) return {rows:[{
+        event_record_id:"provider-event-hash-mismatch",provider_id:"registry-eu",provider_identity:"trusted-registry-eu",
+        state:"received",event_type:"verification.completed",provider_occurred_at:"2026-12-30T10:00:00.000Z",
+        valid_until:"2027-01-30T10:00:00.000Z",attempt_id:9,owner_id:"owner-1",project_id:"project-1",
+        profile_id:"buyer-1",provider_event_id:"event-9",verification_method:"registry_lookup",
+        evidence_reference:"evidence://case/9",evidence_sha256:"a".repeat(64),
+      }],rowCount:1};
+      if(sql.includes("SELECT attempt_id,state")) return {rows:[{attempt_id:9,state:"delivery_unknown"}],rowCount:1};
+      if(sql.includes("SELECT r.evidence_reference")) return {rows:[{evidence_reference:"evidence://case/9",evidence_sha256:"b".repeat(64),first_reviewer_id:"reviewer-a",reviewer_id:"reviewer-b",confirmed_evidence_sha256:"b".repeat(64)}],rowCount:1};
+      return {rows:[],rowCount:1};
+    });
+    const {pool}=makePool(query);
+    const result=await new PostgresBuyerLegalProfileRepository(pool).reconcile({
+      eventRecordId:"provider-event-hash-mismatch",providerId:"registry-eu",providerIdentity:"trusted-registry-eu",
+      verificationId:"verification-hash-mismatch",processedAt:"2026-12-30T11:00:00.000Z",
+    });
+    expect(result).toEqual({status:"quarantined",reason:"reviewed_evidence_mismatch"});
+    expect(statements.some(sql=>sql.includes("INSERT INTO buildverse_buyer_legal_profile_verifications"))).toBe(false);
+  });
+
   it("leaves a valid provider event pending until the independent second review exists",async()=>{
     const statements:string[]=[];
     const query=vi.fn(async(sql:string)=>{
