@@ -1280,6 +1280,11 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       providerIdentity:"trusted-registry-eu",providerOccurredAt:new Date(now).toISOString(),
       validUntil:new Date(now+86400000).toISOString(),
     });
+    // Isolate this integration fixture ahead of unrelated pending jobs in the shared test database.
+    await pool!.query(
+      "UPDATE buildverse_buyer_verification_reconciliation_jobs SET available_at=$2 WHERE event_record_id=$1",
+      [eventRecordId,"2000-01-01T00:00:00.000Z"],
+    );
     const firstLeaseExpiry=new Date(now+5000).toISOString();
     const [first,contender]=await Promise.all([
       repository.claimDue({now:new Date(now).toISOString(),leaseToken:`lease-a-${suffix}`,leaseExpiresAt:firstLeaseExpiry}),
