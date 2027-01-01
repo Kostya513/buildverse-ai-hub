@@ -1280,7 +1280,14 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       providerIdentity:"trusted-registry-eu",providerOccurredAt:new Date(now).toISOString(),
       validUntil:new Date(now+86400000).toISOString(),
     });
-    // Isolate this integration fixture ahead of unrelated pending jobs in the shared test database.
+    // Isolate this integration fixture from unrelated due and expired jobs in the shared test database.
+    await pool!.query(
+      `UPDATE buildverse_buyer_verification_reconciliation_jobs
+       SET available_at=$2,
+           lease_expires_at=CASE WHEN state='leased' THEN $2 ELSE lease_expires_at END
+       WHERE event_record_id<>$1 AND state IN ('pending','leased')`,
+      [eventRecordId,"9999-12-31T23:59:59.000Z"],
+    );
     await pool!.query(
       "UPDATE buildverse_buyer_verification_reconciliation_jobs SET available_at=$2 WHERE event_record_id=$1",
       [eventRecordId,"2000-01-01T00:00:00.000Z"],
