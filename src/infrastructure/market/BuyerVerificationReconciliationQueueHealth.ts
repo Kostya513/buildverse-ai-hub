@@ -35,7 +35,10 @@ export const readBuyerVerificationReconciliationQueueHealth = async (
   now: Date = new Date(),
 ): Promise<BuyerVerificationReconciliationQueueHealth> => {
   if (!Number.isFinite(now.getTime())) throw new Error("Buyer verification queue health clock is invalid");
-  const result = await pool.query<QueueHealthRow>(
+  const client = await pool.connect();
+  let result;
+  try {
+    result = await client.query<QueueHealthRow>(
     `SELECT
        COUNT(*) FILTER (WHERE state='pending') AS pending,
        COUNT(*) FILTER (WHERE state='leased') AS leased,
@@ -46,7 +49,10 @@ export const readBuyerVerificationReconciliationQueueHealth = async (
        MIN(available_at) FILTER (WHERE state='pending') AS oldest_pending_at
      FROM buildverse_buyer_verification_reconciliation_jobs`,
     [now.toISOString()],
-  );
+    );
+  } finally {
+    client.release();
+  }
   const row = result.rows[0];
   if (!row) throw new Error("Buyer verification queue health query returned no aggregate row");
   const oldest = row.oldest_pending_at == null ? null
