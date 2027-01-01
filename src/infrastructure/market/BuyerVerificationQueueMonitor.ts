@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { BuyerVerificationAlertOutbox } from "@/application/ports/BuyerVerificationAlertOutbox";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import { readBuyerVerificationReconciliationQueueHealth } from "./BuyerVerificationReconciliationQueueHealth";
 import {
@@ -8,6 +10,8 @@ import {
 
 export interface BuyerVerificationQueueMonitorOptions {
   pool: BimSqlPool;
+  alertOutbox?: BuyerVerificationAlertOutbox;
+  monitorKey?: string;
   now?: () => Date;
   pollIntervalMs?: number;
   thresholds?: BuyerVerificationQueueAlertThresholds;
@@ -57,7 +61,30 @@ export const startBuyerVerificationQueueMonitor = (
           signals: evaluation.signals.map(({ code, observed, threshold }) => ({ code, observed, threshold })),
         });
         if (fingerprint !== previousFingerprint) {
-          previousFingerprint = fingerprint;
+          let transitionPersisted = true;
+          if (options.alertOutbox) {
+            try {
+              await options.alertOutbox.recordTransition({
+                alertId: randomUUID(),
+                monitorKey: options.monitorKey ?? "buyer-verification-reconciliation",
+                fingerprint,
+                severity: evaluation.status,
+                eventCode: "buyer_verification_queue_" + evaluation.status,
+                payload: {
+                  status: evaluation.status,
+                  evaluatedAt: evaluation.evaluatedAt,
+                  signals: evaluation.signals.map(({ code, severity, observed, threshold }) => ({
+                    code, severity, observed, threshold,
+                  })),
+                },
+                occurredAt: evaluation.evaluatedAt,
+              });
+            } catch (error) {
+              transitionPersisted = false;
+              try { options.onError?.(error); } catch { /* keep monitor alive */ }
+            }
+          }
+          if (transitionPersisted) previousFingerprint = fingerprint;
           try { options.onEvaluation(evaluation); } catch (error) { options.onError?.(error); }
         }
       } catch (error) {

@@ -1,4 +1,5 @@
 import { PostgresBuyerVerificationAlertOutboxRepository } from "@/infrastructure/market/PostgresBuyerVerificationAlertOutboxRepository";
+import { startBuyerVerificationAlertDeliveryWorker, type BuyerVerificationAlertChannel } from "@/infrastructure/market/BuyerVerificationAlertDeliveryWorker";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import type { BuyerVerificationQueueAlertThresholds } from "@/infrastructure/market/BuyerVerificationReconciliationQueueAlertPolicy";
 import { PostgresBuyerLegalProfileRepository } from "@/infrastructure/market/PostgresBuyerLegalProfileRepository";
@@ -15,6 +16,7 @@ export interface StartBuildverseBuyerVerificationWorkerOptions {
   maxRetryDelayMs?: number;
   healthPollIntervalMs?: number;
   alertThresholds?: BuyerVerificationQueueAlertThresholds;
+  alertChannel?: BuyerVerificationAlertChannel;
   onError?: (error: unknown) => void;
 }
 
@@ -29,6 +31,7 @@ export const startBuildverseBuyerVerificationWorker = async (
   ));
   let worker: ReturnType<typeof startBuyerVerificationReconciliationWorker>;
   let monitor: ReturnType<typeof startBuyerVerificationQueueMonitor>;
+  let alertDelivery: ReturnType<typeof startBuyerVerificationAlertDeliveryWorker> | undefined;
   try {
     worker = startBuyerVerificationReconciliationWorker({
       queue: repository,
@@ -45,6 +48,8 @@ export const startBuildverseBuyerVerificationWorker = async (
       now: options.now,
       pollIntervalMs: options.healthPollIntervalMs ?? 30000,
       thresholds: options.alertThresholds,
+      alertOutbox: alertRepository,
+      monitorKey: "buyer-verification-reconciliation",
       onEvaluation: evaluation => {
         if (evaluation.status === "healthy") return;
         const log = evaluation.status === "critical" ? console.error : console.warn;
@@ -56,6 +61,9 @@ export const startBuildverseBuyerVerificationWorker = async (
       },
       onError,
     });
+    if (options.alertChannel) {
+      alertDelivery = startBuyerVerificationAlertDeliveryWorker({ outbox: alertRepository, channel: options.alertChannel, onError });
+    }
   } catch (startupError) {
     try {
       await options.closeDatabase();
@@ -73,6 +81,7 @@ export const startBuildverseBuyerVerificationWorker = async (
       closing ??= (async () => {
         const errors: unknown[] = [];
         try { await monitor.close(); } catch (error) { errors.push(error); }
+        try { await alertDelivery?.close(); } catch (error) { errors.push(error); }
         try { await worker.close(); } catch (error) { errors.push(error); }
         try { await options.closeDatabase(); } catch (error) { errors.push(error); }
         if (errors.length === 1) throw errors[0];
