@@ -64,6 +64,12 @@ const pinnedHttpsRequest = (input: { url: URL; address: string; family: number; 
       clearTimeout(timer);
       resolve(value);
     };
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    };
     const timer = setTimeout(() => {
       request.destroy(new Error("Alert webhook request timed out"));
       if (!settled) {
@@ -90,15 +96,9 @@ const pinnedHttpsRequest = (input: { url: URL; address: string; family: number; 
         }
       });
       response.on("end", () => finish({ statusCode: response.statusCode ?? 0, headers: response.headers, responseTooLarge: false }));
-      response.on("error", reject);
+      response.on("error", fail);
     });
-    request.on("error", error => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        reject(error);
-      }
-    });
+    request.on("error", fail);
     request.end(input.body);
   });
 
