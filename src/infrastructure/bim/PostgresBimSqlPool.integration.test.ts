@@ -1285,10 +1285,10 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       repository.claimDue({now:new Date(now).toISOString(),leaseToken:`lease-a-${suffix}`,leaseExpiresAt:firstLeaseExpiry}),
       repository.claimDue({now:new Date(now).toISOString(),leaseToken:`lease-b-${suffix}`,leaseExpiresAt:firstLeaseExpiry}),
     ]);
-    const winners=[first,contender].filter((value)=>value!==null);
-    expect(winners).toHaveLength(1);
-    expect(winners[0]).toMatchObject({eventRecordId,attemptCount:1,eventState:"received"});
-    const oldToken=winners[0]!.leaseToken;
+    const targetWinners=[first,contender].filter((value)=>value?.eventRecordId===eventRecordId);
+    expect(targetWinners).toHaveLength(1);
+    expect(targetWinners[0]).toMatchObject({eventRecordId,attemptCount:1,eventState:"received"});
+    const oldToken=targetWinners[0]!.leaseToken;
     const reclaimed=await repository.claimDue({
       now:new Date(now+5001).toISOString(),leaseToken:`lease-reclaimed-${suffix}`,
       leaseExpiresAt:new Date(now+65001).toISOString(),
