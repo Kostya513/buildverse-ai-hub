@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { BuildverseHttpsAlertChannel } from "./BuildverseHttpsAlertChannel";
+import { BuildverseHttpsAlertChannel, type BuildverseHttpsAlertChannelOptions } from "./BuildverseHttpsAlertChannel";
 
 const secret = "a".repeat(40);
 const input = { alertId: "alert-123", eventCode: "queue_critical", severity: "critical", payload: { count: 12 }, idempotencyKey: "alert-123" };
@@ -9,19 +9,25 @@ const delivered = { statusCode: 202, headers: { "x-buildverse-delivery-receipt":
 
 describe("BuildverseHttpsAlertChannel", () => {
   it("signs the exact timestamp and raw JSON body and passes the pinned address to transport", async () => {
-    const requestImpl = vi.fn(async () => delivered);
+    let capturedRequest: Parameters<NonNullable<BuildverseHttpsAlertChannelOptions["requestImpl"]>>[0] | undefined;
+    const requestImpl: NonNullable<BuildverseHttpsAlertChannelOptions["requestImpl"]> = async request => {
+      capturedRequest = request;
+      return delivered;
+    };
     const channel = new BuildverseHttpsAlertChannel({
       endpoint: "https://alerts.example.net/buildverse", allowedHostname: "alerts.example.net", secret,
       requestImpl, resolveAddresses: dns, now: () => new Date("2027-01-01T00:00:00.000Z"),
     });
     await expect(channel.deliver(input)).resolves.toEqual({ status: "delivered", providerReference: "receipt-123" });
-    const request = requestImpl.mock.calls[0]?.[0];
-    expect(request?.address).toBe("93.184.216.34");
-    expect(request?.url.hostname).toBe("alerts.example.net");
-    expect(request?.headers["x-buildverse-timestamp"]).toBe("1798761600");
-    const expected = createHmac("sha256", secret).update("1798761600." + request?.body).digest("hex");
-    expect(request?.headers["x-buildverse-signature"]).toBe("sha256=" + expected);
-    expect(request?.headers["x-buildverse-idempotency-key"]).toBe("alert-123");
+    expect(capturedRequest).toBeDefined();
+    if (!capturedRequest) throw new Error("Expected pinned HTTPS request to be captured");
+    const request = capturedRequest;
+    expect(request.address).toBe("93.184.216.34");
+    expect(request.url.hostname).toBe("alerts.example.net");
+    expect(request.headers["x-buildverse-timestamp"]).toBe("1798761600");
+    const expected = createHmac("sha256", secret).update("1798761600." + request.body).digest("hex");
+    expect(request.headers["x-buildverse-signature"]).toBe("sha256=" + expected);
+    expect(request.headers["x-buildverse-idempotency-key"]).toBe("alert-123");
   });
 
   it("rejects destinations outside the exact HTTPS hostname allowlist", () => {
