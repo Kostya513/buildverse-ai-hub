@@ -2,6 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import postgres from "postgres";
 import { createPostgresBimSqlPool } from "@/infrastructure/bim/createPostgresBimSqlPool";
+import type { BuyerVerificationQueueAlertThresholds } from "@/infrastructure/market/BuyerVerificationReconciliationQueueAlertPolicy";
 import { readPostgresDatabaseConfig } from "./PostgresDatabaseConfig";
 import { startBuildverseBuyerVerificationWorker } from "./startBuildverseBuyerVerificationWorker";
 
@@ -16,6 +17,24 @@ const positiveInteger = (value: string | undefined, fallback: number, name: stri
   if (!Number.isSafeInteger(parsed) || parsed < 1) throw new Error(name + " must be a positive integer");
   return parsed;
 };
+const thresholdPair = (
+  env: Record<string, string | undefined>,
+  prefix: string,
+  defaults: { warningAt: number; criticalAt: number },
+) => {
+  const pair = {
+    warningAt: positiveInteger(env[prefix + "_WARNING_AT"], defaults.warningAt, prefix + "_WARNING_AT"),
+    criticalAt: positiveInteger(env[prefix + "_CRITICAL_AT"], defaults.criticalAt, prefix + "_CRITICAL_AT"),
+  };
+  if (pair.criticalAt < pair.warningAt) throw new Error(prefix + " critical threshold must be greater than or equal to warning threshold");
+  return pair;
+};
+const readAlertThresholds = (env: Record<string, string | undefined>): BuyerVerificationQueueAlertThresholds => ({
+  pending: thresholdPair(env, "BUILDVERSE_BUYER_VERIFICATION_ALERT_PENDING", { warningAt: 25, criticalAt: 100 }),
+  retrying: thresholdPair(env, "BUILDVERSE_BUYER_VERIFICATION_ALERT_RETRYING", { warningAt: 5, criticalAt: 20 }),
+  quarantined: thresholdPair(env, "BUILDVERSE_BUYER_VERIFICATION_ALERT_QUARANTINED", { warningAt: 1, criticalAt: 10 }),
+  oldestPendingAgeSeconds: thresholdPair(env, "BUILDVERSE_BUYER_VERIFICATION_ALERT_OLDEST_PENDING_SECONDS", { warningAt: 300, criticalAt: 1800 }),
+});
 export const readBuildverseBuyerVerificationWorkerRuntimeConfig = (env: Record<string, string | undefined>) => {
   if (env.NODE_ENV !== "production") throw new Error("NODE_ENV=production is required by the buyer verification worker runtime");
   const providerModulePath = env.BUILDVERSE_BUYER_VERIFICATION_PROVIDER_REGISTRY_MODULE?.trim();
@@ -28,6 +47,8 @@ export const readBuildverseBuyerVerificationWorkerRuntimeConfig = (env: Record<s
     pollIntervalMs: positiveInteger(env.BUILDVERSE_BUYER_VERIFICATION_WORKER_POLL_INTERVAL_MS, 1000, "BUILDVERSE_BUYER_VERIFICATION_WORKER_POLL_INTERVAL_MS"),
     leaseDurationMs: positiveInteger(env.BUILDVERSE_BUYER_VERIFICATION_WORKER_LEASE_DURATION_MS, 60000, "BUILDVERSE_BUYER_VERIFICATION_WORKER_LEASE_DURATION_MS"),
     maxRetryDelayMs: positiveInteger(env.BUILDVERSE_BUYER_VERIFICATION_WORKER_MAX_RETRY_DELAY_MS, 3600000, "BUILDVERSE_BUYER_VERIFICATION_WORKER_MAX_RETRY_DELAY_MS"),
+    healthPollIntervalMs: positiveInteger(env.BUILDVERSE_BUYER_VERIFICATION_HEALTH_POLL_INTERVAL_MS, 30000, "BUILDVERSE_BUYER_VERIFICATION_HEALTH_POLL_INTERVAL_MS"),
+    alertThresholds: readAlertThresholds(env),
   };
 };
 const loadProviderRegistry = async (path: string): Promise<BuildverseBuyerVerificationProviderRegistryModule> => {
@@ -74,6 +95,8 @@ export const startBuildverseProductionBuyerVerificationWorkerRuntime = async (
       pollIntervalMs: config.pollIntervalMs,
       leaseDurationMs: config.leaseDurationMs,
       maxRetryDelayMs: config.maxRetryDelayMs,
+      healthPollIntervalMs: config.healthPollIntervalMs,
+      alertThresholds: config.alertThresholds,
     });
   } catch (error) {
     if (!databaseClosed) {

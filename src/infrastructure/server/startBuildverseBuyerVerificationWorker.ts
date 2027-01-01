@@ -1,4 +1,5 @@
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import type { BuyerVerificationQueueAlertThresholds } from "@/infrastructure/market/BuyerVerificationReconciliationQueueAlertPolicy";
 import { PostgresBuyerLegalProfileRepository } from "@/infrastructure/market/PostgresBuyerLegalProfileRepository";
 import { startBuyerVerificationReconciliationWorker } from "@/infrastructure/market/BuyerVerificationReconciliationWorkerService";
 import { startBuyerVerificationQueueMonitor } from "@/infrastructure/market/BuyerVerificationQueueMonitor";
@@ -12,6 +13,7 @@ export interface StartBuildverseBuyerVerificationWorkerOptions {
   leaseDurationMs?: number;
   maxRetryDelayMs?: number;
   healthPollIntervalMs?: number;
+  alertThresholds?: BuyerVerificationQueueAlertThresholds;
   onError?: (error: unknown) => void;
 }
 
@@ -40,6 +42,7 @@ export const startBuildverseBuyerVerificationWorker = async (
       pool: options.pool,
       now: options.now,
       pollIntervalMs: options.healthPollIntervalMs ?? 30000,
+      thresholds: options.alertThresholds,
       onEvaluation: evaluation => {
         if (evaluation.status === "healthy") return;
         const log = evaluation.status === "critical" ? console.error : console.warn;

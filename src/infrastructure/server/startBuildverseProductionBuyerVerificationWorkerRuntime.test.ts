@@ -19,14 +19,42 @@ describe("buyer verification worker runtime configuration", () => {
       pollIntervalMs: 1000,
       leaseDurationMs: 60000,
       maxRetryDelayMs: 3600000,
+      healthPollIntervalMs: 30000,
+      alertThresholds: {
+        pending: { warningAt: 25, criticalAt: 100 },
+        retrying: { warningAt: 5, criticalAt: 20 },
+        quarantined: { warningAt: 1, criticalAt: 10 },
+        oldestPendingAgeSeconds: { warningAt: 300, criticalAt: 1800 },
+      },
     });
     expect(() => readBuildverseBuyerVerificationWorkerRuntimeConfig({
       ...validEnv(), BUILDVERSE_DATABASE_SSL: "disable",
     })).toThrow("TLS cannot be disabled in production");
   });
-  it("rejects invalid worker scheduling configuration", () => {
+  it("allows deployment-owned alert thresholds and health polling interval", () => {
+    expect(readBuildverseBuyerVerificationWorkerRuntimeConfig({
+      ...validEnv(),
+      BUILDVERSE_BUYER_VERIFICATION_HEALTH_POLL_INTERVAL_MS: "45000",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_PENDING_WARNING_AT: "40",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_PENDING_CRITICAL_AT: "120",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_OLDEST_PENDING_SECONDS_WARNING_AT: "600",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_OLDEST_PENDING_SECONDS_CRITICAL_AT: "2400",
+    })).toMatchObject({
+      healthPollIntervalMs: 45000,
+      alertThresholds: {
+        pending: { warningAt: 40, criticalAt: 120 },
+        oldestPendingAgeSeconds: { warningAt: 600, criticalAt: 2400 },
+      },
+    });
+  });
+  it("rejects invalid worker scheduling and inverted alert thresholds", () => {
     expect(() => readBuildverseBuyerVerificationWorkerRuntimeConfig({
       ...validEnv(), BUILDVERSE_BUYER_VERIFICATION_WORKER_POLL_INTERVAL_MS: "0",
     })).toThrow("must be a positive integer");
+    expect(() => readBuildverseBuyerVerificationWorkerRuntimeConfig({
+      ...validEnv(),
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_PENDING_WARNING_AT: "100",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_PENDING_CRITICAL_AT: "50",
+    })).toThrow("critical threshold must be greater than or equal to warning threshold");
   });
 });
