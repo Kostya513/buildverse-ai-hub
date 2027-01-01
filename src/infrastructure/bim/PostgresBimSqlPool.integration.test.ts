@@ -26,6 +26,7 @@ import { PostgresSupplierCatalogueRepository } from "@/infrastructure/market/Pos
 import { PostgresSupplierOfferRepository } from "@/infrastructure/market/PostgresSupplierOfferRepository";
 import { PostgresBuyerLegalProfileRepository } from "@/infrastructure/market/PostgresBuyerLegalProfileRepository";
 import { readBuyerVerificationReconciliationQueueHealth } from "@/infrastructure/market/BuyerVerificationReconciliationQueueHealth";
+import { PostgresBuyerVerificationAlertOutboxRepository } from "@/infrastructure/market/PostgresBuyerVerificationAlertOutboxRepository";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -182,6 +183,30 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     expect(health.observedAt).toBe(now.toISOString());
     if (health.pending === 0) expect(health.oldestPendingAt).toBeNull();
     else expect(health.oldestPendingAt).not.toBeNull();
+  });
+
+  it("persists alert transitions once and records lease-fenced delivery attempts", async () => {
+    const suffix=randomUUID();
+    const outbox=new PostgresBuyerVerificationAlertOutboxRepository(pool!);
+    const occurredAt=new Date().toISOString();
+    const first=await outbox.recordTransition({alertId:"alert-"+suffix,monitorKey:"integration-"+suffix,
+      fingerprint:"critical-fingerprint",severity:"critical",eventCode:"queue_critical",
+      payload:{status:"critical",signals:[{code:"expired_leases",observed:1,threshold:0}]},occurredAt});
+    expect(first.recorded).toBe(true);
+    const replay=await outbox.recordTransition({alertId:"alert-replay-"+suffix,monitorKey:"integration-"+suffix,
+      fingerprint:"critical-fingerprint",severity:"critical",eventCode:"queue_critical",
+      payload:{status:"critical"},occurredAt});
+    expect(replay.recorded).toBe(false);
+    const claimed=await outbox.claimDue({now:occurredAt,leaseToken:"lease-"+suffix,
+      leaseExpiresAt:new Date(Date.parse(occurredAt)+30000).toISOString()});
+    expect(claimed?.alertId).toBe("alert-"+suffix);
+    const completed=await outbox.complete({alertId:"alert-"+suffix,leaseToken:"lease-"+suffix,
+      attemptId:"attempt-"+suffix,channel:"integration",providerReference:"receipt-"+suffix,now:new Date().toISOString()});
+    expect(completed).toBe(true);
+    const attempts=await pool!.query("SELECT outcome,provider_reference FROM buildverse_buyer_verification_alert_delivery_attempts WHERE alert_id=$1",["alert-"+suffix]);
+    expect(attempts.rows).toEqual([{outcome:"delivered",provider_reference:"receipt-"+suffix}]);
+    const state=await pool!.query("SELECT state FROM buildverse_buyer_verification_alert_outbox WHERE alert_id=$1",["alert-"+suffix]);
+    expect(state.rows[0]?.state).toBe("delivered");
   });
 
   it("applies all schema migrations and records immutable checksums", async () => {

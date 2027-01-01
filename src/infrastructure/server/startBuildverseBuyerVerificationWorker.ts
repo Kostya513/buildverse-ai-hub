@@ -1,3 +1,4 @@
+import { PostgresBuyerVerificationAlertOutboxRepository } from "@/infrastructure/market/PostgresBuyerVerificationAlertOutboxRepository";
 import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 import type { BuyerVerificationQueueAlertThresholds } from "@/infrastructure/market/BuyerVerificationReconciliationQueueAlertPolicy";
 import { PostgresBuyerLegalProfileRepository } from "@/infrastructure/market/PostgresBuyerLegalProfileRepository";
@@ -21,6 +22,7 @@ export const startBuildverseBuyerVerificationWorker = async (
   options: StartBuildverseBuyerVerificationWorkerOptions,
 ) => {
   const repository = new PostgresBuyerLegalProfileRepository(options.pool);
+  const alertRepository = new PostgresBuyerVerificationAlertOutboxRepository(options.pool);
   const onError = options.onError ?? ((error: unknown) => console.error(
     "BUILDVERSE buyer verification worker iteration failed",
     { errorType: error instanceof Error ? error.name : "UnknownError" },
