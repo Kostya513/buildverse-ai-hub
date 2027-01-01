@@ -51,11 +51,11 @@ describe("BuildverseHttpsAlertChannel", () => {
   it("classifies temporary and permanent HTTP failures without treating them as delivered", async () => {
     const temporary = new BuildverseHttpsAlertChannel({
       endpoint: "https://alerts.example.net/hook", allowedHostname: "alerts.example.net", secret,
-      fetchImpl: vi.fn(async () => response(503)),
+      fetchImpl: vi.fn(async () => response(503)),\n      resolveAddresses: async () => [{ address: "93.184.216.34", family: 4 }],
     });
     const permanent = new BuildverseHttpsAlertChannel({
       endpoint: "https://alerts.example.net/hook", allowedHostname: "alerts.example.net", secret,
-      fetchImpl: vi.fn(async () => response(403)),
+      fetchImpl: vi.fn(async () => response(403)),\n      resolveAddresses: async () => [{ address: "93.184.216.34", family: 4 }],
     });
     await expect(temporary.deliver(input)).resolves.toMatchObject({ status: "retryable_failure" });
     await expect(permanent.deliver(input)).resolves.toMatchObject({ status: "permanent_failure" });
@@ -64,11 +64,11 @@ describe("BuildverseHttpsAlertChannel", () => {
   it("quarantines uncertain transport and unverified receipt outcomes", async () => {
     const network = new BuildverseHttpsAlertChannel({
       endpoint: "https://alerts.example.net/hook", allowedHostname: "alerts.example.net", secret,
-      fetchImpl: vi.fn(async () => { throw new Error("network"); }),
+      fetchImpl: vi.fn(async () => { throw new Error("network"); }),\n      resolveAddresses: async () => [{ address: "93.184.216.34", family: 4 }],
     });
     const noReceipt = new BuildverseHttpsAlertChannel({
       endpoint: "https://alerts.example.net/hook", allowedHostname: "alerts.example.net", secret,
-      fetchImpl: vi.fn(async () => response(200)),
+      fetchImpl: vi.fn(async () => response(200)),\n      resolveAddresses: async () => [{ address: "93.184.216.34", family: 4 }],
     });
     await expect(network.deliver(input)).resolves.toMatchObject({ status: "unknown" });
     await expect(noReceipt.deliver(input)).resolves.toMatchObject({ status: "unknown" });
