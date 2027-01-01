@@ -29,7 +29,10 @@ export class PostgresBuyerVerificationAlertOutboxRepository implements BuyerVeri
  async claimDue(input:Parameters<BuyerVerificationAlertOutbox["claimDue"]>[0]){
   const now=new Date(input.now),expires=new Date(input.leaseExpiresAt);text(input.leaseToken,"Lease token");
   if(!Number.isFinite(now.getTime())||!Number.isFinite(expires.getTime())||expires<=now)throw new Error("Alert lease interval is invalid");
-  const result=await this.pool.query<Row>(`WITH candidate AS (
+  const client=await this.pool.connect();
+  try{
+   await client.query("BEGIN");
+   const result=await client.query<Row>(`WITH candidate AS (
     SELECT alert_id FROM buildverse_buyer_verification_alert_outbox
     WHERE (state='pending' AND available_at<=$1) OR (state='leased' AND lease_expires_at<=$1)
     ORDER BY available_at,created_at,alert_id FOR UPDATE SKIP LOCKED LIMIT 1)
@@ -37,7 +40,9 @@ export class PostgresBuyerVerificationAlertOutboxRepository implements BuyerVeri
     attempt_count=o.attempt_count+1,updated_at=$1 FROM candidate c WHERE o.alert_id=c.alert_id
    RETURNING o.alert_id,o.monitor_key,o.severity,o.event_code,o.payload_json,o.attempt_count`,
    [now.toISOString(),input.leaseToken,expires.toISOString()]);
-  const row=result.rows[0];return row?{alertId:String(row.alert_id),monitorKey:String(row.monitor_key),severity:String(row.severity) as BuyerVerificationAlertSeverity,eventCode:String(row.event_code),payload:parse(row.payload_json),attemptCount:Number(row.attempt_count),leaseToken:input.leaseToken}:null;
+   await client.query("COMMIT");
+   const row=result.rows[0];return row?{alertId:String(row.alert_id),monitorKey:String(row.monitor_key),severity:String(row.severity) as BuyerVerificationAlertSeverity,eventCode:String(row.event_code),payload:parse(row.payload_json),attemptCount:Number(row.attempt_count),leaseToken:input.leaseToken}:null;
+  }catch(error){try{await client.query("ROLLBACK");}catch{/* preserve original */}throw error;}finally{client.release();}
  }
  private async settle(input:{alertId:string;leaseToken:string;attemptId:string;channel:string;now:string;outcome:"delivered"|"retryable_failure"|"permanent_failure"|"unknown";providerReference?:string;errorCode?:string;state:"delivered"|"pending"|"dead_letter";availableAt?:string}){
   for(const [v,l] of [[input.alertId,"Alert id"],[input.leaseToken,"Lease token"],[input.attemptId,"Attempt id"],[input.channel,"Channel"]] as const)text(v,l);
