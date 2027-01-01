@@ -22,8 +22,7 @@ describe("startBuyerVerificationQueueMonitor", () => {
     const pool = { connect: vi.fn(async () => client) } as unknown as BimSqlPool;
     const onEvaluation = vi.fn();
     const monitor = startBuyerVerificationQueueMonitor({
-      pool,
-      pollIntervalMs: 1000,
+      pool, pollIntervalMs: 1000,
       now: () => new Date("2027-01-01T10:00:00.000Z"),
       onEvaluation,
     });
@@ -36,24 +35,28 @@ describe("startBuyerVerificationQueueMonitor", () => {
     expect(client.release).toHaveBeenCalledTimes(3);
   });
 
-  it("keeps running after a health query failure and stops cleanly", async () => {
+  it("reports a database outage once and emits recovery when health reads resume", async () => {
     vi.useFakeTimers();
+    const healthy = { rows: [{
+      pending: "0", leased: "0", expired_leases: "0", quarantined: "0",
+      completed: "0", retrying: "0", oldest_pending_at: null,
+    }], rowCount: 1 };
     const query = vi.fn()
       .mockRejectedValueOnce(new Error("temporary database failure"))
-      .mockResolvedValue({ rows: [{
-        pending: "0", leased: "0", expired_leases: "0", quarantined: "0",
-        completed: "0", retrying: "0", oldest_pending_at: null,
-      }], rowCount: 1 });
+      .mockRejectedValueOnce(new Error("database still unavailable"))
+      .mockResolvedValue(healthy);
     const onError = vi.fn();
+    const onRecovery = vi.fn();
     const onEvaluation = vi.fn();
     const pool = { connect: vi.fn(async () => ({ query, release: vi.fn() })) } as unknown as BimSqlPool;
     const monitor = startBuyerVerificationQueueMonitor({
-      pool, pollIntervalMs: 1000, onEvaluation, onError,
+      pool, pollIntervalMs: 1000, onEvaluation, onError, onRecovery,
     });
     await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(2000);
     await monitor.close();
     expect(onError).toHaveBeenCalledOnce();
+    expect(onRecovery).toHaveBeenCalledOnce();
     expect(onEvaluation).toHaveBeenCalledOnce();
   });
 });

@@ -13,6 +13,7 @@ export interface BuyerVerificationQueueMonitorOptions {
   thresholds?: BuyerVerificationQueueAlertThresholds;
   onEvaluation: (evaluation: BuyerVerificationQueueAlertEvaluation) => void;
   onError?: (error: unknown) => void;
+  onRecovery?: () => void;
 }
 
 const DEFAULT_THRESHOLDS: BuyerVerificationQueueAlertThresholds = {
@@ -22,7 +23,7 @@ const DEFAULT_THRESHOLDS: BuyerVerificationQueueAlertThresholds = {
   oldestPendingAgeSeconds: { warningAt: 300, criticalAt: 1800 },
 };
 
-/** Polls read-only queue health and emits only health transitions to avoid log flooding. */
+/** Polls read-only queue health, deduplicates state changes and suppresses repeated outage logs. */
 export const startBuyerVerificationQueueMonitor = (
   options: BuyerVerificationQueueMonitorOptions,
 ) => {
@@ -34,6 +35,7 @@ export const startBuyerVerificationQueueMonitor = (
   let stopped = false;
   let wake: (() => void) | undefined;
   let previousFingerprint: string | undefined;
+  let databaseUnavailable = false;
   const wait = () => new Promise<void>(resolve => {
     const timer = setTimeout(() => { wake = undefined; resolve(); }, pollIntervalMs);
     wake = () => { clearTimeout(timer); wake = undefined; resolve(); };
@@ -43,6 +45,10 @@ export const startBuyerVerificationQueueMonitor = (
       try {
         const observedAt = now();
         const health = await readBuyerVerificationReconciliationQueueHealth(options.pool, observedAt);
+        if (databaseUnavailable) {
+          databaseUnavailable = false;
+          try { options.onRecovery?.(); } catch (error) { options.onError?.(error); }
+        }
         const evaluation = evaluateBuyerVerificationQueueAlerts(
           health, options.thresholds ?? DEFAULT_THRESHOLDS, observedAt,
         );
@@ -55,7 +61,10 @@ export const startBuyerVerificationQueueMonitor = (
           try { options.onEvaluation(evaluation); } catch (error) { options.onError?.(error); }
         }
       } catch (error) {
-        try { options.onError?.(error); } catch { /* keep monitor alive */ }
+        if (!databaseUnavailable) {
+          databaseUnavailable = true;
+          try { options.onError?.(error); } catch { /* keep monitor alive */ }
+        }
       }
       if (!stopped) await wait();
     }
