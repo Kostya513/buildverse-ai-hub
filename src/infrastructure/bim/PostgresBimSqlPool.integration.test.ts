@@ -1217,6 +1217,77 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     expect(saved.rows).toEqual([{event_record_id:eventInput.eventRecordId,state:"received",payload_sha256:eventInput.payloadSha256}]);
   });
 
+  it("claims buyer verification reconciliation jobs atomically and fences expired leases", async () => {
+    const suffix=randomUUID(),ownerId=`buyer-reconciliation-queue-owner-${suffix}`,projectId=suffix;
+    const profileId=`buyer-reconciliation-queue-profile-${suffix}`,attemptKey=`buyer-reconciliation-queue-attempt-${suffix}`;
+    const digest=(value:string)=>sha256(new TextEncoder().encode(value));
+    await pool!.query(
+      `INSERT INTO buildverse_account_credentials(user_id,email_normalized,password_hash,status)
+       VALUES($1,$2,$3,'active')`,
+      [ownerId,`${suffix}.owner@reconciliation-queue.integration`,"f".repeat(64)],
+    );
+    const projects=new PostgresProjectRepository(pool!,()=>projectId);
+    await projects.create({ownerId,name:"Buyer reconciliation queue integration",type:"private_house",areaSqm:100});
+    const repository=new PostgresBuyerLegalProfileRepository(pool!);
+    const profile={
+      profileId,ownerId,projectId,revisionNumber:1,countryCode:"DE",
+      legalName:"Reconciliation Queue Buyer GmbH",registrationIdentifierType:"Handelsregister",
+      registrationIdentifier:`HRB-${suffix}`,taxIdentifierType:null,taxIdentifier:null,
+      legalForm:"GmbH",createdBy:ownerId,createdAt:new Date().toISOString(),
+    };
+    await repository.createProfile({profile,idempotencyKey:`profile-${suffix}`,payloadSha256:digest("profile:"+suffix)});
+    const attemptInput={ownerId,projectId,profileId,actorId:ownerId,idempotencyKey:attemptKey,payloadSha256:digest("attempt:"+suffix)};
+    expect(await repository.claimVerificationAttempt(attemptInput)).toEqual({state:"claimed"});
+    await repository.markVerificationAttemptUnknown({...attemptInput,reasonCode:"PROVIDER_TIMEOUT"});
+    const attempt=await pool!.query<{attempt_id:string}>(
+      "SELECT attempt_id::text FROM buildverse_buyer_legal_verification_attempts WHERE actor_user_id=$1 AND idempotency_key=$2",
+      [ownerId,attemptKey],
+    );
+    const now=Date.now(),eventRecordId=`buyer-reconciliation-queue-event-${suffix}`;
+    await repository.receive({
+      eventRecordId,providerId:"trusted-registry-eu",providerEventId:`queue-event-${suffix}`,
+      eventType:"verification.completed",ownerId,projectId,profileId,attemptId:Number(attempt.rows[0].attempt_id),
+      payloadSha256:digest("payload:"+suffix),evidenceSha256:digest("evidence:"+suffix),
+      evidenceReference:`evidence://queue/${suffix}`,verificationMethod:"registry_lookup",
+      providerIdentity:"trusted-registry-eu",providerOccurredAt:new Date(now).toISOString(),
+      validUntil:new Date(now+86400000).toISOString(),
+    });
+    const firstLeaseExpiry=new Date(now+5000).toISOString();
+    const [first,contender]=await Promise.all([
+      repository.claimDue({now:new Date(now).toISOString(),leaseToken:`lease-a-${suffix}`,leaseExpiresAt:firstLeaseExpiry}),
+      repository.claimDue({now:new Date(now).toISOString(),leaseToken:`lease-b-${suffix}`,leaseExpiresAt:firstLeaseExpiry}),
+    ]);
+    const winners=[first,contender].filter((value)=>value!==null);
+    expect(winners).toHaveLength(1);
+    expect(winners[0]).toMatchObject({eventRecordId,attemptCount:1,eventState:"received"});
+    const oldToken=winners[0]!.leaseToken;
+    const reclaimed=await repository.claimDue({
+      now:new Date(now+5001).toISOString(),leaseToken:`lease-reclaimed-${suffix}`,
+      leaseExpiresAt:new Date(now+65001).toISOString(),
+    });
+    expect(reclaimed).toMatchObject({eventRecordId,attemptCount:2,leaseToken:`lease-reclaimed-${suffix}`});
+    await expect(repository.finish({
+      eventRecordId,leaseToken:oldToken,state:"completed",now:new Date(now+5002).toISOString(),
+    })).resolves.toBe(false);
+    await expect(repository.reschedule({
+      eventRecordId,leaseToken:reclaimed!.leaseToken,availableAt:new Date(now+7000).toISOString(),
+      errorCode:"temporary_provider_unavailable",now:new Date(now+5002).toISOString(),
+    })).resolves.toBe(true);
+    const retried=await repository.claimDue({
+      now:new Date(now+7001).toISOString(),leaseToken:`lease-retry-${suffix}`,
+      leaseExpiresAt:new Date(now+67001).toISOString(),
+    });
+    expect(retried).toMatchObject({eventRecordId,attemptCount:3,leaseToken:`lease-retry-${suffix}`});
+    await expect(repository.finish({
+      eventRecordId,leaseToken:retried!.leaseToken,state:"completed",now:new Date(now+7002).toISOString(),
+    })).resolves.toBe(true);
+    const saved=await pool!.query<{state:string;attempt_count:number;lease_token:string|null}>(
+      "SELECT state,attempt_count,lease_token FROM buildverse_buyer_verification_reconciliation_jobs WHERE event_record_id=$1",
+      [eventRecordId],
+    );
+    expect(saved.rows).toEqual([{state:"completed",attempt_count:3,lease_token:null}]);
+  });
+
   it("enforces project and model BIM roles and serializes access with membership changes", async () => {
     const suffix = randomUUID();
     const ownerId = `bim-acl-owner-${suffix}`;
