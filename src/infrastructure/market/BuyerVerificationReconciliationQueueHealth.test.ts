@@ -4,7 +4,7 @@ import { readBuyerVerificationReconciliationQueueHealth } from "./BuyerVerificat
 
 describe("readBuyerVerificationReconciliationQueueHealth", () => {
   it("returns an operational snapshot without mutating queue state", async () => {
-    const query = vi.fn(async () => ({
+    const query = vi.fn(async (_sql: string) => ({
       rows: [{
         pending: "4", leased: "2", expired_leases: "1", quarantined: "3",
         completed: "12", retrying: "2", oldest_pending_at: new Date("2027-01-01T09:00:00.000Z"),
