@@ -131,6 +131,39 @@ describe("startBuyerVerificationReconciliationWorker", () => {
     await worker.close();
   });
 
+  it("gracefully closes after an in-flight reconciliation and does not claim another job", async () => {
+    const jobs = queue();
+    vi.mocked(jobs.claimDue)
+      .mockResolvedValueOnce(job())
+      .mockResolvedValue(null);
+    let releaseReconciliation!: () => void;
+    const reconciliationGate = new Promise<void>((resolve) => {
+      releaseReconciliation = resolve;
+    });
+    const verifier: BuyerVerificationProviderEventReconciler = {
+      reconcile: vi.fn(async () => {
+        await reconciliationGate;
+        return { status: "processed", verificationId: "verification-1", replayed: false };
+      }),
+    };
+    const worker = startBuyerVerificationReconciliationWorker({
+      queue: jobs, reconciler: verifier, providers, now: fixedNow,
+      pollIntervalMs: 100,
+    });
+    await vi.waitFor(() => expect(verifier.reconcile).toHaveBeenCalledOnce());
+    let closed = false;
+    const closing = worker.close().then(() => { closed = true; });
+    await Promise.resolve();
+    expect(closed).toBe(false);
+    releaseReconciliation();
+    await closing;
+    expect(closed).toBe(true);
+    expect(jobs.finish).toHaveBeenCalledWith(expect.objectContaining({
+      eventRecordId: "provider-event-123", state: "completed",
+    }));
+    expect(jobs.claimDue).toHaveBeenCalledOnce();
+  });
+
   it("validates operational timing limits before starting", () => {
     expect(() => startBuyerVerificationReconciliationWorker({
       queue: queue(), reconciler: reconciler(), providers, leaseDurationMs: 100,
