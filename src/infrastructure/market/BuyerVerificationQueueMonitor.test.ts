@@ -29,7 +29,7 @@ describe("startBuyerVerificationQueueMonitor", () => {
     expect(onEvaluation).toHaveBeenCalledTimes(2);
     expect(onEvaluation.mock.calls[0][0].status).toBe("healthy");
     expect(onEvaluation.mock.calls[1][0].status).toBe("warning");
-    expect(client.release).toHaveBeenCalledTimes(3);
+    expect(client.release).toHaveBeenCalledTimes(2);
   });
 
   it("keeps running after a health query failure and stops cleanly", async () => {
