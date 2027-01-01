@@ -1,0 +1,70 @@
+import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import { readBuyerVerificationReconciliationQueueHealth } from "./BuyerVerificationReconciliationQueueHealth";
+import {
+  evaluateBuyerVerificationQueueAlerts,
+  type BuyerVerificationQueueAlertEvaluation,
+  type BuyerVerificationQueueAlertThresholds,
+} from "./BuyerVerificationReconciliationQueueAlertPolicy";
+
+export interface BuyerVerificationQueueMonitorOptions {
+  pool: BimSqlPool;
+  now?: () => Date;
+  pollIntervalMs?: number;
+  thresholds?: BuyerVerificationQueueAlertThresholds;
+  onEvaluation: (evaluation: BuyerVerificationQueueAlertEvaluation) => void;
+  onError?: (error: unknown) => void;
+}
+
+const DEFAULT_THRESHOLDS: BuyerVerificationQueueAlertThresholds = {
+  pending: { warningAt: 25, criticalAt: 100 },
+  retrying: { warningAt: 5, criticalAt: 20 },
+  quarantined: { warningAt: 1, criticalAt: 10 },
+  oldestPendingAgeSeconds: { warningAt: 300, criticalAt: 1800 },
+};
+
+/** Polls read-only queue health and emits only health transitions to avoid log flooding. */
+export const startBuyerVerificationQueueMonitor = (
+  options: BuyerVerificationQueueMonitorOptions,
+) => {
+  const now = options.now ?? (() => new Date());
+  const pollIntervalMs = options.pollIntervalMs ?? 30000;
+  if (!Number.isSafeInteger(pollIntervalMs) || pollIntervalMs < 1000) {
+    throw new Error("Buyer verification queue monitor interval must be at least one second");
+  }
+  let stopped = false;
+  let wake: (() => void) | undefined;
+  let previousFingerprint: string | undefined;
+  const wait = () => new Promise<void>(resolve => {
+    const timer = setTimeout(() => { wake = undefined; resolve(); }, pollIntervalMs);
+    wake = () => { clearTimeout(timer); wake = undefined; resolve(); };
+  });
+  const loop = (async () => {
+    while (!stopped) {
+      try {
+        const observedAt = now();
+        const health = await readBuyerVerificationReconciliationQueueHealth(options.pool, observedAt);
+        const evaluation = evaluateBuyerVerificationQueueAlerts(
+          health, options.thresholds ?? DEFAULT_THRESHOLDS, observedAt,
+        );
+        const fingerprint = JSON.stringify({
+          status: evaluation.status,
+          signals: evaluation.signals.map(({ code, observed, threshold }) => ({ code, observed, threshold })),
+        });
+        if (fingerprint !== previousFingerprint) {
+          previousFingerprint = fingerprint;
+          try { options.onEvaluation(evaluation); } catch (error) { options.onError?.(error); }
+        }
+      } catch (error) {
+        try { options.onError?.(error); } catch { /* keep monitor alive */ }
+      }
+      if (!stopped) await wait();
+    }
+  })();
+  return {
+    async close() {
+      stopped = true;
+      wake?.();
+      await loop;
+    },
+  };
+};
