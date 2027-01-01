@@ -143,7 +143,7 @@ describe("startBuyerVerificationReconciliationWorker", () => {
     const verifier: BuyerVerificationProviderEventReconciler = {
       reconcile: vi.fn(async () => {
         await reconciliationGate;
-        return { status: "processed", verificationId: "verification-1", replayed: false };
+        return { status: "processed" as const, verificationId: "verification-1", replayed: false };
       }),
     };
     const worker = startBuyerVerificationReconciliationWorker({
