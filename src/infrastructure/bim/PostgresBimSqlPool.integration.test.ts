@@ -25,6 +25,7 @@ import { PostgresSupplierRepresentativeAuthorityRepository } from "@/infrastruct
 import { PostgresSupplierCatalogueRepository } from "@/infrastructure/market/PostgresSupplierCatalogueRepository";
 import { PostgresSupplierOfferRepository } from "@/infrastructure/market/PostgresSupplierOfferRepository";
 import { PostgresBuyerLegalProfileRepository } from "@/infrastructure/market/PostgresBuyerLegalProfileRepository";
+import { readBuyerVerificationReconciliationQueueHealth } from "@/infrastructure/market/BuyerVerificationReconciliationQueueHealth";
 import { recordSupplierQuote } from "@/application/use-cases/RecordSupplierQuote";
 
 const connectionString = process.env.BUILDVERSE_TEST_DATABASE_URL;
@@ -158,6 +159,28 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
 
   afterAll(async () => {
     await pool?.close();
+  });
+
+  it("reads reconciliation queue health from live PostgreSQL without changing queue state", async () => {
+    const now = new Date();
+    const before = await pool!.query<{ state: string; count: string }>(
+      "SELECT state, COUNT(*)::text AS count FROM buildverse_buyer_verification_reconciliation_jobs GROUP BY state",
+    );
+    const health = await readBuyerVerificationReconciliationQueueHealth(pool!, now);
+    const after = await pool!.query<{ state: string; count: string }>(
+      "SELECT state, COUNT(*)::text AS count FROM buildverse_buyer_verification_reconciliation_jobs GROUP BY state",
+    );
+    expect(after.rows).toEqual(before.rows);
+    const counts = Object.fromEntries(after.rows.map((row) => [row.state, Number(row.count)]));
+    expect(health.pending).toBe(counts.pending ?? 0);
+    expect(health.leased).toBe(counts.leased ?? 0);
+    expect(health.quarantined).toBe(counts.quarantined ?? 0);
+    expect(health.completed).toBe(counts.completed ?? 0);
+    expect(health.expiredLeases).toBeGreaterThanOrEqual(0);
+    expect(health.retrying).toBeGreaterThanOrEqual(0);
+    expect(health.observedAt).toBe(now.toISOString());
+    if (health.pending === 0) expect(health.oldestPendingAt).toBeNull();
+    else expect(health.oldestPendingAt).not.toBeNull();
   });
 
   it("applies all schema migrations and records immutable checksums", async () => {
