@@ -2,6 +2,8 @@ import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import postgres from "postgres";
 import { createPostgresBimSqlPool } from "@/infrastructure/bim/createPostgresBimSqlPool";
+import { BuildverseHttpsAlertChannel } from "@/infrastructure/market/BuildverseHttpsAlertChannel";
+import type { BuyerVerificationAlertChannel } from "@/infrastructure/market/BuyerVerificationAlertDeliveryWorker";
 import type { BuyerVerificationQueueAlertThresholds } from "@/infrastructure/market/BuyerVerificationReconciliationQueueAlertPolicy";
 import { readPostgresDatabaseConfig } from "./PostgresDatabaseConfig";
 import { startBuildverseBuyerVerificationWorker } from "./startBuildverseBuyerVerificationWorker";
@@ -41,6 +43,20 @@ export const readBuildverseBuyerVerificationWorkerRuntimeConfig = (env: Record<s
   if (!providerModulePath || !isAbsolute(providerModulePath)) {
     throw new Error("BUILDVERSE_BUYER_VERIFICATION_PROVIDER_REGISTRY_MODULE must be an absolute path to the trusted provider registry module");
   }
+  const alertEndpoint = env.BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ENDPOINT?.trim();
+  const alertHostname = env.BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ALLOWED_HOSTNAME?.trim();
+  const alertSecret = env.BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_SECRET;
+  const alertValues = [alertEndpoint, alertHostname, alertSecret?.trim()];
+  const alertValueCount = alertValues.filter(Boolean).length;
+  if (alertValueCount !== 0 && alertValueCount !== 3) {
+    throw new Error("Alert webhook configuration must provide endpoint, allowlisted hostname and secret together");
+  }
+  const alertWebhook = alertValueCount === 3 ? {
+    endpoint: alertEndpoint!,
+    allowedHostname: alertHostname!,
+    secret: alertSecret!,
+    timeoutMs: positiveInteger(env.BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_TIMEOUT_MS, 5000, "BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_TIMEOUT_MS"),
+  } : undefined;
   return {
     providerModulePath: resolve(providerModulePath),
     database: readPostgresDatabaseConfig(env),
@@ -49,6 +65,7 @@ export const readBuildverseBuyerVerificationWorkerRuntimeConfig = (env: Record<s
     maxRetryDelayMs: positiveInteger(env.BUILDVERSE_BUYER_VERIFICATION_WORKER_MAX_RETRY_DELAY_MS, 3600000, "BUILDVERSE_BUYER_VERIFICATION_WORKER_MAX_RETRY_DELAY_MS"),
     healthPollIntervalMs: positiveInteger(env.BUILDVERSE_BUYER_VERIFICATION_HEALTH_POLL_INTERVAL_MS, 30000, "BUILDVERSE_BUYER_VERIFICATION_HEALTH_POLL_INTERVAL_MS"),
     alertThresholds: readAlertThresholds(env),
+    alertWebhook,
   };
 };
 const loadProviderRegistry = async (path: string): Promise<BuildverseBuyerVerificationProviderRegistryModule> => {
@@ -73,6 +90,9 @@ export const startBuildverseProductionBuyerVerificationWorkerRuntime = async (
       throw new Error("Buyer verification provider registry contains an invalid provider identity");
     }
   }
+  const alertChannel: BuyerVerificationAlertChannel | undefined = config.alertWebhook
+    ? new BuildverseHttpsAlertChannel(config.alertWebhook)
+    : undefined;
   const database = postgres(config.database.connectionString, {
     max: config.database.maxConnections,
     idle_timeout: config.database.idleTimeoutSeconds,
@@ -97,6 +117,7 @@ export const startBuildverseProductionBuyerVerificationWorkerRuntime = async (
       maxRetryDelayMs: config.maxRetryDelayMs,
       healthPollIntervalMs: config.healthPollIntervalMs,
       alertThresholds: config.alertThresholds,
+      alertChannel,
     });
   } catch (error) {
     if (!databaseClosed) {

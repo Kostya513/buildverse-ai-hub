@@ -62,11 +62,10 @@ export class BuildverseHttpsAlertChannel implements BuyerVerificationAlertChanne
     const timestamp = Math.floor(this.now().getTime() / 1000).toString();
     const signature = createHmac("sha256", this.options.secret)
       .update(timestamp + "." + body, "utf8").digest("hex");
-    let response: Response;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      response = await this.fetchImpl(this.endpoint, {
+      const response = await this.fetchImpl(this.endpoint, {
         method: "POST",
         redirect: "error",
         signal: controller.signal,
@@ -78,12 +77,6 @@ export class BuildverseHttpsAlertChannel implements BuyerVerificationAlertChanne
         },
         body,
       });
-    } catch {
-      return { status: "unknown", errorCode: "alert_webhook_delivery_unknown" };
-    } finally {
-      clearTimeout(timeout);
-    }
-    try {
       if (response.body) {
         const reader = response.body.getReader();
         let receivedBytes = 0;
@@ -97,20 +90,22 @@ export class BuildverseHttpsAlertChannel implements BuyerVerificationAlertChanne
           }
         }
       }
+      if (response.status === 429 || response.status >= 500) {
+        return { status: "retryable_failure", errorCode: "alert_webhook_temporary_http_" + response.status };
+      }
+      if (!response.ok) {
+        return { status: "permanent_failure", errorCode: "alert_webhook_rejected_http_" + response.status };
+      }
+      const receipt = response.headers.get("x-buildverse-delivery-receipt")?.trim();
+      const idempotencyAccepted = response.headers.get("x-buildverse-idempotency-accepted");
+      if (!receipt || receipt.length > 256 || !/^[A-Za-z0-9._:-]+$/.test(receipt) || idempotencyAccepted !== "true") {
+        return { status: "unknown", errorCode: "alert_webhook_receipt_unverified" };
+      }
+      return { status: "delivered", providerReference: receipt };
     } catch {
-      return { status: "unknown", errorCode: "alert_webhook_response_unreadable" };
+      return { status: "unknown", errorCode: "alert_webhook_delivery_unknown" };
+    } finally {
+      clearTimeout(timeout);
     }
-    if (response.status === 429 || response.status >= 500) {
-      return { status: "retryable_failure", errorCode: "alert_webhook_temporary_http_" + response.status };
-    }
-    if (!response.ok) {
-      return { status: "permanent_failure", errorCode: "alert_webhook_rejected_http_" + response.status };
-    }
-    const receipt = response.headers.get("x-buildverse-delivery-receipt")?.trim();
-    const idempotencyAccepted = response.headers.get("x-buildverse-idempotency-accepted");
-    if (!receipt || receipt.length > 256 || !/^[A-Za-z0-9._:-]+$/.test(receipt) || idempotencyAccepted !== "true") {
-      return { status: "unknown", errorCode: "alert_webhook_receipt_unverified" };
-    }
-    return { status: "delivered", providerReference: receipt };
   }
 }

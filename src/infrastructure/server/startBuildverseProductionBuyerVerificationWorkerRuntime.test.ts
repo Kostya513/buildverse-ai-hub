@@ -20,6 +20,7 @@ describe("buyer verification worker runtime configuration", () => {
       leaseDurationMs: 60000,
       maxRetryDelayMs: 3600000,
       healthPollIntervalMs: 30000,
+      alertWebhook: undefined,
       alertThresholds: {
         pending: { warningAt: 25, criticalAt: 100 },
         retrying: { warningAt: 5, criticalAt: 20 },
@@ -57,4 +58,30 @@ describe("buyer verification worker runtime configuration", () => {
       BUILDVERSE_BUYER_VERIFICATION_ALERT_PENDING_CRITICAL_AT: "50",
     })).toThrow("critical threshold must be greater than or equal to warning threshold");
   });
+  it("enables webhook delivery only with complete server-owned configuration", () => {
+    expect(readBuildverseBuyerVerificationWorkerRuntimeConfig({
+      ...validEnv(),
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ENDPOINT: "https://alerts.example.net/buildverse",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ALLOWED_HOSTNAME: "alerts.example.net",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_SECRET: "s".repeat(40),
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_TIMEOUT_MS: "7000",
+    }).alertWebhook).toEqual({
+      endpoint: "https://alerts.example.net/buildverse",
+      allowedHostname: "alerts.example.net",
+      secret: "s".repeat(40),
+      timeoutMs: 7000,
+    });
+    expect(() => readBuildverseBuyerVerificationWorkerRuntimeConfig({
+      ...validEnv(),
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ENDPOINT: "https://alerts.example.net/buildverse",
+    })).toThrow("provide endpoint, allowlisted hostname and secret together");
+    expect(() => readBuildverseBuyerVerificationWorkerRuntimeConfig({
+      ...validEnv(),
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ENDPOINT: "https://alerts.example.net/buildverse",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ALLOWED_HOSTNAME: "alerts.example.net",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_SECRET: "s".repeat(40),
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_TIMEOUT_MS: "100",
+    })).toThrow("must be a positive integer");
+  });
+
 });
