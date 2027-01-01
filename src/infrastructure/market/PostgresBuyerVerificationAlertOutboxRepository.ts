@@ -22,7 +22,7 @@ export class PostgresBuyerVerificationAlertOutboxRepository implements BuyerVeri
    await client.query(`INSERT INTO buildverse_buyer_verification_alert_outbox
     (alert_id,monitor_key,transition_key,severity,event_code,payload_json,state,available_at,created_at,updated_at)
     VALUES($1,$2,$3,$4,$5,$6::jsonb,'pending',$7,$7,$7)`,
-    [input.alertId,input.monitorKey,randomUUID(),input.severity,input.eventCode,JSON.stringify(input.payload),at.toISOString()]);
+    [input.alertId,input.monitorKey,randomUUID(),input.severity,input.eventCode,input.payload,at.toISOString()]);
    await client.query("COMMIT");return {alertId:input.alertId,recorded:true};
   }catch(error){try{await client.query("ROLLBACK");}catch{/* preserve original */}throw error;}finally{client.release();}
  }
