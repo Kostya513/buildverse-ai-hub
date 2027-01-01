@@ -64,13 +64,15 @@ export class BuildverseHttpsAlertChannel implements BuyerVerificationAlertChanne
   private readonly endpoint: URL;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => Date;
-  private readonly timeoutMs: number;\n  private readonly resolveAddresses: NonNullable<BuildverseHttpsAlertChannelOptions["resolveAddresses"]>;
+  private readonly timeoutMs: number;
+  private readonly resolveAddresses: NonNullable<BuildverseHttpsAlertChannelOptions["resolveAddresses"]>;
 
   constructor(private readonly options: BuildverseHttpsAlertChannelOptions) {
     if (Buffer.byteLength(options.secret, "utf8") < 32) throw new Error("Alert webhook secret must contain at least 32 UTF-8 bytes");
     this.endpoint = validateEndpoint(options.endpoint, options.allowedHostname);
     this.channelId = options.channelId ?? "buildverse-https-webhook";
-    this.fetchImpl = options.fetchImpl ?? fetch;\n    this.resolveAddresses = options.resolveAddresses ?? (hostname => lookup(hostname, { all: true, verbatim: true }));
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.resolveAddresses = options.resolveAddresses ?? (hostname => lookup(hostname, { all: true, verbatim: true }));
     this.now = options.now ?? (() => new Date());
     this.timeoutMs = options.timeoutMs ?? 5000;
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 250 || this.timeoutMs > 30000) {
