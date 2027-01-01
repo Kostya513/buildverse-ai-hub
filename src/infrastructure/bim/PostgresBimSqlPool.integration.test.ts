@@ -1051,12 +1051,21 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       providerOccurredAt:now.toISOString(),validUntil:new Date(now.getTime()+86400000).toISOString(),
     };
     await expect(repository.receive(providerEvent)).resolves.toMatchObject({replayed:false});
-    const reconciled=await repository.reconcile({
+    const reconcileInput={
       eventRecordId:providerEvent.eventRecordId,providerId:providerEvent.providerId,
       providerIdentity:providerEvent.providerIdentity,verificationId:`verified-buyer-${suffix}`,
       processedAt:new Date(now.getTime()+2000).toISOString(),
+    };
+    const concurrentReconciliations=await Promise.all([
+      repository.reconcile(reconcileInput),repository.reconcile(reconcileInput),
+    ]);
+    expect(concurrentReconciliations).toEqual(expect.arrayContaining([
+      {status:"processed",verificationId:`verified-buyer-${suffix}`,replayed:false},
+      {status:"processed",verificationId:`verified-buyer-${suffix}`,replayed:true},
+    ]));
+    expect(await repository.reconcile(reconcileInput)).toEqual({
+      status:"processed",verificationId:`verified-buyer-${suffix}`,replayed:true,
     });
-    expect(reconciled).toEqual({status:"processed",verificationId:`verified-buyer-${suffix}`,replayed:false});
     const durableResult=await pool!.query<{state:string;verification_id:string}>(
       "SELECT state,verification_id FROM buildverse_buyer_legal_verification_attempts WHERE attempt_id=$1",[attemptId],
     );
