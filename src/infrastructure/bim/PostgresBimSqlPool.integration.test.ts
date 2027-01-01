@@ -1051,6 +1051,12 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
       providerOccurredAt:now.toISOString(),validUntil:new Date(now.getTime()+86400000).toISOString(),
     };
     await expect(repository.receive(providerEvent)).resolves.toMatchObject({replayed:false});
+    const queueLeaseAt=now.getTime()+1500;
+    const queueLease=await repository.claimDue({
+      now:new Date(queueLeaseAt).toISOString(),leaseToken:`worker-crash-lease-${suffix}`,
+      leaseExpiresAt:new Date(queueLeaseAt+5000).toISOString(),
+    });
+    expect(queueLease).toMatchObject({eventRecordId:providerEvent.eventRecordId,eventState:"received"});
     const reconcileInput={
       eventRecordId:providerEvent.eventRecordId,providerId:providerEvent.providerId,
       providerIdentity:providerEvent.providerIdentity,verificationId:`verified-buyer-${suffix}`,
@@ -1066,6 +1072,19 @@ describe.skipIf(!enabled)("PostgresBimSqlPool live PostgreSQL integration", () =
     expect(await repository.reconcile(reconcileInput)).toEqual({
       status:"processed",verificationId:`verified-buyer-${suffix}`,replayed:true,
     });
+    // Simulate process death after the reconciliation transaction committed but
+    // before the worker could acknowledge the queue lease.
+    const recovered=await repository.claimDue({
+      now:new Date(queueLeaseAt+5001).toISOString(),leaseToken:`worker-recovery-lease-${suffix}`,
+      leaseExpiresAt:new Date(queueLeaseAt+65001).toISOString(),
+    });
+    expect(recovered).toMatchObject({
+      eventRecordId:providerEvent.eventRecordId,eventState:"processed",attemptCount:2,
+    });
+    await expect(repository.finish({
+      eventRecordId:providerEvent.eventRecordId,leaseToken:recovered!.leaseToken,
+      state:"completed",now:new Date(queueLeaseAt+5002).toISOString(),
+    })).resolves.toBe(true);
     const durableResult=await pool!.query<{state:string;verification_id:string}>(
       "SELECT state,verification_id FROM buildverse_buyer_legal_verification_attempts WHERE attempt_id=$1",[attemptId],
     );
