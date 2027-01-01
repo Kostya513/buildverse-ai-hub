@@ -386,6 +386,8 @@ export class PostgresBuyerLegalProfileRepository implements BuyerLegalProfileRep
        FROM candidate c,buildverse_buyer_verification_provider_events e
        WHERE j.event_record_id=c.event_record_id AND e.event_record_id=j.event_record_id
        AND e.state IN ('received','processed','quarantined')
+       AND ((j.state='pending' AND j.available_at <= $1)
+         OR (j.state='leased' AND j.lease_expires_at <= $1))
        RETURNING j.event_record_id,j.attempt_count,e.provider_id,e.provider_identity,e.state AS event_state`,
        [now.toISOString(),input.leaseToken,expires.toISOString()]);
       await client.query("COMMIT");const row=claimed.rows[0];

@@ -104,7 +104,7 @@ describe("MarketplaceContent", () => {
     const product = { id: "p-3", manufacturer: "Producer", name: "Concrete C30/37", category: "concrete",
       technicalAttributes: { strengthClass: "C30/37" }, declaredUnit: "m3", certificates: [] };
     const offer = { id: "o-3", supplierId: "s-3", productId: "p-3", sourceType: "supplier_feed",
-      sourceReference: "feed-3", observedAt: "2026-12-20T10:00:00.000Z", validUntil: "2027-01-01T00:00:00.000Z",
+      sourceReference: "feed-3", observedAt: "2026-12-20T10:00:00.000Z", validUntil: "2027-01-10T00:00:00.000Z",
       priceMinor: 12500, currency: "EUR", unit: "m3", taxRatePercent: 19, taxIncluded: true,
       availability: "in_stock", leadTimeDays: 2, deliveryRegion: "DE-HE", verificationStatus: "transaction_verified" };
     const supplier = { id: "s-3", legalName: "Bau GmbH", displayName: "Bau GmbH", countryCode: "DE", verificationStatus: "verified" };
