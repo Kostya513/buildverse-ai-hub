@@ -1,4 +1,4 @@
-import type { BimSqlPool } from "@/infrastructure/bim/PostgresBimRevisionRepository";
+import type { BimSqlPool, BimSqlQueryResult } from "@/infrastructure/bim/PostgresBimRevisionRepository";
 
 export interface BuyerVerificationReconciliationQueueHealth {
   pending: number;
@@ -36,7 +36,7 @@ export const readBuyerVerificationReconciliationQueueHealth = async (
 ): Promise<BuyerVerificationReconciliationQueueHealth> => {
   if (!Number.isFinite(now.getTime())) throw new Error("Buyer verification queue health clock is invalid");
   const client = await pool.connect();
-  let result;
+  let result: BimSqlQueryResult<QueueHealthRow>;
   try {
     result = await client.query<QueueHealthRow>(
     `SELECT
@@ -55,11 +55,14 @@ export const readBuyerVerificationReconciliationQueueHealth = async (
   }
   const row = result.rows[0];
   if (!row) throw new Error("Buyer verification queue health query returned no aggregate row");
-  const oldest = row.oldest_pending_at == null ? null
-    : row.oldest_pending_at instanceof Date ? row.oldest_pending_at.toISOString()
-    : new Date(String(row.oldest_pending_at)).toISOString();
-  if (oldest !== null && !Number.isFinite(new Date(oldest).getTime())) {
-    throw new Error("Buyer verification queue health returned an invalid oldest pending timestamp");
+  let oldest: string | null = null;
+  if (row.oldest_pending_at != null) {
+    const oldestDate = row.oldest_pending_at instanceof Date
+      ? row.oldest_pending_at : new Date(String(row.oldest_pending_at));
+    if (!Number.isFinite(oldestDate.getTime())) {
+      throw new Error("Buyer verification queue health returned an invalid oldest pending timestamp");
+    }
+    oldest = oldestDate.toISOString();
   }
   return {
     pending: count(row.pending, "pending count"),
