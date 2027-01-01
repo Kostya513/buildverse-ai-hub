@@ -63,11 +63,13 @@ export class BuildverseHttpsAlertChannel implements BuyerVerificationAlertChanne
     const signature = createHmac("sha256", this.options.secret)
       .update(timestamp + "." + body, "utf8").digest("hex");
     let response: Response;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       response = await this.fetchImpl(this.endpoint, {
         method: "POST",
         redirect: "error",
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: controller.signal,
         headers: {
           "content-type": "application/json",
           "x-buildverse-timestamp": timestamp,
@@ -78,12 +80,22 @@ export class BuildverseHttpsAlertChannel implements BuyerVerificationAlertChanne
       });
     } catch {
       return { status: "unknown", errorCode: "alert_webhook_delivery_unknown" };
+    } finally {
+      clearTimeout(timeout);
     }
-    let responseBody: string;
     try {
-      responseBody = await response.text();
-      if (Buffer.byteLength(responseBody, "utf8") > MAX_RESPONSE_BYTES) {
-        return { status: "unknown", errorCode: "alert_webhook_response_too_large" };
+      if (response.body) {
+        const reader = response.body.getReader();
+        let receivedBytes = 0;
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          receivedBytes += chunk.value.byteLength;
+          if (receivedBytes > MAX_RESPONSE_BYTES) {
+            await reader.cancel();
+            return { status: "unknown", errorCode: "alert_webhook_response_too_large" };
+          }
+        }
       }
     } catch {
       return { status: "unknown", errorCode: "alert_webhook_response_unreadable" };
