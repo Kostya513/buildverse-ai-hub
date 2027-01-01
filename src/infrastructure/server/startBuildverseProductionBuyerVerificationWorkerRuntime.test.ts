@@ -80,7 +80,7 @@ describe("buyer verification worker runtime configuration", () => {
       BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ENDPOINT: "https://alerts.example.net/buildverse",
       BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_ALLOWED_HOSTNAME: "alerts.example.net",
       BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_SECRET: "s".repeat(40),
-      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_TIMEOUT_MS: "100",
+      BUILDVERSE_BUYER_VERIFICATION_ALERT_WEBHOOK_TIMEOUT_MS: "0",
     })).toThrow("must be a positive integer");
   });
 
