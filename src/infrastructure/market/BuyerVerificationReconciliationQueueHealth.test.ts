@@ -24,6 +24,34 @@ describe("readBuyerVerificationReconciliationQueueHealth", () => {
     expect(query.mock.calls[0][0]).not.toMatch(/UPDATE|DELETE|INSERT/i);
   });
 
+  it("releases the database client when the health query fails", async () => {
+    const query = vi.fn(async () => { throw new Error("database unavailable"); });
+    const release = vi.fn();
+    const pool = { connect: vi.fn(async () => ({ query, release })) } as unknown as BimSqlPool;
+    await expect(readBuyerVerificationReconciliationQueueHealth(pool)).rejects.toThrow("database unavailable");
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("rejects missing aggregate rows and invalid oldest-pending timestamps", async () => {
+    const release = vi.fn();
+    const missingRowPool = {
+      connect: vi.fn(async () => ({ query: vi.fn(async () => ({ rows: [], rowCount: 0 })), release })),
+    } as unknown as BimSqlPool;
+    await expect(readBuyerVerificationReconciliationQueueHealth(missingRowPool)).rejects.toThrow("returned no aggregate row");
+    expect(release).toHaveBeenCalledOnce();
+
+    const invalidTimestampPool = {
+      connect: vi.fn(async () => ({
+        query: vi.fn(async () => ({ rows: [{
+          pending: "1", leased: "0", expired_leases: "0", quarantined: "0",
+          completed: "0", retrying: "0", oldest_pending_at: "not-a-date",
+        }], rowCount: 1 })),
+        release: vi.fn(),
+      })),
+    } as unknown as BimSqlPool;
+    await expect(readBuyerVerificationReconciliationQueueHealth(invalidTimestampPool)).rejects.toThrow("invalid oldest pending timestamp");
+  });
+
   it("rejects invalid counts and invalid clocks", async () => {
     const query = vi.fn(async () => ({ rows: [{
       pending: "-1", leased: "0", expired_leases: "0", quarantined: "0",
