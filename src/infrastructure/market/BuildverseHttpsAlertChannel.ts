@@ -20,7 +20,7 @@ const MAX_PAYLOAD_BYTES = 16384;
 
 const ipv4ToBigInt = (address: string): bigint | null => {
   const parts = address.split(".");
-  if (parts.length !== 4 || parts.some(part => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return null;
+  if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return null;
   return parts.reduce((value, part) => (value << 8n) | BigInt(Number(part)), 0n);
 };
 
