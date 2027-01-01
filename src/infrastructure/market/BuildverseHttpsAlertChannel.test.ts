@@ -46,6 +46,46 @@ describe("BuildverseHttpsAlertChannel", () => {
     }
   });
 
+  it("rejects special-purpose IPv4 and non-global or reserved IPv6 DNS answers", async () => {
+    const blocked = [
+      { address: "192.0.2.10", family: 4 },
+      { address: "192.88.99.1", family: 4 },
+      { address: "198.51.100.8", family: 4 },
+      { address: "203.0.113.9", family: 4 },
+      { address: "224.0.0.1", family: 4 },
+      { address: "2001:db8::1", family: 6 },
+      { address: "2001:1::1", family: 6 },
+      { address: "2002:c000:0201::1", family: 6 },
+      { address: "3fff::1", family: 6 },
+      { address: "fc00::1", family: 6 },
+      { address: "fe80::1", family: 6 },
+      { address: "::1", family: 6 },
+    ];
+    for (const address of blocked) {
+      const requestImpl = vi.fn(async () => delivered);
+      const channel = new BuildverseHttpsAlertChannel({
+        endpoint: "https://alerts.example.net/hook", allowedHostname: "alerts.example.net", secret,
+        requestImpl, resolveAddresses: async () => [address],
+      });
+      await expect(channel.deliver(input)).resolves.toMatchObject({
+        status: "permanent_failure", errorCode: "alert_webhook_destination_not_public",
+      });
+      expect(requestImpl).not.toHaveBeenCalled();
+    }
+  });
+
+  it("accepts globally routable IPv4 and IPv6 DNS answers", async () => {
+    for (const address of [{ address: "93.184.216.34", family: 4 }, { address: "2606:4700:4700::1111", family: 6 }]) {
+      const requestImpl = vi.fn(async () => delivered);
+      const channel = new BuildverseHttpsAlertChannel({
+        endpoint: "https://alerts.example.net/hook", allowedHostname: "alerts.example.net", secret,
+        requestImpl, resolveAddresses: async () => [address],
+      });
+      await expect(channel.deliver(input)).resolves.toMatchObject({ status: "delivered" });
+      expect(requestImpl).toHaveBeenCalledOnce();
+    }
+  });
+
   it("classifies DNS resolution failures as retryable because no request was sent", async () => {
     const channel = new BuildverseHttpsAlertChannel({ endpoint: "https://alerts.example.net/hook", allowedHostname: "alerts.example.net", secret, resolveAddresses: async () => { throw new Error("DNS unavailable"); } });
     await expect(channel.deliver(input)).resolves.toMatchObject({ status: "retryable_failure", errorCode: "alert_webhook_dns_resolution_failed" });

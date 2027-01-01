@@ -18,25 +18,62 @@ export interface BuildverseHttpsAlertChannelOptions {
 const MAX_RESPONSE_BYTES = 8192;
 const MAX_PAYLOAD_BYTES = 16384;
 
+const ipv4ToBigInt = (address: string): bigint | null => {
+  const parts = address.split(".");
+  if (parts.length !== 4 || parts.some(part => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) return null;
+  return parts.reduce((value, part) => (value << 8n) | BigInt(Number(part)), 0n);
+};
+
+const ipv6ToBigInt = (address: string): bigint | null => {
+  let value = address.toLowerCase();
+  if (value.includes(".")) {
+    const separator = value.lastIndexOf(":");
+    const ipv4 = ipv4ToBigInt(value.slice(separator + 1));
+    if (ipv4 === null) return null;
+    value = value.slice(0, separator) + ":" + ((ipv4 >> 16n).toString(16)) + ":" + ((ipv4 & 0xffffn).toString(16));
+  }
+  if ((value.match(/::/g) ?? []).length > 1) return null;
+  const compressed = value.includes("::");
+  const halves = value.split("::");
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = compressed && halves[1] ? halves[1].split(":") : [];
+  if (!compressed && left.length !== 8) return null;
+  const missing = 8 - left.length - right.length;
+  if (compressed && missing < 1) return null;
+  const groups = [...left, ...Array(compressed ? missing : 0).fill("0"), ...right];
+  if (groups.length !== 8 || groups.some(group => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+  return groups.reduce((result, group) => (result << 16n) | BigInt("0x" + group), 0n);
+};
+
+const inCidr = (value: bigint, network: bigint, prefix: number, bits: number): boolean => {
+  const shift = BigInt(bits - prefix);
+  return (value >> shift) === (network >> shift);
+};
+
+const ipv4BlockedCidrs: ReadonlyArray<readonly [string, number]> = [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
+  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24],
+  ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24],
+  ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
+].map(([network, prefix]) => [network as string, prefix as number] as const);
+
+const ipv6BlockedCidrs: ReadonlyArray<readonly [bigint, number]> = [
+  ["2001::", 23], ["2001:db8::", 32], ["2002::", 16], ["3fff::", 20],
+].map(([network, prefix]) => [ipv6ToBigInt(network as string)!, prefix as number] as const);
+
 const isPublicAddress = (address: string): boolean => {
   const family = isIP(address);
   if (family === 4) {
-    const [a, b, c] = address.split(".").map(Number);
-    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
-    if (a === 100 && b >= 64 && b <= 127) return false;
-    if (a === 169 && b === 254) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && (b === 0 || b === 88 || b === 168)) return false;
-    if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
-    if (a === 203 && b === 0) return false;
-    if (a === 255 && b === 255 && c === 255) return false;
-    return true;
+    const value = ipv4ToBigInt(address);
+    return value !== null && !ipv4BlockedCidrs.some(([network, prefix]) => {
+      const parsed = ipv4ToBigInt(network);
+      return parsed !== null && inCidr(value, parsed, prefix, 32);
+    });
   }
   if (family === 6) {
-    const normalized = address.toLowerCase();
-    if (!normalized.startsWith("2") && !normalized.startsWith("3")) return false;
-    if (normalized.startsWith("2001:db8:") || normalized.startsWith("2001:0db8:") || normalized.startsWith("::ffff:")) return false;
-    return true;
+    const value = ipv6ToBigInt(address);
+    if (value === null || !inCidr(value, ipv6ToBigInt("2000::")!, 3, 128)) return false;
+    return !ipv6BlockedCidrs.some(([network, prefix]) => inCidr(value, network, prefix, 128));
   }
   return false;
 };
