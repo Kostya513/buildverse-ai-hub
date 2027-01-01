@@ -14,7 +14,7 @@ const job = (overrides: Partial<BuyerVerificationReconciliationJob> = {}): Buyer
   ...overrides,
 });
 const queue = (): BuyerVerificationReconciliationQueue => ({
-  claimDue: vi.fn(async () => null),
+  claimDue: vi.fn(async (): Promise<BuyerVerificationReconciliationJob | null> => null),
   reschedule: vi.fn(async () => true),
   finish: vi.fn(async () => true),
 });
