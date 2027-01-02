@@ -5,15 +5,14 @@
 @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&display=swap');
 
 /* ═══════════════════════════════════════════
-   BUILDVERSE — PREMIUM VISUAL SYSTEM
-   Тёмный архитектурный минимализм.
-   Глубокий графит, ювелирная точность, один акцент.
-   Продукт dark-only: светлая тема не поддерживается.
+   BUILDVERSE — PREMIUM LUXURY VISUAL SYSTEM
+   Конституция: docs/DESIGN_SYSTEM.md
+   Dark-only. Один акцент. Ювелирная точность.
    ═══════════════════════════════════════════ */
 
 @layer base {
   :root {
-    /* ── База: глубокий графит с холодным подтоном ── */
+    /* ── База ── */
     --background: 210 45% 8%;
     --foreground: 210 30% 96%;
 
@@ -23,7 +22,6 @@
     --popover: 210 40% 9%;
     --popover-foreground: 210 30% 96%;
 
-    /* ── Акцент: бирюзово-ледяной, точечно ── */
     --primary: 168 70% 48%;
     --primary-foreground: 210 30% 96%;
 
@@ -45,7 +43,26 @@
 
     --radius: 0.75rem;
 
-    /* ── Сайдбар ── */
+    /* ── Surface hierarchy ── */
+    --surface-1: 210 42% 10%;
+    --surface-2: 210 40% 12%;
+    --surface-3: 210 38% 15%;
+
+    /* ── Text hierarchy ── */
+    --text-1: 210 30% 96%;
+    --text-2: 210 18% 72%;
+    --text-3: 210 12% 52%;
+
+    /* ── Borders ── */
+    --border-subtle: 210 25% 18%;
+    --border-strong: 210 22% 28%;
+
+    /* ── Semantic states ── */
+    --success: 152 60% 42%;
+    --warning: 38 92% 50%;
+    --info: 200 80% 52%;
+
+    /* ── Sidebar ── */
     --sidebar-background: 210 50% 6%;
     --sidebar-foreground: 210 30% 96%;
     --sidebar-primary: 168 70% 48%;
@@ -55,7 +72,7 @@
     --sidebar-border: 210 25% 16%;
     --sidebar-ring: 168 70% 48%;
 
-    /* ── Glassmorphism: три уровня размытия ── */
+    /* ── Glass ── */
     --glass-bg: 210 40% 96%;
     --glass-border: 0 0% 100%;
     --glass-blur-sm: 12px;
@@ -63,18 +80,42 @@
     --glass-blur-lg: 24px;
     --glow: 168 70% 48%;
 
-    /* ── Панели лаунчера и сайдбара ── */
+    /* ── Panels / overlay ── */
     --panel-bg: 210 50% 6%;
     --panel-border: 168 70% 48%;
     --panel-shadow: 210 50% 4%;
-
-    /* ── Оверлеи ── */
     --overlay-bg: 210 50% 5%;
 
-    /* ── Типографика ── */
+    /* ── Type ── */
     --font-sans: 'Manrope', system-ui, sans-serif;
     --tracking-display: 0.02em;
     --tracking-label: 0.12em;
+    --text-display: 1.75rem;
+    --text-title: 1.125rem;
+    --text-body: 0.875rem;
+    --text-meta: 0.75rem;
+    --text-label: 0.625rem;
+
+    /* ── Spacing scale ── */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --space-7: 3rem;
+
+    /* ── Radius scale ── */
+    --radius-sm: 0.375rem;
+    --radius-md: 0.5rem;
+    --radius-lg: 0.75rem;
+    --radius-xl: 1rem;
+
+    /* ── Motion ── */
+    --duration-fast: 180ms;
+    --duration-base: 300ms;
+    --duration-slow: 420ms;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   * {
@@ -102,13 +143,12 @@
   }
 
   .label-caps {
-    font-size: 10px;
+    font-size: var(--text-label);
     font-weight: 500;
     text-transform: uppercase;
     letter-spacing: var(--tracking-label);
   }
 
-  /* Кастомный скроллбар в цвет акцента */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -123,10 +163,34 @@
   ::-webkit-scrollbar-thumb:hover {
     background: hsla(var(--primary) / 0.55);
   }
+
+  :focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 1px hsla(var(--ring) / 0.55);
+  }
 }
 
 @layer components {
-  /* ── Базовое стекло ── */
+  /* ── Surfaces ── */
+  .surface-1 {
+    background: hsl(var(--surface-1));
+    border: 1px solid hsla(var(--border-subtle) / 0.9);
+  }
+  .surface-2 {
+    background: hsl(var(--surface-2));
+    border: 1px solid hsla(var(--border-subtle) / 0.95);
+  }
+  .surface-3 {
+    background: hsl(var(--surface-3));
+    border: 1px solid hsla(var(--border-strong) / 0.7);
+  }
+
+  /* ── Text helpers ── */
+  .text-1 { color: hsl(var(--text-1)); }
+  .text-2 { color: hsl(var(--text-2)); }
+  .text-3 { color: hsl(var(--text-3)); }
+
+  /* ── Glass ── */
   .glass-card {
     background: hsla(var(--glass-bg) / 0.08);
     backdrop-filter: blur(var(--glass-blur-sm));
@@ -137,7 +201,10 @@
   }
 
   .glass-card-hover {
-    @apply glass-card transition-all duration-300 ease-out;
+    @apply glass-card;
+    transition: transform var(--duration-base) var(--ease-out),
+                box-shadow var(--duration-base) var(--ease-out),
+                border-color var(--duration-base) var(--ease-out);
   }
 
   .glass-card-hover:hover {
@@ -148,7 +215,6 @@
     border-color: hsla(var(--glow) / 0.3);
   }
 
-  /* ── Глубокое стекло для крупных панелей ── */
   .glass-panel {
     background: hsla(var(--panel-bg) / 0.88);
     backdrop-filter: blur(var(--glass-blur-md));
@@ -169,16 +235,17 @@
     box-shadow: -2px 0 8px hsla(var(--glow) / 0.06);
   }
 
-  /* ── Glow ── */
   .glass-glow {
     box-shadow: 0 0 16px hsla(var(--glow) / 0.16),
                 0 0 32px hsla(var(--glow) / 0.05);
   }
 
-  /* ── Премиальная кнопка ── */
+  /* ── Controls ── */
   .btn-premium {
-    @apply rounded-lg border border-primary/30 bg-primary/15 text-primary
-           transition-all duration-300 ease-out;
+    @apply rounded-lg border border-primary/30 bg-primary/15 text-primary;
+    transition: background-color var(--duration-base) var(--ease-out),
+                border-color var(--duration-base) var(--ease-out),
+                box-shadow var(--duration-base) var(--ease-out);
   }
 
   .btn-premium:hover {
@@ -186,14 +253,25 @@
     box-shadow: 0 0 20px hsla(var(--glow) / 0.2);
   }
 
-  /* ── Поле ввода: акцентная линия вместо рамки ── */
-  .input-premium {
-    @apply bg-transparent border-0 border-b border-white/10 rounded-none
-           focus-visible:ring-0 focus-visible:border-primary/60
-           transition-colors duration-300;
+  .btn-premium:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none;
   }
 
-  /* ── Скроллбар скрытый ── */
+  .input-premium {
+    @apply bg-transparent border-0 border-b border-white/10 rounded-none
+           focus-visible:ring-0 focus-visible:border-primary/60;
+    transition: border-color var(--duration-base) var(--ease-out);
+  }
+
+  /* ── Overlay / scroll ── */
+  .overlay-premium {
+    background: hsla(var(--overlay-bg) / 0.78);
+    backdrop-filter: blur(var(--glass-blur-sm));
+    -webkit-backdrop-filter: blur(var(--glass-blur-sm));
+  }
+
   .scrollbar-none {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -202,14 +280,7 @@
     display: none;
   }
 
-  /* ── Оверлей ── */
-  .overlay-premium {
-    background: hsla(var(--overlay-bg) / 0.78);
-    backdrop-filter: blur(var(--glass-blur-sm));
-    -webkit-backdrop-filter: blur(var(--glass-blur-sm));
-  }
-
-  /* ── Layout-оболочки чата (вместо инлайн-высот) ── */
+  /* ── Layout shells ── */
   .chat-shell {
     display: flex;
     flex-direction: column;
@@ -225,10 +296,92 @@
 
   .viewer-shell {
     position: relative;
-    border-radius: 1rem;
+    border-radius: var(--radius-xl);
     overflow: hidden;
     aspect-ratio: 1 / 1;
     max-height: calc(100vh - 260px);
     width: 100%;
+  }
+
+  .page-shell {
+    @apply w-full max-w-6xl mx-auto px-4 md:px-6 py-4 md:py-6 space-y-4;
+  }
+
+  .section-header {
+    @apply flex flex-wrap items-start justify-between gap-3;
+  }
+
+  .toolbar-premium {
+    @apply flex flex-wrap items-center gap-2 rounded-xl px-3 py-2;
+    background: hsla(var(--surface-1) / 0.9);
+    border: 1px solid hsla(var(--border-subtle) / 0.9);
+  }
+
+  .workbench-bar {
+    @apply flex flex-wrap items-center justify-between gap-3 rounded-xl p-3;
+    background: hsla(var(--surface-1) / 0.92);
+    border: 1px solid hsla(var(--border-subtle) / 0.95);
+    box-shadow: inset 0 1px 0 hsla(var(--glass-border) / 0.06);
+  }
+
+  /* ── Status ── */
+  .status-success {
+    @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px];
+    color: hsl(var(--success));
+    background: hsla(var(--success) / 0.12);
+    border: 1px solid hsla(var(--success) / 0.28);
+  }
+  .status-warning {
+    @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px];
+    color: hsl(var(--warning));
+    background: hsla(var(--warning) / 0.12);
+    border: 1px solid hsla(var(--warning) / 0.28);
+  }
+  .status-error {
+    @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px];
+    color: hsl(var(--destructive));
+    background: hsla(var(--destructive) / 0.12);
+    border: 1px solid hsla(var(--destructive) / 0.28);
+  }
+  .status-info {
+    @apply inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px];
+    color: hsl(var(--info));
+    background: hsla(var(--info) / 0.12);
+    border: 1px solid hsla(var(--info) / 0.28);
+  }
+
+  /* ── Empty / skeleton ── */
+  .empty-state {
+    @apply flex flex-col items-center justify-center text-center gap-3 rounded-xl p-8;
+    background: hsla(var(--surface-1) / 0.7);
+    border: 1px dashed hsla(var(--border-strong) / 0.55);
+  }
+
+  .skeleton-premium {
+    @apply rounded-md animate-pulse;
+    background: linear-gradient(
+      90deg,
+      hsla(var(--surface-2) / 0.7) 0%,
+      hsla(var(--surface-3) / 0.9) 50%,
+      hsla(var(--surface-2) / 0.7) 100%
+    );
+    background-size: 200% 100%;
+  }
+
+  /* ── Mobile glass: denser, less blur ── */
+  @media (max-width: 1023px) {
+    .glass-card,
+    .glass-panel,
+    .glass-panel-left,
+    .glass-panel-right {
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .glass-card {
+      background: hsla(var(--glass-bg) / 0.12);
+    }
+    .glass-panel {
+      background: hsla(var(--panel-bg) / 0.94);
+    }
   }
 }
