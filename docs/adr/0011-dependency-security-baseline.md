@@ -1,6 +1,6 @@
 # ADR 0011: Dependency security baseline
 
-- Status: Accepted for implementation after isolated CI validation
+- Status: Implemented on the working branch; post-commit CI verification running
 - Date: 2027-01-02
 
 ## Context
