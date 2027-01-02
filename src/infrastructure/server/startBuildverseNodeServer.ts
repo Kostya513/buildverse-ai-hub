@@ -53,13 +53,14 @@ export const startBuildverseNodeServer = async (options: BuildverseNodeRuntimeOp
   const port = options.port ?? 3000; const host = options.host ?? "127.0.0.1"; const maxBytes = options.maxRequestBytes ?? DEFAULT_MAX_REQUEST_BYTES;
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid BUILDVERSE HTTP port");
   if (!Number.isInteger(maxBytes) || maxBytes < 1024 || maxBytes > 512 * 1024 * 1024) throw new Error("Invalid BUILDVERSE HTTP request size limit");
+  const log = options.log ?? ((event: BuildverseHttpLogEvent) => console.info(JSON.stringify(event)));
   const server = createServer(async (incoming, outgoing) => {
     const requestId = randomUUID();
     const startedAt = performance.now();
     const method = incoming.method ?? "UNKNOWN";
     const path = (incoming.url ?? "/").split("?")[0] || "/";
     const emitLog = (status: number, outcome: BuildverseHttpLogEvent["outcome"]): void => {
-      try { options.log?.({ requestId, method, path, status, durationMs: Math.max(0, Math.round(performance.now() - startedAt)), outcome }); } catch { /* telemetry must not break request handling */ }
+      try { log({ requestId, method, path, status, durationMs: Math.max(0, Math.round(performance.now() - startedAt)), outcome }); } catch { /* telemetry must not break request handling */ }
     };
     let request: Request;
     try {
