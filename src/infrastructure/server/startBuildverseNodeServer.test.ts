@@ -22,6 +22,26 @@ describe("BUILDVERSE Node HTTP runtime", () => {
     const response = await fetch("http://127.0.0.1:" + running.address.port + "/api/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body });
     expect(response.status).toBe(201); await expect(response.text()).resolves.toBe(body);
   });
+  it("assigns a server-owned correlation ID and emits a privacy-safe structured request event", async () => {
+    const events: Array<{ requestId: string; method: string; path: string; status: number; durationMs: number; outcome: string }> = [];
+    running = await startBuildverseNodeServer({
+      host: "127.0.0.1",
+      port: 0,
+      log: (event) => { events.push(event); },
+      handler: async (request) => new Response(JSON.stringify({ requestId: request.headers.get("x-buildverse-request-id") })),
+    });
+    const response = await fetch("http://127.0.0.1:" + running.address.port + "/api/v1/projects?token=must-not-be-logged", {
+      headers: { "x-buildverse-request-id": "caller-controlled", "x-request-id": "caller-controlled" },
+    });
+    const body = await response.json() as { requestId: string };
+    expect(response.headers.get("x-request-id")).toBe(body.requestId);
+    expect(body.requestId).not.toBe("caller-controlled");
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ requestId: body.requestId, method: "GET", path: "/api/v1/projects", status: 200, outcome: "success" });
+    expect(events[0].durationMs).toBeGreaterThanOrEqual(0);
+    expect(JSON.stringify(events[0])).not.toContain("must-not-be-logged");
+  });
+
   it("returns a server error when an API handler fails without exposing the exception", async () => {
     running = await startBuildverseNodeServer({
       host: "127.0.0.1",
