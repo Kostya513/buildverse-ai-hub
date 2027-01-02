@@ -166,6 +166,25 @@ jobs:
             echo "npm audit fix produced no package-lock changes."
           fi
 
+      - name: Trial targeted glob and minimatch remediation (ephemeral)
+        run: |
+          npm update sucrase --package-lock-only --no-save --ignore-scripts --no-audit
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.overrides = { ...(pkg.overrides ?? {}), "@typescript-eslint/typescript-estree": { ...(pkg.overrides?.["@typescript-eslint/typescript-estree"] ?? {}), "minimatch": "11.0.8" } };
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\\n");
+          '
+          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+            for (const name of ["sucrase", "glob", "minimatch", "@typescript-eslint/typescript-estree"]) {
+              const found = Object.entries(lock.packages ?? {}).filter(([path]) => path === "node_modules/" + name || path.endsWith("/node_modules/" + name)).map(([path, value]) => ({ path, version: value.version }));
+              console.log(JSON.stringify({ name, found }));
+            }
+          '
+
       - name: Reinstall candidate lockfile from clean state
         run: npm ci --no-fund --no-progress
 
