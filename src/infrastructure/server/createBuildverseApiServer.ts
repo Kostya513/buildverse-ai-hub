@@ -118,7 +118,11 @@ export const createBuildverseApiServer = (options: CreateBuildverseApiServerOpti
     deliveryRoutes, dispatches: procurementDispatches, dispatchResolution: procurementDispatchResolution, supplierQuotes, purchaseOrders, purchaseOrderDispatches,
   });
   return {
-    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, commercialContracts: commercialContractsHandler, buyerLegalProfiles: buyerLegalProfilesHandler, buyerVerificationWebhook: buyerVerificationWebhookHandler, stroymax: stroymaxHandler }),
+    handleRequest: createBuildverseApiRequestHandler({ auth, bim: bim.handleRequest, memberships: membershipHandler, projects: projectHandler, market: marketHandler, marketDecisions: marketDecisionsHandler, commercialContracts: commercialContractsHandler, buyerLegalProfiles: buyerLegalProfilesHandler, buyerVerificationWebhook: buyerVerificationWebhookHandler, stroymax: stroymaxHandler, readiness: async () => {
+      const client = await options.pool.connect();
+      try { await client.query("SELECT 1"); return true; }
+      finally { client.release(); }
+    } }),
     revisions: bim.revisions, sessions, credentials, rateLimiter, accessControl, memberships, projects, market,
     bimProductAssignments, productCatalogueSnapshots, procurementRequests, deliveryRoutes, procurementDispatches, procurementDispatchWorker, procurementDispatchResolution, supplierQuotes, purchaseOrders, commercialContracts, purchaseOrderDispatches, supplierOnboarding, supplierCatalogue, supplierOffers, supplierLegalVerification, supplierRepresentativeAuthority, buyerLegalProfiles,
   };

@@ -99,4 +99,28 @@ describe("createBuildverseApiRequestHandler", () => {
     expect(buyerLegalProfiles).toHaveBeenCalledOnce();
   });
 
+  it("reports liveness without depending on PostgreSQL", async () => {
+    const handler = createBuildverseApiRequestHandler({ auth: async () => new Response("auth"), bim: async () => new Response("bim") });
+    const response = await handler(new Request("https://buildverse.test/health/live"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store, private");
+    await expect(response.json()).resolves.toEqual({ status: "live" });
+  });
+
+  it("reports readiness only when the database probe succeeds", async () => {
+    const ready = vi.fn(async () => true);
+    const handler = createBuildverseApiRequestHandler({ auth: async () => new Response("auth"), bim: async () => new Response("bim"), readiness: ready });
+    const response = await handler(new Request("https://buildverse.test/health/ready"));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ status: "ready" });
+    expect(ready).toHaveBeenCalledOnce();
+  });
+
+  it("fails readiness closed when PostgreSQL is unavailable or not configured", async () => {
+    const handler = createBuildverseApiRequestHandler({ auth: async () => new Response("auth"), bim: async () => new Response("bim"), readiness: async () => { throw new Error("database unavailable"); } });
+    const response = await handler(new Request("https://buildverse.test/health/ready"));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ status: "not_ready" });
+  });
+
 });

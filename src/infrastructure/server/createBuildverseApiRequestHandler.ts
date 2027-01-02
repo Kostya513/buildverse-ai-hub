@@ -14,6 +14,7 @@ export interface BuildverseApiRequestHandlerOptions {
   buyerLegalProfiles?: BuildverseApiRouteHandler;
   buyerVerificationWebhook?: BuildverseApiRouteHandler;
   stroymax?: BuildverseApiRouteHandler;
+  readiness?: () => Promise<boolean>;
 }
 
 /** Single API composition point. No fallback identities or authorization bypasses. */
@@ -21,6 +22,14 @@ export const createBuildverseApiRequestHandler = (
   options: BuildverseApiRequestHandlerOptions,
 ): BuildverseApiRouteHandler => async (request) => {
   const path = new URL(request.url).pathname;
+  if (path === "/health/live") {
+    return new Response(JSON.stringify({ status: "live" }), { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private" } });
+  }
+  if (path === "/health/ready") {
+    let ready = false;
+    try { ready = await options.readiness?.() ?? false; } catch { ready = false; }
+    return new Response(JSON.stringify({ status: ready ? "ready" : "not_ready" }), { status: ready ? 200 : 503, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private" } });
+  }
   if (path === "/api/v1/auth/login" || path === "/api/v1/auth/logout" || path === "/api/v1/auth/session") {
     return options.auth(request);
   }
