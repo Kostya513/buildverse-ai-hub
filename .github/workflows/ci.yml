@@ -168,6 +168,7 @@ jobs:
 
       - name: Trial targeted glob and minimatch remediation (ephemeral)
         run: |
+          echo "Testing Sucrase 3.35.1 and scoped minimatch 11.0.8 override in this runner only."
           npm update sucrase --package-lock-only --no-save --ignore-scripts --no-audit
           node --input-type=commonjs -e '
             const fs = require("node:fs");
