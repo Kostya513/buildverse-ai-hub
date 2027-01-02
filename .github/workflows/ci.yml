@@ -75,6 +75,30 @@ jobs:
             }
           '
 
+      - name: Preview compatible dependency remediations (dry-run only)
+        run: |
+          npm audit fix --dry-run --json > /tmp/buildverse-audit-fix-preview.json || true
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync("/tmp/buildverse-audit-fix-preview.json", "utf8");
+            try {
+              const preview = JSON.parse(raw);
+              const packageNames = (items) => Array.isArray(items)
+                ? items.map((item) => typeof item === "string" ? item : item.name ?? item.package?.name ?? JSON.stringify(item))
+                : null;
+              console.log("npm audit fix dry-run preview:", JSON.stringify({
+                added: packageNames(preview.added),
+                removed: packageNames(preview.removed),
+                changed: packageNames(preview.changed),
+                audited: preview.audited ?? null,
+                vulnerabilities: preview.audit?.metadata?.vulnerabilities ?? null,
+                error: preview.error?.summary ?? null
+              }));
+            } catch (error) {
+              console.log("npm audit fix dry-run returned non-JSON output:", raw.slice(0, 4000));
+            }
+          '
+
       - name: TypeScript project checks
         run: npx tsc -b
 
