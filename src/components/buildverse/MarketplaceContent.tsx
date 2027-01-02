@@ -1,54 +1,53 @@
 import { ShoppingCart, Package } from "lucide-react";
+import PageHeader from "@/components/patterns/PageHeader";
+import StatusBadge from "@/components/patterns/StatusBadge";
 
-/* ═══════════════════════════════════════════
-   MARKETPLACE — EXISTING LEFT-LAUNCHER MINI-APP
-   Live catalogue data must come from the shared market application services.
-   Never render sample products or simulate supplier/order operations here.
-   ═══════════════════════════════════════════ */
+/* Marketplace mini-app: no sample products / simulated orders */
 export const MarketplaceContent = () => (
   <div className="space-y-4 animate-fade-in">
+    <PageHeader
+      eyebrow="Маркетплейс"
+      title="Единый строительный рынок"
+      description="Каталог материалов и услуг должен быть общим для BIM, сметы, проектов и СтройМакса"
+    />
+
     <div className="glass-card rounded-2xl p-5 space-y-3">
       <div className="flex items-center gap-2">
         <ShoppingCart className="w-5 h-5 text-primary" />
-        <h3 className="text-base font-bold text-foreground">Единый строительный рынок BUILDVERSE</h3>
+        <h3 className="text-base font-medium text-1">Требования к предложениям</h3>
       </div>
-      <p className="text-sm text-muted-foreground leading-relaxed">
-        Каталог материалов, изделий, оборудования и услуг должен быть общим для магазина,
-        BIM, сметы, проектов и СтройМакса. В карточке предложения должны подтверждаться
-        поставщик, техническая спецификация, цена, валюта, единица измерения, наличие,
-        регион доставки и время актуальности.
+      <p className="text-sm text-2 leading-relaxed">
+        В карточке предложения подтверждаются поставщик, спецификация, цена, валюта,
+        единица измерения, наличие, регион доставки и время актуальности.
       </p>
     </div>
 
-    <div className="glass-card rounded-2xl p-5 space-y-3 border border-amber-500/20">
-      <div className="flex items-center gap-2">
-        <Package className="w-5 h-5 text-amber-400" />
-        <h4 className="text-sm font-semibold text-foreground">Источник каталога не подключён</h4>
+    <div className="glass-card rounded-2xl p-5 space-y-3 border border-warning/25">
+      <div className="flex items-center gap-2 flex-wrap">
+        <Package className="w-5 h-5 text-primary" />
+        <h4 className="text-sm font-medium text-1">Источник каталога не подключён</h4>
+        <StatusBadge tone="warning">ожидает production feed</StatusBadge>
       </div>
-      <p className="text-xs text-muted-foreground leading-relaxed">
-        Сейчас в репозитории есть доменные модели рынка, проверки предложений и интерфейс
-        репозитория, но нет подключённого production-источника каталога и подтверждённых
-        предложений поставщиков. Поэтому реальные товары, цены и остатки пока не отображаются.
+      <p className="text-xs text-2 leading-relaxed">
+        Есть доменные модели рынка и интерфейсы репозитория, но нет подключённого
+        production-источника каталога. Реальные товары и цены пока не отображаются.
       </p>
-      <p className="text-xs text-muted-foreground leading-relaxed">
-        Демонстрационные позиции, фиктивные цены и имитация оформления заказа отключены:
-        они не должны выглядеть как реальные коммерческие предложения.
+      <p className="text-xs text-3 leading-relaxed">
+        Демо-позиции и имитация заказа отключены — они не должны выглядеть как коммерческие предложения.
       </p>
     </div>
 
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div className="glass-card rounded-xl p-4 space-y-2">
-        <h4 className="text-sm font-semibold text-foreground">Покупателю</h4>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          После подключения проверенного каталога здесь появятся поиск и фильтры,
-          сравнение предложений, подбор под BIM-спецификацию и проектную смету.
+        <h4 className="text-sm font-medium text-1">Покупателю</h4>
+        <p className="text-xs text-2 leading-relaxed">
+          После подключения каталога — поиск, фильтры, сравнение и подбор под BIM-спецификацию.
         </p>
       </div>
       <div className="glass-card rounded-xl p-4 space-y-2">
-        <h4 className="text-sm font-semibold text-foreground">Поставщику</h4>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Публикация товаров и услуг должна проходить через регистрацию поставщика,
-          проверку реквизитов и спецификацию.
+        <h4 className="text-sm font-medium text-1">Поставщику</h4>
+        <p className="text-xs text-2 leading-relaxed">
+          Публикация через регистрацию, проверку реквизитов и спецификацию.
         </p>
       </div>
     </div>
