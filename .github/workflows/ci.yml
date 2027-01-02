@@ -173,7 +173,7 @@ jobs:
             const fs = require("node:fs");
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
             pkg.overrides = { ...(pkg.overrides ?? {}), "@typescript-eslint/typescript-estree": { ...(pkg.overrides?.["@typescript-eslint/typescript-estree"] ?? {}), "minimatch": "11.0.8" } };
-            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\\n");
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
           '
           npm install --package-lock-only --ignore-scripts --no-fund --no-audit
           node --input-type=commonjs -e '
