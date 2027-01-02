@@ -14,13 +14,21 @@ The database role used by the API must be a dedicated least-privilege role. Sche
 
 ## Migrations
 
-Run the ordered SQL migrations as a deployment step using `runPostgresMigrations`. The runner:
+Build the standalone production migration runner as part of the release artifact, then execute it as a controlled, one-off deployment job (not as part of API startup):
+
+```sh
+npm ci
+npm run build:migrations
+NODE_ENV=production BUILDVERSE_DATABASE_URL='[secret from deployment secret manager]' npm run migrate:production
+```
+
+The migration entrypoint loads the checked-in, ordered SQL files from `db/migrations`, requires `NODE_ENV=production`, validates the production PostgreSQL configuration and TLS requirement, runs the checksummed migration runner, and closes its database connection. Run it with a dedicated migration role that has the required DDL privileges; do not use the application runtime role. The runner:
 
 - obtains a PostgreSQL advisory lock so only one deployer migrates at a time;
 - records migration IDs and SHA-256 checksums;
 - applies each migration in a transaction;
 - rejects modified historical migrations and unknown database migrations;
-- never runs automatically during normal API startup.
+- never runs automatically during normal API startup.\n\nThe release operator must verify the target database, backup completion, migration output and application compatibility before promoting the API. Migrations are forward-only; recover with a reviewed forward-fix, not by editing an applied migration or deleting migration history.
 
 Back up the database before schema deployment and verify restore procedures in the target environment. Do not run integration tests against production or shared customer databases.
 
