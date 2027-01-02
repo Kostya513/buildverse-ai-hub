@@ -220,8 +220,8 @@ jobs:
 
       - name: Trial Vite 8, Vitest 4 and jsdom 29 migration (ephemeral)
         run: |
-          echo "Testing Vite 8.4.6, @vitejs/plugin-react-swc 4.3.3, Vitest 4.1.12 and jsdom 29.1.1 in the isolated runner only [dependency-trial]."
-          npm pkg set 'devDependencies.vite=^8.4.6' 'devDependencies.@vitejs/plugin-react-swc=^4.3.3' 'devDependencies.vitest=^4.1.12' 'devDependencies.jsdom=^29.1.1'
+          echo "Testing Vite 7.3.8, @vitejs/plugin-react-swc 4.3.3, Vitest 4.1.12 and jsdom 29.1.1 in the isolated runner only [dependency-trial]."
+          npm pkg set 'devDependencies.vite=^7.3.8' 'devDependencies.@vitejs/plugin-react-swc=^4.3.3' 'devDependencies.vitest=^4.1.12' 'devDependencies.jsdom=^29.1.1'
           npm install --package-lock-only --ignore-scripts --no-fund --no-audit
           npm ci --no-fund --no-progress
           node --input-type=commonjs -e 'for (const n of ["vite","@vitejs/plugin-react-swc","vitest","jsdom"]) console.log(n,require(n+"/package.json").version)'
