@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: buildverse-ci-${{ github.workflow }}-${{ github.ref }}
@@ -119,108 +119,3 @@ jobs:
         run: npm run build:buyer-verification-worker
 
 
-  permanent-dependency-migration:
-    name: Permanent dependency migration (validated before commit)
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[dependency-migration]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: buildverse_test
-          POSTGRES_PASSWORD: buildverse_test_only
-          POSTGRES_DB: buildverse_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U buildverse_test -d buildverse_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}
-          fetch-depth: 0
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - name: Apply validated dependency versions and lockfile
-        run: |
-          npm ci --no-fund --no-progress
-          npm audit fix --no-fund --no-progress || true
-          npm update sucrase --package-lock-only --no-save --ignore-scripts --no-audit
-          node --input-type=commonjs -e '
-            const fs=require("node:fs");
-            const p=JSON.parse(fs.readFileSync("package.json","utf8"));
-            p.dependencies.zod="^4.6.7";
-            p.dependencies["react-router-dom"]="^7.18.8";
-            p.devDependencies.vite="^7.3.8";
-            p.devDependencies["@vitejs/plugin-react-swc"]="^4.3.3";
-            p.devDependencies.vitest="^4.1.12";
-            p.devDependencies.jsdom="^29.1.1";
-            p.overrides={
-              ...(p.overrides??{}),
-              "@typescript-eslint/typescript-estree":{
-                ...(p.overrides?.["@typescript-eslint/typescript-estree"]??{}),
-                minimatch:"11.0.25"
-              },
-              "postcss-selector-parser":"6.1.6"
-            };
-            fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n");
-          '
-          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
-          node --input-type=commonjs -e '
-            const fs=require("node:fs");
-            const f="src/infrastructure/server/createMarketRequestHandler.ts";
-            const s=fs.readFileSync(f,"utf8");
-            const before="specification: z.record(z.union([z.string().max(1000), z.number().finite(), z.boolean()])),";
-            const after="specification: z.record(z.string(), z.union([z.string().max(1000), z.number().finite(), z.boolean()])),";
-            if(!s.includes(before)||s.indexOf(before)!==s.lastIndexOf(before)) throw new Error("Expected Zod schema expression not found exactly once");
-            fs.writeFileSync(f,s.replace(before,after));
-            const t="tsconfig.app.json";
-            const c=JSON.parse(fs.readFileSync(t,"utf8"));
-            c.compilerOptions.types=[...new Set([...(c.compilerOptions.types??[]),"node"])];
-            c.compilerOptions.lib=[...new Set([...(c.compilerOptions.lib??[]),"ES2022"])];
-            fs.writeFileSync(t,JSON.stringify(c,null,2)+"\n");
-          '
-          npm ci --no-fund --no-progress
-      - name: Enforce zero dependency advisories
-        run: |
-          npm audit --json > /tmp/full-audit.json
-          npm audit --omit=dev --json > /tmp/production-audit.json
-          node --input-type=commonjs -e '
-            const fs=require("node:fs");
-            for(const f of ["/tmp/full-audit.json","/tmp/production-audit.json"]){
-              const d=JSON.parse(fs.readFileSync(f,"utf8"));
-              const v=d.metadata?.vulnerabilities??{};
-              console.log(f,JSON.stringify(v));
-              if((v.total??0)!==0) process.exitCode=1;
-            }
-          '
-      - name: TypeScript project checks
-        run: npx tsc -b
-      - name: Lint
-        run: npm run lint
-      - name: Tests (including isolated PostgreSQL integration)
-        run: npm test
-        env:
-          BUILDVERSE_TEST_DATABASE_URL: postgres://buildverse_test:buildverse_test_only@127.0.0.1:5432/buildverse_test
-      - name: Production builds
-        run: |
-          npm run build
-          npm run build:server
-          npm run build:worker
-          npm run build:purchase-order-worker
-          npm run build:buyer-verification-worker
-      - name: Commit validated dependency migration to the working branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json tsconfig.app.json src/infrastructure/server/createMarketRequestHandler.ts
-          git commit -m "build: apply validated dependency security migration [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
