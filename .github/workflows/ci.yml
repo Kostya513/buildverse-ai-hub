@@ -196,6 +196,20 @@ jobs:
       - name: Reinstall candidate lockfile from clean state
         run: npm ci --no-fund --no-progress
 
+      - name: Apply reviewed Zod 4 API compatibility patch (ephemeral)
+        run: |
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const file = "src/infrastructure/server/createMarketRequestHandler.ts";
+            const source = fs.readFileSync(file, "utf8");
+            const before = "specification: z.record(z.union([z.string().max(1000), z.number().finite(), z.boolean()])),";
+            const after = "specification: z.record(z.string(), z.union([z.string().max(1000), z.number().finite(), z.boolean()])),";
+            if (!source.includes(before)) throw new Error("Expected Zod 3 record schema not found exactly once.");
+            if (source.indexOf(before) !== source.lastIndexOf(before)) throw new Error("Unexpected duplicate schema expression.");
+            fs.writeFileSync(file, source.replace(before, after));
+            console.log("Applied isolated Zod 4 z.record(keySchema, valueSchema) compatibility patch.");
+          '
+
       - name: Re-audit all dependencies
         run: |
           npm audit --json > /tmp/buildverse-remediated-audit.json || true
