@@ -47,7 +47,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Dependency vulnerability audit (report-only)
+      - name: Dependency vulnerability audit (blocking)
         run: |
           npm audit --json > /tmp/buildverse-npm-audit.json || true
           node --input-type=commonjs -e '
@@ -59,9 +59,10 @@ jobs:
               const advisories = (item.via ?? []).filter((entry) => typeof entry === "object").map((entry) => ({ title: entry.title, url: entry.url, range: entry.range }));
               console.log(JSON.stringify({ name, severity: item.severity, isDirect: item.isDirect, range: item.range, fixAvailable: item.fixAvailable, advisories }));
             }
+            if ((metadata.total ?? 0) > 0) process.exitCode = 1;
           '
 
-      - name: Production dependency vulnerability audit (report-only)
+      - name: Production dependency vulnerability audit (blocking)
         run: |
           npm audit --omit=dev --json > /tmp/buildverse-production-audit.json || true
           node --input-type=commonjs -e '
@@ -73,6 +74,7 @@ jobs:
               const advisories = (item.via ?? []).filter((entry) => typeof entry === "object").map((entry) => ({ title: entry.title, url: entry.url, range: entry.range }));
               console.log(JSON.stringify({ name, severity: item.severity, isDirect: item.isDirect, range: item.range, fixAvailable: item.fixAvailable, advisories }));
             }
+            if ((metadata.total ?? 0) > 0) process.exitCode = 1;
           '
 
       - name: Preview compatible dependency remediations (dry-run only)
