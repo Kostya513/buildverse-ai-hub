@@ -156,6 +156,7 @@ jobs:
           audit_fix_status=0
           npm audit fix --no-fund --no-progress || audit_fix_status=$?
           echo "npm audit fix exit code: $audit_fix_status (remaining advisories may require reviewed breaking upgrades)"
+          printf "%s\\n" "$audit_fix_status" > /tmp/buildverse-audit-fix-exit-code.txt
           echo "Continuing with re-audit and validation even when npm reports unresolved advisories."
           git diff --exit-code -- package.json
           if ! git diff --quiet -- package-lock.json; then
@@ -214,3 +215,16 @@ jobs:
 
       - name: Production buyer verification worker build
         run: npm run build:buyer-verification-worker
+
+      - name: Preserve remediation evidence and candidate lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buildverse-compatible-remediation-evidence
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            /tmp/buildverse-audit-fix-exit-code.txt
+            /tmp/buildverse-remediated-audit.json
+            /tmp/buildverse-remediated-production-audit.json
+            package-lock.json
