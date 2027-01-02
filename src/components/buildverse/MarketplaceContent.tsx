@@ -22,7 +22,10 @@ export const MarketplaceContent = () => (
       </p>
     </div>
 
-    <div className="glass-card rounded-2xl p-5 space-y-3 border border-warning/25">
+    <div
+      className="glass-card rounded-2xl p-5 space-y-3"
+      style={{ borderColor: "hsla(var(--warning) / 0.28)" }}
+    >
       <div className="flex items-center gap-2 flex-wrap">
         <Package className="w-5 h-5 text-primary" />
         <h4 className="text-sm font-medium text-1">Источник каталога не подключён</h4>
