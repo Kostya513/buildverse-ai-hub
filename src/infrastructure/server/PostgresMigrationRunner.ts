@@ -22,6 +22,8 @@ export const runPostgresMigrations = async (
   pool: BimSqlPool,
   migrations: readonly PostgresMigration[],
 ): Promise<AppliedPostgresMigration[]> => {
+  if (migrations.length === 0) throw new Error("No PostgreSQL migrations were supplied");
+
   const ordered = [...migrations].sort((a, b) => a.id.localeCompare(b.id));
   const seen = new Set<string>();
   for (const migration of ordered) {
