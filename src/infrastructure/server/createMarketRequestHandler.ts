@@ -16,7 +16,7 @@ const requirementSchema = z.object({
   modelRevisionId: z.string().trim().min(1).max(128),
   elementGlobalId: z.string().trim().length(22),
   productCategory: z.string().trim().min(1).max(160),
-  specification: z.record(z.union([z.string().max(1000), z.number().finite(), z.boolean()])),
+  specification: z.record(z.string(), z.union([z.string().max(1000), z.number().finite(), z.boolean()])),
   quantity: z.number().positive().finite(),
   unit: z.string().trim().min(1).max(40),
   requiredBy: z.string().datetime().nullable(),
