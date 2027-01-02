@@ -84,7 +84,7 @@ describe("runPostgresMigrations", () => {
       migration(firstId, "SELECT 1"),
       migration(firstId, "SELECT 2"),
     ])).rejects.toThrow("Duplicate PostgreSQL migration id");
-    await expect(runPostgresMigrations(pool, [migration(firstId, "  \\n  ")]))
+    await expect(runPostgresMigrations(pool, [migration(firstId, "  \n  ")]))
       .rejects.toThrow("is empty");
 
     expect(pool.connectCount).toBe(0);
