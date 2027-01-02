@@ -168,12 +168,12 @@ jobs:
 
       - name: Trial targeted glob and minimatch remediation (ephemeral)
         run: |
-          echo "Testing Sucrase 3.35.1 and scoped minimatch 11.0.8 override in this runner only."
+          echo "Testing Sucrase 3.35.1 and scoped minimatch 11.0.25 override in this runner only."
           npm update sucrase --package-lock-only --no-save --ignore-scripts --no-audit
           node --input-type=commonjs -e '
             const fs = require("node:fs");
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            pkg.overrides = { ...(pkg.overrides ?? {}), "@typescript-eslint/typescript-estree": { ...(pkg.overrides?.["@typescript-eslint/typescript-estree"] ?? {}), "minimatch": "11.0.8" } };
+            pkg.overrides = { ...(pkg.overrides ?? {}), "@typescript-eslint/typescript-estree": { ...(pkg.overrides?.["@typescript-eslint/typescript-estree"] ?? {}), "minimatch": "11.0.25" } };
             fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
           '
           npm install --package-lock-only --ignore-scripts --no-fund --no-audit
