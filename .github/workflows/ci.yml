@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: buildverse-ci-${{ github.workflow }}-${{ github.ref }}
@@ -118,11 +118,12 @@ jobs:
       - name: Production buyer verification worker build
         run: npm run build:buyer-verification-worker
 
-  compatible-remediation-trial:
-    name: Compatible dependency remediation trial (ephemeral)
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[dependency-trial]')
+
+  permanent-dependency-migration:
+    name: Permanent dependency migration (validated before commit)
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[dependency-migration]')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:16
@@ -137,159 +138,89 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-
-      - name: Install baseline dependencies
-        run: npm ci
-
-      - name: Apply compatible fixes in this ephemeral runner only
+      - name: Apply validated dependency versions and lockfile
         run: |
-          audit_fix_status=0
-          npm audit fix --no-fund --no-progress || audit_fix_status=$?
-          echo "npm audit fix exit code: $audit_fix_status (remaining advisories may require reviewed breaking upgrades)"
-          printf "%s\\n" "$audit_fix_status" > /tmp/buildverse-audit-fix-exit-code.txt
-          echo "Continuing with re-audit and validation even when npm reports unresolved advisories."
-          git diff --exit-code -- package.json
-          if ! git diff --quiet -- package-lock.json; then
-            echo "Compatible npm fixes changed only the runner's package-lock.json:"
-            git diff --stat -- package-lock.json
-          else
-            echo "npm audit fix produced no package-lock changes."
-          fi
-
-      - name: Trial targeted glob and minimatch remediation (ephemeral)
-        run: |
-          echo "Testing Sucrase 3.35.1 and scoped minimatch 11.0.25 override in this runner only [dependency-trial]."
+          npm ci --no-fund --no-progress
+          npm audit fix --no-fund --no-progress || true
           npm update sucrase --package-lock-only --no-save --ignore-scripts --no-audit
           node --input-type=commonjs -e '
-            const fs = require("node:fs");
-            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            pkg.overrides = { ...(pkg.overrides ?? {}), "@typescript-eslint/typescript-estree": { ...(pkg.overrides?.["@typescript-eslint/typescript-estree"] ?? {}), "minimatch": "11.0.25" }, "postcss-selector-parser": "6.1.6" };
-            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
+            const fs=require("node:fs");
+            const p=JSON.parse(fs.readFileSync("package.json","utf8"));
+            p.dependencies.zod="^4.6.7";
+            p.dependencies["react-router-dom"]="^7.18.8";
+            p.devDependencies.vite="^7.3.8";
+            p.devDependencies["@vitejs/plugin-react-swc"]="^4.3.3";
+            p.devDependencies.vitest="^4.1.12";
+            p.devDependencies.jsdom="^29.1.1";
+            p.overrides={
+              ...(p.overrides??{}),
+              "@typescript-eslint/typescript-estree":{
+                ...(p.overrides?.["@typescript-eslint/typescript-estree"]??{}),
+                minimatch:"11.0.25"
+              },
+              "postcss-selector-parser":"6.1.6"
+            };
+            fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n");
           '
           npm install --package-lock-only --ignore-scripts --no-fund --no-audit
           node --input-type=commonjs -e '
-            const fs = require("node:fs");
-            const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
-            for (const name of ["sucrase", "glob", "minimatch", "@typescript-eslint/typescript-estree"]) {
-              const found = Object.entries(lock.packages ?? {}).filter(([path]) => path === "node_modules/" + name || path.endsWith("/node_modules/" + name)).map(([path, value]) => ({ path, version: value.version }));
-              console.log(JSON.stringify({ name, found }));
-            }
+            const fs=require("node:fs");
+            const f="src/infrastructure/server/createMarketRequestHandler.ts";
+            const s=fs.readFileSync(f,"utf8");
+            const before="specification: z.record(z.union([z.string().max(1000), z.number().finite(), z.boolean()])),";
+            const after="specification: z.record(z.string(), z.union([z.string().max(1000), z.number().finite(), z.boolean()])),";
+            if(!s.includes(before)||s.indexOf(before)!==s.lastIndexOf(before)) throw new Error("Expected Zod schema expression not found exactly once");
+            fs.writeFileSync(f,s.replace(before,after));
+            const t="tsconfig.app.json";
+            const c=JSON.parse(fs.readFileSync(t,"utf8"));
+            c.compilerOptions.types=[...new Set([...(c.compilerOptions.types??[]),"node"])];
+            c.compilerOptions.lib=[...new Set([...(c.compilerOptions.lib??[]),"ES2022"])];
+            fs.writeFileSync(t,JSON.stringify(c,null,2)+"\n");
           '
-
-      - name: Trial Zod 4 migration (ephemeral)
-        run: |
-          echo "Testing Zod 4.6.7 in the isolated runner only [dependency-trial]."
-          npm pkg set 'dependencies.zod=^4.6.7'
-          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
-          node --input-type=commonjs -e 'const p=require("./node_modules/zod/package.json"); console.log("Installed baseline Zod before clean reinstall:", p.version);'
-
-      - name: Reinstall candidate lockfile from clean state
-        run: npm ci --no-fund --no-progress
-
-      - name: Apply reviewed Zod 4 API compatibility patch (ephemeral)
-        run: |
-          node --input-type=commonjs -e '
-            const fs = require("node:fs");
-            const file = "src/infrastructure/server/createMarketRequestHandler.ts";
-            const source = fs.readFileSync(file, "utf8");
-            const before = "specification: z.record(z.union([z.string().max(1000), z.number().finite(), z.boolean()])),";
-            const after = "specification: z.record(z.string(), z.union([z.string().max(1000), z.number().finite(), z.boolean()])),";
-            if (!source.includes(before)) throw new Error("Expected Zod 3 record schema not found exactly once.");
-            if (source.indexOf(before) !== source.lastIndexOf(before)) throw new Error("Unexpected duplicate schema expression.");
-            fs.writeFileSync(file, source.replace(before, after));
-            console.log("Applied isolated Zod 4 z.record(keySchema, valueSchema) compatibility patch.");
-          '
-
-      - name: Trial React Router 7 migration (ephemeral)
-        run: |
-          echo "Testing React Router DOM 7.18.8 in the isolated runner only [dependency-trial]."
-          npm pkg set 'dependencies.react-router-dom=^7.18.8'
-          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
-          node --input-type=commonjs -e 'const p=require("./package.json"); console.log("React Router candidate:",p.dependencies["react-router-dom"]);'
           npm ci --no-fund --no-progress
-
-      - name: Trial Vite 8, Vitest 4 and jsdom 29 migration (ephemeral)
+      - name: Enforce zero dependency advisories
         run: |
-          echo "Testing Vite 7.3.8, @vitejs/plugin-react-swc 4.3.3, Vitest 4.1.12 and jsdom 29.1.1 in the isolated runner only [dependency-trial]."
-          npm pkg set 'devDependencies.vite=^7.3.8' 'devDependencies.@vitejs/plugin-react-swc=^4.3.3' 'devDependencies.vitest=^4.1.12' 'devDependencies.jsdom=^29.1.1'
-          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
-          npm ci --no-fund --no-progress
-          node --input-type=commonjs -e 'const fs=require("node:fs"); const path=require("node:path"); for (const n of ["vite","@vitejs/plugin-react-swc","vitest","jsdom","typescript"]) { let p=require.resolve(n); let dir=path.dirname(p); while (dir!==path.dirname(dir) && !fs.existsSync(path.join(dir,"package.json"))) dir=path.dirname(dir); const meta=JSON.parse(fs.readFileSync(path.join(dir,"package.json"),"utf8")); console.log(n,meta.version); } const nodeTypes=JSON.parse(fs.readFileSync("node_modules/@types/node/package.json","utf8")); console.log("@types/node",nodeTypes.version);'
-          npm ls @types/node typescript --depth=0
-
-      - name: Re-audit all dependencies
-        run: |
-          npm audit --json > /tmp/buildverse-remediated-audit.json || true
+          npm audit --json > /tmp/full-audit.json
+          npm audit --omit=dev --json > /tmp/production-audit.json
           node --input-type=commonjs -e '
-            const fs = require("node:fs");
-            const report = JSON.parse(fs.readFileSync("/tmp/buildverse-remediated-audit.json", "utf8"));
-            console.log("Remediated dependency audit summary:", JSON.stringify(report.metadata?.vulnerabilities ?? {}));
-            for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
-              console.log(JSON.stringify({ name, severity: item.severity, isDirect: item.isDirect, range: item.range, fixAvailable: item.fixAvailable }));
+            const fs=require("node:fs");
+            for(const f of ["/tmp/full-audit.json","/tmp/production-audit.json"]){
+              const d=JSON.parse(fs.readFileSync(f,"utf8"));
+              const v=d.metadata?.vulnerabilities??{};
+              console.log(f,JSON.stringify(v));
+              if((v.total??0)!==0) process.exitCode=1;
             }
           '
-
-      - name: Re-audit production dependencies
-        run: |
-          npm audit --omit=dev --json > /tmp/buildverse-remediated-production-audit.json || true
-          node --input-type=commonjs -e '
-            const fs = require("node:fs");
-            const report = JSON.parse(fs.readFileSync("/tmp/buildverse-remediated-production-audit.json", "utf8"));
-            console.log("Remediated production audit summary:", JSON.stringify(report.metadata?.vulnerabilities ?? {}));
-            for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
-              console.log(JSON.stringify({ name, severity: item.severity, isDirect: item.isDirect, range: item.range, fixAvailable: item.fixAvailable }));
-            }
-          '
-
-      - name: Trial explicit Node.js type inclusion (ephemeral)
-        run: |
-          node --input-type=commonjs -e 'const fs=require("node:fs"); const p="tsconfig.app.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); c.compilerOptions.types=[...new Set([...(c.compilerOptions.types ?? []),"node"])]; c.compilerOptions.lib=[...new Set([...(c.compilerOptions.lib ?? []),"ES2022"])]; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n"); console.log("Ephemeral TypeScript types:",c.compilerOptions.types.join(", ")); console.log("Ephemeral TypeScript libs:",c.compilerOptions.lib.join(", "));'
-
       - name: TypeScript project checks
         run: npx tsc -b
-
       - name: Lint
         run: npm run lint
-
       - name: Tests (including isolated PostgreSQL integration)
         run: npm test
         env:
           BUILDVERSE_TEST_DATABASE_URL: postgres://buildverse_test:buildverse_test_only@127.0.0.1:5432/buildverse_test
-
-      - name: Production client build
-        run: npm run build
-
-      - name: Production server build
-        run: npm run build:server
-
-      - name: Production dispatch worker build
-        run: npm run build:worker
-
-      - name: Production purchase-order dispatch worker build
-        run: npm run build:purchase-order-worker
-
-      - name: Production buyer verification worker build
-        run: npm run build:buyer-verification-worker
-
-      - name: Preserve remediation evidence and candidate lockfile
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: buildverse-compatible-remediation-evidence
-          if-no-files-found: error
-          retention-days: 7
-          path: |
-            /tmp/buildverse-audit-fix-exit-code.txt
-            /tmp/buildverse-remediated-audit.json
-            /tmp/buildverse-remediated-production-audit.json
-            package-lock.json
+      - name: Production builds
+        run: |
+          npm run build
+          npm run build:server
+          npm run build:worker
+          npm run build:purchase-order-worker
+          npm run build:buyer-verification-worker
+      - name: Commit validated dependency migration to the working branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json tsconfig.app.json src/infrastructure/server/createMarketRequestHandler.ts
+          git commit -m "build: apply validated dependency security migration [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
