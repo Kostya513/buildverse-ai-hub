@@ -251,6 +251,10 @@ jobs:
             }
           '
 
+      - name: Trial explicit Node.js type inclusion (ephemeral)
+        run: |
+          node --input-type=commonjs -e 'const fs=require("node:fs"); const p="tsconfig.app.json"; const c=JSON.parse(fs.readFileSync(p,"utf8")); c.compilerOptions.types=[...new Set([...(c.compilerOptions.types ?? []),"node"])]; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\\n"); console.log("Ephemeral TypeScript types:",c.compilerOptions.types.join(", "));'
+
       - name: TypeScript project checks
         run: npx tsc -b
 
