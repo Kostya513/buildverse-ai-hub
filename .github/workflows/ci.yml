@@ -210,6 +210,14 @@ jobs:
             console.log("Applied isolated Zod 4 z.record(keySchema, valueSchema) compatibility patch.");
           '
 
+      - name: Trial React Router 7 migration (ephemeral)
+        run: |
+          echo "Testing React Router DOM 7.18.8 in the isolated runner only [dependency-trial]."
+          npm pkg set 'dependencies.react-router-dom=^7.18.8'
+          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+          node --input-type=commonjs -e 'const p=require("./package.json"); console.log("React Router candidate:",p.dependencies["react-router-dom"]);'
+          npm ci --no-fund --no-progress
+
       - name: Re-audit all dependencies
         run: |
           npm audit --json > /tmp/buildverse-remediated-audit.json || true
