@@ -99,6 +99,18 @@ describe("createBuildverseApiRequestHandler", () => {
     expect(buyerLegalProfiles).toHaveBeenCalledOnce();
   });
 
+  it("allows only GET requests to health endpoints", async () => {
+    const readiness = vi.fn(async () => true);
+    const handler = createBuildverseApiRequestHandler({ auth: async () => new Response("auth"), bim: async () => new Response("bim"), readiness });
+    const live = await handler(new Request("https://buildverse.test/health/live", { method: "POST" }));
+    const ready = await handler(new Request("https://buildverse.test/health/ready", { method: "POST" }));
+    expect(live.status).toBe(405);
+    expect(live.headers.get("allow")).toBe("GET");
+    expect(ready.status).toBe(405);
+    expect(ready.headers.get("allow")).toBe("GET");
+    expect(readiness).not.toHaveBeenCalled();
+  });
+
   it("reports liveness without depending on PostgreSQL", async () => {
     const handler = createBuildverseApiRequestHandler({ auth: async () => new Response("auth"), bim: async () => new Response("bim") });
     const response = await handler(new Request("https://buildverse.test/health/live"));

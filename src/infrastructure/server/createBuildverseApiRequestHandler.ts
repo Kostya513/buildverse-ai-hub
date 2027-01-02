@@ -22,6 +22,9 @@ export const createBuildverseApiRequestHandler = (
   options: BuildverseApiRequestHandlerOptions,
 ): BuildverseApiRouteHandler => async (request) => {
   const path = new URL(request.url).pathname;
+  if (path === "/health/live" || path === "/health/ready") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { "Allow": "GET", "Cache-Control": "no-store, private" } });
+  }
   if (path === "/health/live") {
     return new Response(JSON.stringify({ status: "live" }), { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private" } });
   }
