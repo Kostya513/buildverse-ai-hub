@@ -224,7 +224,7 @@ jobs:
           npm pkg set 'devDependencies.vite=^7.3.8' 'devDependencies.@vitejs/plugin-react-swc=^4.3.3' 'devDependencies.vitest=^4.1.12' 'devDependencies.jsdom=^29.1.1'
           npm install --package-lock-only --ignore-scripts --no-fund --no-audit
           npm ci --no-fund --no-progress
-          node --input-type=commonjs -e 'for (const n of ["vite","@vitejs/plugin-react-swc","vitest","jsdom"]) console.log(n,require(n+"/package.json").version)'
+          node --input-type=commonjs -e 'const fs=require("node:fs"); const path=require("node:path"); for (const n of ["vite","@vitejs/plugin-react-swc","vitest","jsdom"]) { let p=require.resolve(n); let dir=path.dirname(p); while (dir!==path.dirname(dir) && !fs.existsSync(path.join(dir,"package.json"))) dir=path.dirname(dir); const meta=JSON.parse(fs.readFileSync(path.join(dir,"package.json"),"utf8")); console.log(n,meta.version); }'
 
       - name: Re-audit all dependencies
         run: |
