@@ -16,7 +16,6 @@ class MigrationTestPool implements BimSqlPool {
 
   async connect(): Promise<BimSqlClient> {
     this.connectCount += 1;
-    const pool = this;
     return {
       async query<Row = Record<string, unknown>>(
         sql: string,
@@ -24,11 +23,11 @@ class MigrationTestPool implements BimSqlPool {
       ): Promise<BimSqlQueryResult<Row>> {
         const statement = sql.trim();
         if (statement.startsWith("SELECT pg_advisory_lock")) {
-          pool.lockCount += 1;
+          this.lockCount += 1;
           return { rows: [], rowCount: null };
         }
         if (statement.startsWith("SELECT pg_advisory_unlock")) {
-          pool.unlockCount += 1;
+          this.unlockCount += 1;
           return { rows: [], rowCount: null };
         }
         if (statement.startsWith("CREATE TABLE IF NOT EXISTS buildverse_schema_migrations")) {
@@ -36,30 +35,30 @@ class MigrationTestPool implements BimSqlPool {
         }
         if (statement.startsWith("SELECT migration_id, checksum FROM buildverse_schema_migrations")) {
           return {
-            rows: [...pool.applied.entries()].map(([migration_id, checksum]) => ({
+            rows: [...this.applied.entries()].map(([migration_id, checksum]) => ({
               migration_id,
               checksum,
             })) as Row[],
-            rowCount: pool.applied.size,
+            rowCount: this.applied.size,
           };
         }
         if (statement === "BEGIN" || statement === "COMMIT") {
           return { rows: [], rowCount: null };
         }
         if (statement === "ROLLBACK") {
-          pool.rollbackCount += 1;
+          this.rollbackCount += 1;
           return { rows: [], rowCount: null };
         }
         if (statement.startsWith("INSERT INTO buildverse_schema_migrations")) {
-          pool.applied.set(String(values[0]), String(values[1]));
+          this.applied.set(String(values[0]), String(values[1]));
           return { rows: [], rowCount: 1 };
         }
         if (statement.startsWith("FAIL ")) throw new Error("simulated migration failure");
-        pool.executed.push(statement);
+        this.executed.push(statement);
         return { rows: [], rowCount: null };
       },
-      release() {
-        pool.releaseCount += 1;
+      release: () => {
+        this.releaseCount += 1;
       },
     };
   }
@@ -81,7 +80,7 @@ describe("runPostgresMigrations", () => {
     await expect(runPostgresMigrations(pool, [migration(firstId, "  \n  ")]))
       .rejects.toThrow("is empty");
 
-    expect(pool.connectCount).toBe(0);
+    expect(this.connectCount).toBe(0);
   });
 
   it("sorts migrations, records checksums, and makes a second run idempotent", async () => {
@@ -92,17 +91,17 @@ describe("runPostgresMigrations", () => {
     ];
 
     const first = await runPostgresMigrations(pool, migrations);
-    expect(pool.executed).toEqual(["SELECT 'first'", "SELECT 'second'"]);
+    expect(this.executed).toEqual(["SELECT 'first'", "SELECT 'second'"]);
     expect(first.map((entry) => entry.id)).toEqual([firstId, secondId]);
     expect(first.every((entry) => /^[a-f0-9]{64}$/.test(entry.checksum))).toBe(true);
 
     const second = await runPostgresMigrations(pool, migrations);
     expect(second).toEqual(first);
-    expect(pool.executed).toHaveLength(2);
-    expect(pool.connectCount).toBe(2);
-    expect(pool.releaseCount).toBe(2);
-    expect(pool.lockCount).toBe(2);
-    expect(pool.unlockCount).toBe(2);
+    expect(this.executed).toHaveLength(2);
+    expect(this.connectCount).toBe(2);
+    expect(this.releaseCount).toBe(2);
+    expect(this.lockCount).toBe(2);
+    expect(this.unlockCount).toBe(2);
   });
 
   it("refuses to modify an already-applied migration", async () => {
@@ -111,20 +110,20 @@ describe("runPostgresMigrations", () => {
 
     await expect(runPostgresMigrations(pool, [migration(firstId, "SELECT 2")]))
       .rejects.toThrow("has changed; add a new migration instead");
-    expect(pool.executed).toEqual(["SELECT 1"]);
-    expect(pool.releaseCount).toBe(2);
-    expect(pool.unlockCount).toBe(2);
+    expect(this.executed).toEqual(["SELECT 1"]);
+    expect(this.releaseCount).toBe(2);
+    expect(this.unlockCount).toBe(2);
   });
 
   it("refuses database migration IDs that are absent from the release", async () => {
     const pool = new MigrationTestPool();
-    pool.applied.set("20261201_001_retired", "a".repeat(64));
+    this.applied.set("20261201_001_retired", "a".repeat(64));
 
     await expect(runPostgresMigrations(pool, [migration(firstId, "SELECT 1")]))
       .rejects.toThrow("unknown migration 20261201_001_retired");
-    expect(pool.executed).toHaveLength(0);
-    expect(pool.releaseCount).toBe(1);
-    expect(pool.unlockCount).toBe(1);
+    expect(this.executed).toHaveLength(0);
+    expect(this.releaseCount).toBe(1);
+    expect(this.unlockCount).toBe(1);
   });
 
   it("rolls back a failed migration and always releases the lock and connection", async () => {
@@ -133,9 +132,9 @@ describe("runPostgresMigrations", () => {
     await expect(runPostgresMigrations(pool, [migration(firstId, "FAIL intentional")]))
       .rejects.toThrow("simulated migration failure");
 
-    expect(pool.rollbackCount).toBe(1);
-    expect(pool.applied.size).toBe(0);
-    expect(pool.unlockCount).toBe(1);
-    expect(pool.releaseCount).toBe(1);
+    expect(this.rollbackCount).toBe(1);
+    expect(this.applied.size).toBe(0);
+    expect(this.unlockCount).toBe(1);
+    expect(this.releaseCount).toBe(1);
   });
 });
