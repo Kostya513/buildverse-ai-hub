@@ -156,6 +156,7 @@ jobs:
           audit_fix_status=0
           npm audit fix --no-fund --no-progress || audit_fix_status=$?
           echo "npm audit fix exit code: $audit_fix_status (remaining advisories may require reviewed breaking upgrades)"
+          echo "Continuing with re-audit and validation even when npm reports unresolved advisories."
           git diff --exit-code -- package.json
           if ! git diff --quiet -- package-lock.json; then
             echo "Compatible npm fixes changed only the runner's package-lock.json:"
