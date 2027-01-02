@@ -127,3 +127,39 @@ The active slice is IFC ingestion foundations plus market matching, trusted cata
 - [ ] Implement supplier onboarding/verification, product evidence ingestion, offer freshness/inventory confirmation and audited publication.
 - [ ] Wire the existing Marketplace mini-app and BIM/estimate/СтройМакс to the same configured repository instance after server endpoints and authenticated composition are available.
 - [ ] Implement separate idempotent order/payment/shipping lifecycle endpoints and end-to-end acceptance tests; catalogue search must not imply a purchase.
+
+
+---
+
+## Authoritative implementation ledger — 2027-01-02
+
+This ledger supersedes the older status snapshot above where it conflicts with later committed implementation. The original checklist is retained as historical planning context and must not be interpreted as the current complete status.
+
+### Accepted implementation slices (code and CI)
+
+- **BIM foundation:** server sessions, role/CSRF checks, PostgreSQL migrations and transactions, workspace-to-HTTP repository linkage, durable IFC revision round-trip with original bytes/checksum and geometry, stale-revision conflict handling, and automated IFC2X3/IFC4/IFC4X3 coverage.
+- **Marketplace foundation:** shared server API and durable supplier/product/offer/project-requirement storage; authenticated project-scoped access; existing marketplace UI uses the shared API; offer provenance/freshness checks; BIM demand mapping, sourcing proposals, human approval/rejection and RFQ preparation.
+- **Procurement workflow:** durable dispatch outbox, idempotent request handling, worker leases/CAS/retry and delivery receipts; quote intake and deterministic assessment; human-approved purchase orders; separate purchase-order dispatch outbox and worker. A delivered receipt proves delivery to the configured external channel endpoint only, not supplier acceptance, payment, shipment or fulfilment.
+- **Supplier authority and offers:** pending supplier onboarding; legal identity/representative authority records and scoped permissions; independent two-person review for high-impact scopes; supplier catalogue and immutable offer confirmation/revision lineage; buyer views restricted to current eligible published revisions.
+- **Contracts and buyer legal verification:** immutable contract snapshots created from human-approved purchase orders; explicit separation of PO approval from contract execution; project-scoped buyer legal profiles; provider verification attempt ledger and quarantine; independent two-person review; authenticated provider webhook inbox and durable reconciliation queue.
+- **Operational alerting:** durable alert outbox, append-only delivery journal, leases, bounded retry/dead-letter handling, and a signed HTTPS transport adapter with hostname allowlisting, DNS address validation/pinning, TLS hostname verification, bounded payloads and receipt validation.
+- **Security hardening:** special-purpose IPv4/IPv6 address classification for outbound HTTPS alert transport; IPv4 digit-matching regression corrected. Latest verified CI run: #855, commit `4ecaabe77acfd1a048ecdcd4de724cc6dae8ec6b`, completed successfully.
+
+### Current active work — Stage VII: security and operational reliability
+
+The latest dependency audit (CI #855) reported **33 total vulnerabilities**: 4 critical, 19 high, 9 moderate and 1 low. The production-only audit reported **16**: 1 critical, 12 high and 3 moderate. The audit is currently report-only; these findings remain open and are not accepted as resolved.
+
+The production dependency tree includes a critical `cross-spawn` advisory and high-severity findings affecting packages including React Router, PostCSS, glob, lodash, minimatch, nanoid, source-map-js, ws and zod. The full audit also identifies development-tooling findings. Remediation must be performed with npm against the exact lockfile, in small compatible groups, followed by a fresh full and production-only audit and all configured CI checks. A major-version migration such as Zod 3 to Zod 4 requires source compatibility review and tests; do not force-upgrade or hand-edit lockfile package records.
+
+### External production dependencies still not established
+
+- Live production PostgreSQL provisioning, TLS/network policy, migration operations and tested backup/restore.
+- Trusted account provisioning, password reset/recovery, email verification and account lifecycle administration.
+- Independent external supplier and buyer legal identity verification providers, reviewer authorization, and configured supplier communication/EDI protocols.
+- Configured purchase-order transport providers and independent verification of supplier receipt/acceptance.
+- Configured alert destination/channel and verified end-to-end delivery.
+- Payment, tax, shipping/logistics, invoicing, refunds/disputes and commercial support processes as applicable.
+- Deployment secrets, egress controls, observability/alert operations, security testing and production end-to-end acceptance.
+- Broader licensed real-world IFC corpus validation and end-to-end connection of the authenticated BIM workspace to deployed project storage.
+
+**Release boundary:** CI success confirms only the checks configured for the tested commit. It does not establish public production deployment, verified external counterparties, commercial readiness or permission to accept real orders.

@@ -25,12 +25,12 @@ The active BIM implementation currently includes:
 The following dependencies are not yet connected or verified as live production infrastructure:
 
 - The browser authentication hook now calls the session, login and logout API contracts; it no longer creates a local demo identity. PostgreSQL-backed credential verification, session issuance/revocation, CSRF validation and shared rate limiting are implemented and covered by tests. Trusted account provisioning, password reset, email verification, recovery and account lifecycle administration are not yet connected to a production identity workflow.
-- The account and BIM request handlers have a unified Fetch API router and a Node HTTP runtime composition root. The runtime has been exercised against a real local HTTP listener, but there is not yet an executable production entry point with deployment configuration validation, process signal handling and managed dependency shutdown.
+- The account and BIM request handlers have a unified Fetch API router and a Node HTTP runtime composition root. An executable production API entry point now starts the configured runtime and handles SIGINT/SIGTERM shutdown. Deployment configuration, secrets, live infrastructure provisioning and production end-to-end acceptance still require environment-specific verification.
 - A PostgreSQL driver adapter exists and is exercised against an isolated PostgreSQL 16 CI service. No live production database has been provisioned, migrated or connected.
 - PostgreSQL-backed project/model membership checks and membership administration adapters are implemented and tested, but authoritative membership provisioning/administration is not yet connected to the platform project lifecycle.
 - Reverse-proxy client identity uses the actual TCP peer and an explicit exact-IP trust list. CIDR ranges are not supported. Deployment must configure every trusted proxy address and ensure each trusted proxy appends the immediate upstream address to X-Forwarded-For; direct client-supplied forwarding headers are not trusted.
-- Backup/restore, operational monitoring, deployment secrets and production end-to-end acceptance are not yet verified.
-- Real-file integration coverage currently proves IFC2X3. IFC4 and IFC4X3 still require independent real-file integration fixtures.
+- Backup/restore, production monitoring and alert-channel configuration, deployment secrets, live identity provisioning and production end-to-end acceptance are not yet verified.
+- Automated schema and geometry coverage includes IFC2X3, IFC4 and IFC4X3. This code/test acceptance does not replace validation against a broader licensed corpus of real-world IFC files from different authoring tools.
 - The visible BIM workspace is not yet connected to a selected authenticated project and the new HTTP repository.
 
 Until these dependencies are connected and tested end to end, the BIM workspace must not claim that a revision has been saved to shared server storage. The production API and repository code are foundations for that connection, not evidence of a deployed database.
