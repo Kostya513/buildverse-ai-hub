@@ -47,6 +47,39 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+
+      - name: Generate and validate CycloneDX SBOM
+        run: |
+          npm sbom --sbom-format cyclonedx > buildverse-sbom.cdx.json
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const sbom = JSON.parse(fs.readFileSync("buildverse-sbom.cdx.json", "utf8"));
+            const components = sbom.components ?? [];
+            if (sbom.bomFormat !== "CycloneDX" || components.length === 0) {
+              throw new Error("CycloneDX SBOM is missing or contains no components");
+            }
+            console.log("CycloneDX SBOM validated:", components.length, "components");
+          '
+      - name: Check dependency version duplication
+        run: |
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+            const versions = new Map();
+            for (const [path, entry] of Object.entries(lock.packages ?? {})) {
+              if (!path.startsWith("node_modules/") || !entry.version) continue;
+              const name = path.slice("node_modules/".length);
+              const set = versions.get(name) ?? new Set();
+              set.add(entry.version);
+              versions.set(name, set);
+            }
+            const duplicates = [...versions].filter(([, set]) => set.size > 1)
+              .map(([name, set]) => ({ name, versions: [...set].sort() }));
+            console.log("Installed package names:", versions.size);
+            console.log("Packages with multiple installed versions:", JSON.stringify(duplicates));
+            if (duplicates.length) process.exitCode = 1;
+          '
+
       - name: Dependency vulnerability audit (blocking)
         run: |
           npm audit --json > /tmp/buildverse-npm-audit.json || true
@@ -120,4 +153,13 @@ jobs:
       - name: Production buyer verification worker build
         run: npm run build:buyer-verification-worker
 
+
+      - name: Upload CycloneDX SBOM
+        if: always() && hashFiles('buildverse-sbom.cdx.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: buildverse-cyclonedx-sbom
+          path: buildverse-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 90
 
