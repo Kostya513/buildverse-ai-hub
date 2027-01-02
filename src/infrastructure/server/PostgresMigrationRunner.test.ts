@@ -16,18 +16,27 @@ class MigrationTestPool implements BimSqlPool {
 
   async connect(): Promise<BimSqlClient> {
     this.connectCount += 1;
+    const state = {
+      applied: this.applied,
+      executed: this.executed,
+      release: () => { this.releaseCount += 1; },
+      lock: () => { this.lockCount += 1; },
+      unlock: () => { this.unlockCount += 1; },
+      rollback: () => { this.rollbackCount += 1; },
+    };
+
     return {
-      async query<Row = Record<string, unknown>>(
+      query: async <Row = Record<string, unknown>>(
         sql: string,
         values: readonly unknown[] = [],
-      ): Promise<BimSqlQueryResult<Row>> {
+      ): Promise<BimSqlQueryResult<Row>> => {
         const statement = sql.trim();
         if (statement.startsWith("SELECT pg_advisory_lock")) {
-          this.lockCount += 1;
+          state.lock();
           return { rows: [], rowCount: null };
         }
         if (statement.startsWith("SELECT pg_advisory_unlock")) {
-          this.unlockCount += 1;
+          state.unlock();
           return { rows: [], rowCount: null };
         }
         if (statement.startsWith("CREATE TABLE IF NOT EXISTS buildverse_schema_migrations")) {
@@ -35,31 +44,29 @@ class MigrationTestPool implements BimSqlPool {
         }
         if (statement.startsWith("SELECT migration_id, checksum FROM buildverse_schema_migrations")) {
           return {
-            rows: [...this.applied.entries()].map(([migration_id, checksum]) => ({
+            rows: [...state.applied.entries()].map(([migration_id, checksum]) => ({
               migration_id,
               checksum,
             })) as Row[],
-            rowCount: this.applied.size,
+            rowCount: state.applied.size,
           };
         }
         if (statement === "BEGIN" || statement === "COMMIT") {
           return { rows: [], rowCount: null };
         }
         if (statement === "ROLLBACK") {
-          this.rollbackCount += 1;
+          state.rollback();
           return { rows: [], rowCount: null };
         }
         if (statement.startsWith("INSERT INTO buildverse_schema_migrations")) {
-          pool.applied.set(String(values[0]), String(values[1]));
+          state.applied.set(String(values[0]), String(values[1]));
           return { rows: [], rowCount: 1 };
         }
         if (statement.startsWith("FAIL ")) throw new Error("simulated migration failure");
-        this.executed.push(statement);
+        state.executed.push(statement);
         return { rows: [], rowCount: null };
       },
-      release: () => {
-        this.releaseCount += 1;
-      },
+      release: state.release,
     };
   }
 }
@@ -77,7 +84,7 @@ describe("runPostgresMigrations", () => {
       migration(firstId, "SELECT 1"),
       migration(firstId, "SELECT 2"),
     ])).rejects.toThrow("Duplicate PostgreSQL migration id");
-    await expect(runPostgresMigrations(pool, [migration(firstId, "  \n  ")]))
+    await expect(runPostgresMigrations(pool, [migration(firstId, "  \\n  ")]))
       .rejects.toThrow("is empty");
 
     expect(pool.connectCount).toBe(0);
@@ -117,7 +124,7 @@ describe("runPostgresMigrations", () => {
 
   it("refuses database migration IDs that are absent from the release", async () => {
     const pool = new MigrationTestPool();
-    this.applied.set("20261201_001_retired", "a".repeat(64));
+    pool.applied.set("20261201_001_retired", "a".repeat(64));
 
     await expect(runPostgresMigrations(pool, [migration(firstId, "SELECT 1")]))
       .rejects.toThrow("unknown migration 20261201_001_retired");
