@@ -81,14 +81,14 @@ jobs:
           node --input-type=commonjs -e '
             const fs = require("node:fs");
             const raw = fs.readFileSync("/tmp/buildverse-audit-fix-preview.txt", "utf8");
-            const normalized = raw.replace(/\\u001b\\[[0-9;]*m/g, "");
-            const lines = normalized.split(/\\r?\\n/).map((line) => line.trim()).filter(Boolean);
-            const changes = lines.filter((line) => /^(change|remove)\\s/.test(line));
-            const additions = lines.filter((line) => /^add\\s/.test(line));
+            const normalized = raw.replace(/\u001b\[[0-9;]*m/g, "");
+            const lines = normalized.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+            const changes = lines.filter((line) => /^(change|remove)\s/.test(line));
+            const additions = lines.filter((line) => /^add\s/.test(line));
             console.log("npm audit fix dry-run proposed package changes:", changes.length);
             for (const line of changes) console.log(line);
             console.log("npm audit fix dry-run additional package additions:", additions.length);
-            const summary = lines.filter((line) => /added \\d+ packages|audited \\d+ packages|\\d+ vulnerabilities?/.test(line));
+            const summary = lines.filter((line) => /added \d+ packages|audited \d+ packages|\d+ vulnerabilities?/.test(line));
             for (const line of summary) console.log(line);
           '
 
