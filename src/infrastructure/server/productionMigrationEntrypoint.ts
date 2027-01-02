@@ -13,7 +13,7 @@ const migrationSources = import.meta.glob("../../../db/migrations/*.sql", {
 const migrations: PostgresMigration[] = Object.entries(migrationSources)
   .map(([path, sql]) => {
     const fileName = path.split("/").at(-1) ?? "";
-    const id = fileName.replace(/\\.sql$/, "");
+    const id = fileName.replace(/\.sql$/, "");
     return { id, sql };
   })
   .sort((left, right) => left.id.localeCompare(right.id));

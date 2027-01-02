@@ -13,7 +13,7 @@ This document does not certify a deployed environment. No production database, i
 - The production API has an explicit composition root and requires `NODE_ENV=production`, an HTTPS public origin, an IFC WebAssembly directory, trusted proxy IPs, and a PostgreSQL connection string.
 - PostgreSQL connection pool size and timeouts are configurable. The API runtime performs a database connectivity preflight before listening.
 - PostgreSQL TLS cannot be disabled by the production configuration. The API and procurement worker runtimes currently instantiate postgres.js with `ssl: "require"`; the buyer-verification worker derives the setting from the validated database config.
-- Schema migrations are deliberately separate from API startup. The migration runner uses a PostgreSQL advisory lock, transactional application, SHA-256 checksums, and refuses changed or unknown applied migrations.
+- Schema migrations are deliberately separate from API startup. The standalone production migration entrypoint bundles the checked-in SQL files, requires production mode and TLS, and invokes the checksummed runner. The runner uses a PostgreSQL advisory lock, transactional application, SHA-256 checksums, and refuses changed or unknown applied migrations.
 - The API composition wires account sessions, BIM, projects, supplier/catalogue/offer flows, procurement, purchase orders, commercial contracts, buyer legal profiles, webhooks, and СтройМакс routes into one server handler.
 - HTTP request bodies have a configurable upper bound. The Node adapter overwrites the internal transport-peer header with the actual TCP peer address, rather than trusting a client-supplied value.
 
@@ -28,7 +28,7 @@ This document does not certify a deployed environment. No production database, i
 ## Production blockers and deployment dependencies
 
 1. **No production environment has been proven.** A successful PostgreSQL 16 CI service test is not evidence that a production database exists, is reachable, correctly provisioned, monitored, or recoverable.
-2. **Migration execution needs a controlled deployment operation.** The migration runner is implemented, but the reviewed package scripts do not expose a documented production migration command or a complete release procedure. A deployment owner must define who runs migrations, how they are approved, how locks/timeouts are monitored, and how rollback is handled (forward-fix for immutable migrations).
+2. **Migration tooling is implemented, but no production migration has been executed.** The release now exposes `build:migrations` and `migrate:production`, with an operator procedure in `docs/operations/postgresql.md`. A deployment owner must still define approval, target selection, backup evidence, lock/timeouts monitoring, compatibility checks, and forward-fix/recovery responsibilities.
 3. **TLS and network trust need deployment verification.** Production requires a TLS-terminating reverse proxy and exact immediate proxy IP allowlisting. The network must prevent direct public access to the internal HTTP listener, and the proxy must append the real upstream address consistently. The DB TLS mode is configured, but CA pinning/rotation and the actual server certificate chain must be validated against the chosen provider.
 4. **Account lifecycle is incomplete.** The API verifies provisioned credentials and issues/revokes sessions, but trusted account provisioning, email verification, password reset/recovery, credential rotation policy, and account lifecycle administration are not yet connected to a production identity workflow.
 5. **Supplier and buyer legal verification providers are deployment-owned.** The API composition supports provider interfaces, but the reviewed production API composition does not instantiate live supplier/buyer legal verification providers, reviewer authorizers, or webhook provider configuration. The dedicated buyer-verification worker requires an external provider registry module. These must be implemented, reviewed, secret-managed, and tested against real provider sandbox/production contracts before legal verification can be treated as operational.
@@ -45,7 +45,7 @@ This document does not certify a deployed environment. No production database, i
 
 - Define supported deployment topology and trust boundaries (public edge, TLS proxy, private API, isolated workers, PostgreSQL, secrets manager, object/file storage).
 - Define environment-variable schemas and secret ownership/rotation for API and each worker.
-- Add a documented migration/release command and an operator runbook with preflight, migration, deployment, smoke test, rollback/forward-fix and recovery procedures.
+- Keep the standalone migration/release command and operator runbook aligned with the deployment process; verify it against a disposable production-like PostgreSQL target before any customer database.
 - Add health/readiness endpoints and platform-wide structured logs, metrics, tracing and alert rules.
 - Establish encrypted backups, retention, point-in-time recovery and a successful restore drill with recorded RPO/RTO.
 

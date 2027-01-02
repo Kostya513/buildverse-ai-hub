@@ -28,7 +28,9 @@ The migration entrypoint loads the checked-in, ordered SQL files from `db/migrat
 - records migration IDs and SHA-256 checksums;
 - applies each migration in a transaction;
 - rejects modified historical migrations and unknown database migrations;
-- never runs automatically during normal API startup.\n\nThe release operator must verify the target database, backup completion, migration output and application compatibility before promoting the API. Migrations are forward-only; recover with a reviewed forward-fix, not by editing an applied migration or deleting migration history.
+- never runs automatically during normal API startup.
+
+The release operator must verify the target database, backup completion, migration output and application compatibility before promoting the API. Migrations are forward-only; recover with a reviewed forward-fix, not by editing an applied migration or deleting migration history.
 
 Back up the database before schema deployment and verify restore procedures in the target environment. Do not run integration tests against production or shared customer databases.
 
