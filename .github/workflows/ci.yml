@@ -186,6 +186,13 @@ jobs:
             }
           '
 
+      - name: Trial Zod 4 migration (ephemeral)
+        run: |
+          echo "Testing Zod 4.6.7 in the isolated runner only [dependency-trial]."
+          npm pkg set 'dependencies.zod=^4.6.7'
+          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+          node --input-type=commonjs -e 'const p=require("./node_modules/zod/package.json"); console.log("Installed baseline Zod before clean reinstall:", p.version);'
+
       - name: Reinstall candidate lockfile from clean state
         run: npm ci --no-fund --no-progress
 
