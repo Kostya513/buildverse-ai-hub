@@ -1,0 +1,109 @@
+name: BUILDVERSE Dependency Remediation Trial
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["buildverse/**"]
+    paths:
+      - ".github/workflows/dependency-remediation-trial.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: buildverse-dependency-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatible-remediation:
+    name: Apply compatible fixes in an ephemeral runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: buildverse_test
+          POSTGRES_PASSWORD: buildverse_test_only
+          POSTGRES_DB: buildverse_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U buildverse_test -d buildverse_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install baseline dependencies
+        run: npm ci
+
+      - name: Apply non-breaking npm audit fixes (ephemeral only)
+        run: |
+          npm audit fix --no-fund --no-progress
+          git diff --exit-code -- package.json
+          if ! git diff --quiet -- package-lock.json; then
+            echo "Compatible remediation changed package-lock.json in this runner."
+            git diff --stat -- package-lock.json
+          else
+            echo "No package-lock changes were produced."
+          fi
+
+      - name: Re-audit all dependencies
+        run: |
+          npm audit --json > /tmp/buildverse-remediated-audit.json || true
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync("/tmp/buildverse-remediated-audit.json", "utf8"));
+            console.log("Remediated dependency audit summary:", JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+            for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+              console.log(JSON.stringify({ name, severity: item.severity, isDirect: item.isDirect, range: item.range, fixAvailable: item.fixAvailable }));
+            }
+          '
+
+      - name: Re-audit production dependencies
+        run: |
+          npm audit --omit=dev --json > /tmp/buildverse-remediated-production-audit.json || true
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync("/tmp/buildverse-remediated-production-audit.json", "utf8"));
+            console.log("Remediated production audit summary:", JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+            for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+              console.log(JSON.stringify({ name, severity: item.severity, isDirect: item.isDirect, range: item.range, fixAvailable: item.fixAvailable }));
+            }
+          '
+
+      - name: TypeScript project checks
+        run: npx tsc -b
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests (including isolated PostgreSQL integration)
+        run: npm test
+        env:
+          BUILDVERSE_TEST_DATABASE_URL: postgres://buildverse_test:buildverse_test_only@127.0.0.1:5432/buildverse_test
+
+      - name: Production client build
+        run: npm run build
+
+      - name: Production server build
+        run: npm run build:server
+
+      - name: Production dispatch worker build
+        run: npm run build:worker
+
+      - name: Production purchase-order dispatch worker build
+        run: npm run build:purchase-order-worker
+
+      - name: Production buyer verification worker build
+        run: npm run build:buyer-verification-worker
